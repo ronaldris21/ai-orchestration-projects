@@ -7,12 +7,14 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { FormError, Input, Label } from "@/components/ui/input";
 import { PASSWORD_MAX } from "@/lib/login-input";
 import { cn } from "@/lib/utils";
+import type { Listed } from "@/server/account-deletion";
 
 /**
- * `blocked`: what has to be done first, in place of the form. It can appear as the answer to a press, when somebody
+ * `listed`: the account and the workspaces that go, as the page names them. The server refuses when they differ from
+ * what it would delete. `blocked`: what has to be done first, in place of the form. It can appear as the answer to a press, when somebody
  * joined a workspace meanwhile, so the refusal stays above it.
  */
-export function DeleteAccountForm({ blocked, children }: { blocked: React.ReactNode; children: React.ReactNode }) {
+export function DeleteAccountForm({ listed, blocked, children }: { listed: Listed; blocked: React.ReactNode; children: React.ReactNode }) {
   const [state, action, pending] = useActionState(deleteAccountAction, undefined);
   const password = useRef<HTMLInputElement>(null);
   const refusal = useRef<HTMLDivElement>(null);
@@ -41,6 +43,10 @@ export function DeleteAccountForm({ blocked, children }: { blocked: React.ReactN
     <>
       {children}
       <form action={action} className="flex flex-col gap-4">
+        <input type="hidden" name="account" value={listed.account} />
+        {listed.goes.map((id) => (
+          <input key={id} type="hidden" name="goes" value={id} />
+        ))}
         <FormError message={state?.error} id="delete-refused" />
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="password">Your password</Label>
@@ -53,6 +59,7 @@ export function DeleteAccountForm({ blocked, children }: { blocked: React.ReactN
             required
             maxLength={PASSWORD_MAX}
             readOnly={pending}
+            aria-invalid={state?.wrongPassword ? true : undefined}
             aria-describedby={state ? "delete-refused" : undefined}
           />
         </div>

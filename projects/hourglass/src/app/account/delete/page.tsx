@@ -54,7 +54,10 @@ export default async function DeleteAccountPage() {
   return (
     <>
       <h1 className="text-xl font-semibold">Delete your account</h1>
-      <DeleteAccountForm blocked={blocking.length > 0 && <Blocked rows={blocking} />}>
+      <p className="text-sm leading-6 wrap-anywhere">
+        You are deleting the account of <strong>{session.user.email}</strong>.
+      </p>
+      <DeleteAccountForm listed={{ account: session.user.id, goes: goes.map((w) => w.id) }} blocked={blocking.length > 0 && <Blocked rows={blocking} />}>
         <p className="text-sm leading-6">
           <strong>This can’t be undone.</strong> Your name, email, password and settings are deleted at once, and you are signed out everywhere.
         </p>
