@@ -363,6 +363,12 @@ for (const [where, path, shown, stop, said] of [
     await db`update time_entries set ended_at = started_at + interval '1 hour', duration_seconds = 3600 where id = ${row!.id}`;
     await db`insert into time_entries (workspace_id, user_id, description, started_at) values (${other}, ${workspace.userId}, 'Next', date_trunc('second', now()))`;
 
+    // The reads this press leads to: a page re-read here would be refused, and take the page away.
+    const reread: string[] = [];
+    page.on("request", (r) => {
+      const h = r.headers();
+      if (h["rsc"] && !h["next-router-prefetch"] && !h["next-action"]) reread.push(new URL(r.url()).pathname);
+    });
     await button.click();
     await expect(async () => {
       await page.clock.runFor(500);
@@ -370,6 +376,7 @@ for (const [where, path, shown, stop, said] of [
     }).toPass();
     await page.clock.runFor(2_000);
     await expect(page.getByTestId("topbar").getByTestId("workspace-name")).toHaveText(workspace.name);
+    expect(reread).toEqual([]);
     await expect(page.getByText(MOVED)).toHaveCount(0);
   });
 }
