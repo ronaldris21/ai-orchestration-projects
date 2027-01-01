@@ -247,15 +247,28 @@ describe("team, workspace, profile and auth actions", () => {
 
   it("rates", async () => {
     const rate = { rate: "50", currency: "USD", starts: "date", date: "2026-12-01" };
-    await expectNoServerError((g) => settings.setDefaultRateAction(g));
+    const workspace = null;
+    await expectNoServerError((g) => settings.setRateAction(workspace, g));
     // An empty rate means "no rate".
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rate: g })), { except: ["empty"] });
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, currency: g })), { answers: ["invalid", "conflict"] });
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, starts: g, date: "" })));
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, date: g })));
+    await expectNoServerError((g) => settings.setRateAction(workspace, form({ ...rate, rate: g })), { except: ["empty"] });
+    await expectNoServerError((g) => settings.setRateAction(workspace, form({ ...rate, currency: g })), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.setRateAction(workspace, form({ ...rate, starts: g, date: "" })));
+    await expectNoServerError((g) => settings.setRateAction(workspace, form({ ...rate, date: g })));
     // 42 is a well-formed id that names no rate here.
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rateId: g })), { answers: ["invalid", "conflict"] });
-    await expectNoServerError((g) => settings.removeDefaultRateAction(g), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.setRateAction(workspace, form({ ...rate, rateId: g })), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.removeRateAction(workspace, g), { answers: ["invalid", "conflict"] });
+  });
+
+  it("the scope of a rate", async () => {
+    const good = () => form({ rate: "50", currency: "USD", starts: "date", date: "2026-12-01" });
+    const scopes = [(g: never) => g, (g: never) => ({ projectId: g }), (g: never) => ({ userId: g })];
+    // Text is a well-formed person id that names nobody here.
+    const answers = { answers: ["invalid", "not_found"] };
+    for (const scope of scopes) {
+      await expectNoServerError((g) => settings.readRatesAction(scope(g)), answers);
+      await expectNoServerError((g) => settings.setRateAction(scope(g), good()), answers);
+      await expectNoServerError((g) => settings.removeRateAction(scope(g), 1), answers);
+    }
   });
 
   it("currency", async () => {

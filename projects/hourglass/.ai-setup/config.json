@@ -83,6 +83,7 @@
     "src/server/current-role.ts",
     "src/lib/money",
     "src/server/rates.ts",
+    "src/server/rate-view.ts",
     "src/server/entry-amounts.ts",
     "src/server/tombstone-purge.ts",
     "src/server/workspace-purge.ts",

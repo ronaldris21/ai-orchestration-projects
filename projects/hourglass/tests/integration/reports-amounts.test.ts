@@ -13,6 +13,7 @@ process.env.DATABASE_URL = url;
 
 const session = vi.hoisted(() => ({ ctx: null as Context | null, afterCurrency: null as (() => Promise<void>) | null }));
 vi.mock("@/server/context", () => ({ getContext: async () => session.ctx }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 // The real one, then whatever somebody else commits right after it.
 vi.mock("@/server/rates", async (original) => {
   const real = await original<typeof import("@/server/rates")>();
@@ -30,6 +31,7 @@ const { getBilling, removeRate, setCurrency, setRate } = await import("@/server/
 const { removeMember } = await import("@/server/members");
 const { getDb } = await import("@/db/client");
 const { GET } = await import("@/app/(app)/reports/export/route");
+const { setRateAction } = await import("@/app/(app)/settings/actions");
 
 const sql = postgres(url, { max: 4, onnotice: () => {} });
 afterAll(() => sql.end());
@@ -129,6 +131,17 @@ describe("which rate the reports use", () => {
       ["at the start", { rateMinor: 6000, amountMinor: 6000 }],
       ["before", { rateMinor: 5000, amountMinor: 5000 }],
     ]);
+  });
+
+  it("a rate saved on a project's screen prices that project's time and no other", async () => {
+    const [projectId, other] = [await newProject("Priced"), await newProject("Other")];
+    await entry({ at: "2026-10-03T09:00:00Z", projectId });
+    await entry({ at: "2026-10-04T09:00:00Z", projectId: other });
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ rate: "80", starts: "beginning", currency: "USD" })) form.set(name, value);
+    expect(await setRateAction({ projectId }, form)).toMatchObject({ ok: true });
+    const { groups } = await summary("project", null, month("10"));
+    expect(Object.fromEntries(groups.map((g) => [g.label, g.amount!.minor]))).toEqual({ Priced: 8000, Other: 6000 });
   });
 
   it("a new workspace or project rate from today, and a removed member, leave last month's reports identical", async () => {
