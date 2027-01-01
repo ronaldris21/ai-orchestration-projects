@@ -5,16 +5,16 @@ import { Button } from "@/components/ui/button";
 import { TypedConfirmDialog } from "@/components/ui/typed-confirm-dialog";
 import { attempt } from "@/lib/action-failure";
 import { useFormat } from "@/lib/format/provider";
-import { addDays, localDate } from "@/lib/time";
+import { addDays, localDate } from "@/lib/dates";
 import type { DeleteWorkspaceResult, WorkspaceContents } from "@/server/workspace-deletion";
-import { deleteWorkspaceAction } from "./actions";
+import { deleteWorkspaceAction } from "./workspace-actions";
 
 const DELETE = { tried: "delete the workspace", done: "the workspace was deleted" };
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-function whatGoes({ members, entries, projects, clients }: WorkspaceContents, day: string): string {
-  const things = `${count(entries, "time entry", "time entries")}, ${count(projects, "project", "projects")} and ${count(clients, "client", "clients")}`;
+function whatGoes({ members, held }: WorkspaceContents, day: string): string {
+  const things = held.map((h) => count(h.count, h.one, h.many)).join(", ").replace(/, ([^,]*)$/, " and $1");
   return `${count(members, "person loses", "people lose")} access now. ${things} are removed for good on ${day}. Until then you can restore the workspace from your profile.`;
 }
 

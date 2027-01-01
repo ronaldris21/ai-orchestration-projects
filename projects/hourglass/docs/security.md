@@ -144,7 +144,7 @@ Rule: an event counts only when Stripe signed its exact bytes with our secret in
 
 ## Deleting a workspace (CLK-444)
 
-Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Only the owner sets the date, in Settings, and it is 14 days ahead (`src/server/workspace-deletion.ts`, CLK-445).
+Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Only the owner sets the date, in Settings, and it is 14 days ahead (`src/server/workspace-deletion.ts`, CLK-445); `src/server/workspace-contents.ts` ends the running timers.
 
 | area | threat | control | test (`tests/integration/workspace-purge.test.ts` unless named) |
 |---|---|---|---|

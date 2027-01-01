@@ -5,17 +5,23 @@ import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PREFERENCES } from "@/lib/format";
 import { FormatProvider } from "@/lib/format/provider";
-import { deleteWorkspaceAction } from "./actions";
+import { deleteWorkspaceAction } from "./workspace-actions";
 import { DeleteWorkspace } from "./delete-workspace";
 
-vi.mock("./actions", () => ({ deleteWorkspaceAction: vi.fn() }));
+vi.mock("./workspace-actions", () => ({ deleteWorkspaceAction: vi.fn() }));
 const sent = vi.mocked(deleteWorkspaceAction);
 
 type Contents = { members: number; entries: number; projects: number; clients: number };
 const assign = vi.fn();
 
 function show({ name = "Acme", timeZone = "UTC", ...contents }: Partial<Contents> & { name?: string; timeZone?: string } = {}) {
-  const props = { workspaceId: "w1", name, graceDays: 14, contents: { members: 5, entries: 1200, projects: 8, clients: 3, ...contents } };
+  const { members, entries, projects, clients } = { members: 5, entries: 1200, projects: 8, clients: 3, ...contents };
+  const held = [
+    { count: entries, one: "time entry", many: "time entries" },
+    { count: projects, one: "project", many: "projects" },
+    { count: clients, one: "client", many: "clients" },
+  ];
+  const props = { workspaceId: "w1", name, graceDays: 14, contents: { members, held } };
   render(createElement(FormatProvider, { prefs: { ...DEFAULT_PREFERENCES, timeZone } }, createElement(DeleteWorkspace, { ...props, leave: assign })));
 }
 

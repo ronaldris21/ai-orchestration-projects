@@ -17,7 +17,7 @@ const current = vi.hoisted(() => ({ ctx: null as Context | null }));
 vi.mock("@/server/context", () => ({ getContext: async () => current.ctx }));
 
 const { deleteWorkspace, workspaceContents } = await import("@/server/workspace-deletion");
-const { deleteWorkspaceAction } = await import("@/app/(app)/settings/actions");
+const { deleteWorkspaceAction } = await import("@/app/(app)/settings/workspace-actions");
 
 const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
 const db = drizzle(sql, { schema });
@@ -217,12 +217,17 @@ describe("timers that run in it", () => {
 });
 
 describe("what would go", () => {
+  const counted = async (ctx: Parameters<typeof workspaceContents>[1]) => {
+    const found = await workspaceContents(db, ctx);
+    return found && { members: found.members, ...Object.fromEntries(found.held.map((h) => [h.many, h.count])) };
+  };
+
   it("is counted for the owner, in this workspace only", async () => {
     await db.insert(clients).values([{ workspaceId: doomed, name: "c" }, { workspaceId: kept, name: "c" }]);
     await db.insert(projects).values([{ workspaceId: doomed, name: "p1", color: "#112233" }, { workspaceId: doomed, name: "p2", color: "#112233" }]);
     await running(doomed, people.admin, ago(60_000));
-    expect(await workspaceContents(db, as(people.owner, "owner"))).toEqual({ members: 3, entries: 1, projects: 2, clients: 1 });
-    expect(await workspaceContents(db, as(people.owner, "owner", kept))).toEqual({ members: 2, entries: 0, projects: 0, clients: 1 });
+    expect(await counted(as(people.owner, "owner"))).toEqual({ members: 3, "time entries": 1, projects: 2, clients: 1 });
+    expect(await counted(as(people.owner, "owner", kept))).toEqual({ members: 2, "time entries": 0, projects: 0, clients: 1 });
   });
 
   it("is told to nobody else", async () => {
