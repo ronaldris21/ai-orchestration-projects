@@ -73,3 +73,17 @@ Rule: the browser remembers, per person, the workspace they last chose (cookie `
 | area | threat | control | test (`tests/integration/last-workspace.test.ts`) |
 |---|---|---|---|
 | login | An edited cookie, another person's entry on a shared computer, or a workspace the person has left, opens a workspace that is not theirs | Looked up by the id that just signed in, and set in one statement that requires that person's membership; every request checks it again (`resolveMembership`) | "a workspace the person is not in is never opened" |
+
+## Email (CLK-452)
+
+Rule: a message holds an address and often a link that opens an account, so nobody reads either from a log, an error, the database or a backup. `src/server/email/` builds, seals and sends; the rest of the app imports only its index. No message is stored or sent yet: the table and the worker come in the next part.
+
+| area | threat | control | test (`src/server/email/`) |
+|---|---|---|---|
+| content | HTML or a header is injected through a name or another text from a person | One function builds both parts and escapes all of it. A subject with a line break or a control character is refused, and a paragraph stays one line | `message.test.ts` "escapes every field", "refuses the subject" |
+| link | A forged `Host` header or a wrong setting sends the person to another site | The link must start with the app's configured origin, compared after parsing. The error doesn't repeat it | `message.test.ts` "refuses the link" |
+| waiting message | Someone reads the database or a backup | AES-256-GCM with a key derived from the app's secret. The address is stored only as an HMAC | `seal.test.ts` "shows nothing of the message" |
+| waiting message | A sealed message is copied onto another row | The row id is part of the encryption | `seal.test.ts` "can't be opened on another row" |
+| settings | The test mailbox, which anyone can read, is on in production | It is refused unless the caller allows it for this environment | `settings.test.ts` "gives the mailbox only where" |
+| settings | The deploy rehearsal, which runs on a copy of real data, sends that mail again | Every transport is refused there | `settings.test.ts` "refuses every transport in the deploy rehearsal" |
+| settings | An incomplete setup looks healthy and loses mail, or an error shows a key | The app refuses the settings and names them, never a value. The address must be https | `settings.test.ts` |
