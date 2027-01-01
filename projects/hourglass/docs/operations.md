@@ -804,13 +804,13 @@ The facts below are from docs.stripe.com, read on 2026-12-31 for API version `20
    | When the first payment attempt for a renewal fails | do **not** pause | A paused subscription has no plan, from the first day |
 
    No custom retry schedule and no automation that changes these. A payment that works between day 21 and the end of the month brings the plan back by itself. Stripe doesn't retry a card issued in India: the first run on the test account (CLK-478) checks what happens to its subscription.
-4. **Checkout settings.** Leave "limit customers to one subscription" off: Stripe recognizes a customer by the email address, and one person may pay for two workspaces. We refuse a second subscription for the same workspace ourselves. Turn **Adaptive Pricing off** in the payment settings: it lets a customer pay in the local currency, at a higher price, while our Plan page shows the price's own currency.
+4. **Checkout settings.** Leave "limit customers to one subscription" off: Stripe recognizes a customer by the email address, and one person may pay for two workspaces. It also doesn't count a trial, and every new customer starts in one. We refuse a second subscription for the same workspace ourselves, and close its earlier payment page before there is a new one. Turn **Adaptive Pricing off** in the payment settings: it lets a customer pay in the local currency, at a higher price, while our Plan page shows the price's own currency.
 5. **Customer portal.** Cancel subscription: on, at the end of the billing period. Payment methods, billing information and invoice history: on. Switch plan, update quantities and pause subscriptions: **off**. We set the number of people, and a pause would take the plan away.
 6. **Key.** A restricted key (`rk_…`), never the full one (`sk_…`). The dashboard calls it "Create secret key": choose custom permissions there, not full access, and only these:
 
    | permission | for |
    |---|---|
-   | Checkout Sessions: write | starting a purchase |
+   | Checkout Sessions: write | starting a purchase, closing its page, reading what became of it |
    | Customer portal: write | opening the portal |
    | Subscriptions: write (includes read, and the items) | reading them, the number of people, stopping the renewal |
    | Prices: read (`plan_read`) | a purchase names a price |
