@@ -2,6 +2,9 @@ import "server-only";
 // Pure permission rules for workspace roles. Every team action checks these on the server before touching the DB.
 import type { WorkspaceRole } from "@/db/schema";
 
+/** For screens, which lint keeps out of the database folder: a type import of this file is erased. */
+export type { WorkspaceRole };
+
 export const ASSIGNABLE_ROLES = ["admin", "member"] as const satisfies readonly WorkspaceRole[];
 export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 

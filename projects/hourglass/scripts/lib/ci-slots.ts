@@ -3,13 +3,13 @@
 // no connection between polls, and takes its turn from the queue in ci-queue.ts (CLK-166). A slot is freed by Postgres
 // when its holder's session ends, so a crash leaves nothing stale.
 import { join } from "node:path";
-import { git, sharedProjectDir } from "./cd/exec";
 import { type Priority, joinQueue, leaveQueue, liveTickets, parsePriority, queuePosition, ticketAhead } from "./ci-queue";
 import { readCiSlots } from "./ci-slots-config";
 import { registerCleanup } from "./cleanup";
 import { maskSecrets } from "./env";
 import { LockBusyError, acquireLock } from "./lock";
 import { HOST } from "./proc";
+import { git, sharedProjectDir } from "./repo";
 
 export { DEFAULT_CI_SLOTS, MAX_CI_SLOTS, ciWorkers, parseCiSlots, readCiSlots } from "./ci-slots-config";
 
