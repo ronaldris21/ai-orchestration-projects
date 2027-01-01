@@ -21,7 +21,7 @@ const { deleteWorkspaceAction } = await import("@/app/(app)/settings/actions");
 
 const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
 const db = drizzle(sql, { schema });
-const { clients, projects, timeEntries, user, workspaceMembers } = schema;
+const { clients, projects, timeEntries, user, workspaceMembers, workspaces } = schema;
 afterAll(() => sql.end());
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -64,7 +64,7 @@ const state = async () => {
     entries: [...(await sql`select * from time_entries where workspace_id in ${sql(both)} order by id`)],
   };
 };
-const purgeAt = async (id: string) => (await sql<{ purge_at: Date | null }[]>`select purge_at from workspaces where id = ${id}`)[0]!.purge_at;
+const purgeAt = async (id: string) => (await db.select().from(workspaces).where(eq(workspaces.id, id)))[0]!.purgeAt;
 const running = async (workspaceId: string, userId: string, startedAt: Date) => (await db.insert(timeEntries).values({ workspaceId, userId, startedAt }).returning())[0]!.id;
 const entry = async (id: string) => (await db.select().from(timeEntries).where(eq(timeEntries.id, id)))[0]!;
 /** `ms` ago, to the whole second, as the app stores a start. */
