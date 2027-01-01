@@ -13,10 +13,20 @@ function isHttpsUrl(value: string): boolean {
   return url !== null && url.href.startsWith(`https://${url.host}/`);
 }
 
+const PART = String.raw`[^\p{Cc}\s()<>\[\]:;@\\,"]+`;
+const ADDRESS = `${PART}@${PART}`;
+// Plain words, or anything between double quotes: unquoted, mail reads ( ) < > [ ] : ; @ \ , . " as something else.
+const NAME = String.raw`(?:[^\p{Cc}()<>\[\]:;@\\,."]*|"(?:[^\p{Cc}"\\]|\\[^\p{Cc}])*" *)`;
+/** An address alone, or a name and an `<address>`: anything else ends every message in the provider's final refusal. */
+const SENDER = new RegExp(String.raw`^(?:${ADDRESS}|${NAME}<${ADDRESS}>)$`, "u");
+
 const RULES: Record<HttpSetting, { valid: (value: string) => boolean; must: string }> = {
   EMAIL_HTTP_URL: { valid: isHttpsUrl, must: "be an https:// address without a user name" },
   EMAIL_HTTP_KEY: { valid: (v) => /^[\x21-\x7e]+$/.test(v), must: "be one word of plain characters" },
-  EMAIL_FROM: { valid: (v) => /^[^\p{Cc}@]*[^\p{Cc}\s@]@[^\p{Cc}\s@]+$/u.test(v), must: "be an address, or a name and an <address>" },
+  EMAIL_FROM: {
+    valid: (v) => SENDER.test(v),
+    must: 'be an address, or a name and an <address>, with the name in double quotes when it holds one of ( ) < > [ ] : ; @ \\ , . "',
+  },
 };
 
 function httpSettings(env: Env): EmailSettings {
