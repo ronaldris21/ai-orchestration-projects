@@ -20,7 +20,7 @@ const ROW = "flex h-auto flex-wrap items-center gap-x-1 px-2 py-1 @[1110px]:tabl
 const CELL = "block px-0.5 py-0 @[1110px]:table-cell @[1110px]:p-2";
 
 // On a phone the time and the duration leave no room for an amount, so it ends the card on a line of its own.
-const WORTH_CELL = "text-right whitespace-nowrap tabular-nums @max-[32rem]:order-last @max-[32rem]:basis-full @max-[32rem]:pr-10 @max-[32rem]:pb-1";
+const WORTH_CELL = "text-right whitespace-nowrap tabular-nums @max-[32rem]:order-last @max-[32rem]:basis-full @max-[32rem]:pr-11.5 @max-[32rem]:pb-1";
 
 /** The entry's date; a stacked row has no User column, so the person follows it. */
 function DateLine({ date, userName }: { date: string; userName: string | null }) {
