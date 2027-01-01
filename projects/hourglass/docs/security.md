@@ -4,7 +4,7 @@ One row per threat, with the control that stops it and the test that fails if th
 
 ## How we know who you are
 
-**The browser holds a key, not an identity.** The session cookie is a random value with a signature (HMAC with `BETTER_AUTH_SECRET`). A page, server action or route handler that needs to know who is calling asks `getSession()`, mostly through `getContext()`: better-auth checks the signature, then looks the value up in the `session` table and refuses one that is not there or has expired. `getContext()` then reads the workspace and the **role from the database** (`resolveMembership`). The session row notes which workspace is active, and that counts only while you are a member of it. Once you are signed in, your user id and your role are never taken from anything else the browser sends. `src/proxy.ts` only looks whether a session cookie is there, to choose a page; it grants nothing.
+**The browser holds a key, not an identity.** The session cookie is a random value with a signature (HMAC with `BETTER_AUTH_SECRET`). A page, server action or route handler that needs to know who is calling asks `getSession()`, mostly through `getContext()`: better-auth checks the signature, then looks the value up in the `session` table and refuses one that is not there or has expired. `getContext()` then reads the workspace and the **role from the database** (`resolveMembership`). The session row notes which workspace is active, and that counts only while you are a member of it. Once you are signed in, your user id and your role are never taken from anything else the browser sends. For sign-in, `src/proxy.ts` only looks whether a session cookie is there, to choose a page; that grants nothing.
 
 **Why this is at least as strong as a verified JWT.** A JWT is a statement the browser carries, believed until it expires. Ours is asked of the database again each time:
 
@@ -18,9 +18,9 @@ One row per threat, with the control that stops it and the test that fails if th
 
 better-auth's `cookieCache` would put a copy of the session in the browser and believe it for a while without asking the table, so a session that was ended would still be accepted until the copy expires. It stays off.
 
-**Tokens from others are verified, never only decoded.** The app accepts no signed token that somebody else issued: it has no sign-in through another provider and mounts none of better-auth's HTTP routes. Invite links and undo tokens are random values that we look up, not signed statements. The first signed token from outside, such as a provider's ID token, is accepted only after its signature (with a fixed algorithm), issuer, audience and expiry are verified, and its nonce when it signs somebody in. If another service ever has to trust us without our database, it gets a short-lived signed token and verifies the same things.
+**Tokens from others are verified, never only decoded.** The app accepts no signed token that somebody else issued: it has no sign-in through another provider and mounts none of better-auth's HTTP routes. Invite links and the other tokens the app hands out itself are random values that we look up, not signed statements. Before a signed token from outside is accepted, such as a provider's ID token, its signature (with a fixed algorithm), issuer, audience and expiry must be verified, and its nonce when it signs somebody in. If another service ever has to trust us without our database, it should get a short-lived signed token and verify the same things.
 
-`tests/unit/token-decoding.test.ts` refuses code in `src/` that decodes a token without verifying it, and the better-auth options that would bring such code in or keep a session in the browser. Its header says what it cannot see.
+`tests/unit/token-decoding.test.ts` refuses code in `src/` that decodes a token without verifying it, the better-auth settings that would bring such code in or keep a session in the browser, and its code, phone and magic-link sign-in plugins. The test's header says what it cannot see.
 
 ## Role changes and member removal (CLK-190)
 

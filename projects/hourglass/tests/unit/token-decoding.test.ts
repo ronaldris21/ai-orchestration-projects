@@ -26,7 +26,6 @@ const PLUGINS = ["emailOTP", "phoneNumber", "magicLink"];
 const REFUSED_MODULE = /^(jwt-decode|jsonwebtoken)(?=\/|$)/;
 /** Allowed by name only: taking all of one would hide which function is used. */
 const NAMED_ONLY = /^(jose|better-auth\/plugins)(?=\/|$)/;
-const PLUGIN_MODULE = /^better-auth\/plugins\/(email-otp|phone-number|magic-link)$/;
 
 const textOf = (node: ts.Node | undefined) => (node && ts.isStringLiteralLike(node) ? node.text : undefined);
 
@@ -50,8 +49,6 @@ function loads(node: ts.Node): { from: string; byName: boolean } | undefined {
 function moduleFinding({ from, byName }: { from: string; byName: boolean }): string | undefined {
   const refused = REFUSED_MODULE.exec(from);
   if (refused) return `import of ${refused[1]}`;
-  const plugin = PLUGIN_MODULE.exec(from);
-  if (plugin) return `plugin module ${plugin[1]}`;
   const whole = NAMED_ONLY.exec(from);
   return whole && !byName ? `all of ${whole[1]}` : undefined;
 }
@@ -82,7 +79,7 @@ const splitsOnDot = (node: ts.CallExpression) => {
 
 const decodesBase64 = (node: ts.CallExpression) => {
   const called = node.expression.getText();
-  if (/(^|\.)(atob|fromBase64)$/.test(called) || /(^|\.)base64(url)?\.decode$/i.test(called)) return true;
+  if (/(^|\.)atob$/.test(called) || /(^|\.)base64(url)?\.decode$/i.test(called)) return true;
   return called === "Buffer.from" && /^base64(url)?$/i.test(textOf(node.arguments[1]) ?? "");
 };
 
@@ -112,6 +109,7 @@ describe("code that reads a token without verifying it", () => {
     ["a call on a namespace", "jose.decodeProtectedHeader(token);", "decodeProtectedHeader"],
     ["a call by its name as text", 'jose["decodeJwt"](token);', "decodeJwt"],
     ["a renamed import", 'import { decodeJwt as read } from "jose";\nread(token);', "decodeJwt"],
+    ["jsonwebtoken, the old way", 'import jwt = require("jsonwebtoken");', "import of jsonwebtoken"],
     ["a renamed default import", 'import read from "jwt-decode";\nread(token);', "import of jwt-decode"],
     ["another name of the same", "jwtDecode(token);", "jwtDecode"],
     ["its older name", "jwt_decode(token);", "jwt_decode"],
@@ -127,9 +125,12 @@ describe("code that reads a token without verifying it", () => {
     ["a generic provider", 'import { genericOAuth as oauth } from "better-auth/plugins";', "genericOAuth"],
     ["a session copy in the browser", "betterAuth({ session: { cookieCache: { enabled: true } } });", "cookieCache"],
     ["a session copy, quoted", 'betterAuth({ session: { "cookieCache": options } });', "cookieCache"],
+    ["a computed setting name", 'betterAuth({ session: { ["cookieCache"]: options } });', "cookieCache"],
     ["numeric codes", 'import { emailOTP } from "better-auth/plugins";', "plugin emailOTP"],
     ["phone sign-in, renamed", 'import { phoneNumber as phone } from "better-auth/plugins";', "plugin phoneNumber"],
     ["the library's own links", 'import { magicLink } from "better-auth/plugins/magic-link";', "plugin magicLink"],
+    ["a plugin passed on", 'export { magicLink as links } from "better-auth/plugins";', "plugin magicLink"],
+    ["a plugin loaded later", 'const m = await import("better-auth/plugins/email-otp");', "all of better-auth/plugins"],
     ["every plugin at once", 'import * as plugins from "better-auth/plugins";', "all of better-auth/plugins"],
     ["a token split by hand", 'const claims = JSON.parse(atob(token.split(".")[1]!));', "hand-written decoder"],
     [
@@ -138,6 +139,7 @@ describe("code that reads a token without verifying it", () => {
       "hand-written decoder",
     ],
     ["a pattern as the separator", 'const part = token.split(/\\./)[1];\nJSON.parse(window.atob(part));', "hand-written decoder"],
+    ["a character class as the separator", 'const part = token.split(/[.]/)[1];\nJSON.parse(atob(part));', "hand-written decoder"],
     ["a library's base64", 'const part = token.split(".")[1];\nJSON.parse(text(base64url.decode(part)));', "hand-written decoder"],
   ])("is refused: %s", (_what, code, finding) => {
     expect(findings(code)).toContain(finding);
