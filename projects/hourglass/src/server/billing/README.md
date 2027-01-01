@@ -13,13 +13,13 @@ Here so far: the rules, the settings and the interface of a provider. The tables
 
 ## Rules
 - The provider is the record. Our copy changes only to what the provider's API answers, never to what an event says.
-- A workspace from before the catalog's `legacyBefore` keeps everything for good. While it is `null`, that is every workspace.
+- A workspace from before the catalog's `legacyBefore` keeps everything for good. While it is `null`, that is every workspace. If it also has a subscription that can be charged, `planState` still says so.
 - A plan limits what can be added. It never removes anything or anybody.
 - No column, log line or error holds a card, an address, a name, or the provider's own text.
 - The folders import only what `boundary.test.ts` lists, and never read the environment: the app passes it in.
 
 ## Take it to another product
-1. This folder and `src/lib/billing/`.
+1. This folder, `src/lib/billing/`, and `src/lib/money/` for the currencies.
 2. `src/db/schema/billing.ts` and its migration.
 3. A `plan.ts` of your own: it reads the environment, says where the test provider is allowed, and knows your workspaces.
 4. A `config/billing.ts` of your own: plans, prices and what each plan gives.
