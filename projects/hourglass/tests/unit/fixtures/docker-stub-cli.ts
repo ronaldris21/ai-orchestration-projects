@@ -10,8 +10,11 @@ type Paths = { statePath: string; logPath: string };
 /** `more`: further containers of the service. A container runs unless `running` is false. */
 export type StubContainer = { id: string | null; image: string | null; running?: boolean };
 type App = StubContainer & { seq: number; more?: StubContainer[] };
-/** Makes the calls of one verb (only those whose arguments contain `asking`, if given) fail with a message, or hang until killed. */
-export type StubFault = { verb: "ps" | "inspect" | "image"; asking?: string; hang?: boolean; message?: string };
+/**
+ * Makes the calls of one verb (only those whose arguments contain `asking`, if given) fail with a message, or hang until
+ * killed. `othersAfterMs`: every other call is answered, but only after this long (slow is not hung).
+ */
+export type StubFault = { verb: "ps" | "inspect" | "image"; asking?: string; hang?: boolean; message?: string; othersAfterMs?: number };
 type Db = { id: string; memory: number; swap: number; reservation: number };
 type State = { apps: Record<string, App>; dbs: Record<string, Db>; issued: Record<string, string>; images?: string[]; fault?: StubFault };
 type Answer = { code: number; out: string; err: string };
@@ -43,8 +46,10 @@ function containerOf(state: State, service: string): string | null {
 
 const appContainers = (app: App | undefined): StubContainer[] => (app ? [app, ...(app.more ?? [])].filter((c) => c.id) : []);
 
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 function faulty(fault: StubFault): Answer {
-  if (fault.hang) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
+  if (fault.hang) sleep(30_000);
   return { code: 1, out: "", err: `${fault.message ?? "fault"}\n` };
 }
 
@@ -96,6 +101,7 @@ function answer(argv: readonly string[], state: State, cfg: StubConfig, tag: str
   const [verb = "", ...rest] = argv;
   const c = verb === "compose" ? composeVerb(rest) : { verb, rest };
   if (state.fault?.verb === c.verb && argv.join(" ").includes(state.fault.asking ?? "")) return faulty(state.fault);
+  if (state.fault?.othersAfterMs) sleep(state.fault.othersAfterMs);
   if (verb === "image") return state.images?.includes(rest.at(-1)!) ? ok("sha256:0\n") : { code: 1, out: "", err: `Error response from daemon: No such image: ${rest.at(-1)}\n` };
   if (verb === "compose") {
     if (c.verb === "up") return up(state, c.rest, tag);
