@@ -236,6 +236,33 @@ describe("amounts add up", () => {
     });
   });
 
+  // The sums join the rates as ranges, and a page looks each of its entries up: two queries for one rule.
+  it("a sum finds the same rate as the entry itself, in every scope and on both sides of every change", async () => {
+    const [web, brand, other] = [await newProject(), await newProject(), await newProject()];
+    await rate(1000, { from: "2026-02-01" });
+    await rate(1100, { from: "2026-05-01" });
+    await rate(2000, { userId: people.member, from: "2026-03-01" });
+    await rate(null, { userId: people.member, from: "2026-06-01" });
+    await rate(3000, { projectId: web, from: "2026-01-15" });
+    await rate(null, { projectId: web, from: "2026-04-01" });
+    await rate(3200, { projectId: web, from: "2026-07-01" });
+    await rate(0, { projectId: brand, from: "2026-04-01" });
+    // Neither counts: another currency, and a rate that was replaced.
+    await rate(9000, { projectId: web, from: "2026-02-15", currency: "EUR" });
+    await sql`insert into billable_rates (workspace_id, project_id, currency, rate_minor, effective_from, replaced_at) values (${workspaceId}, ${web}, 'USD', 9100, '2026-02-15Z', now())`;
+    const starts = ["01-15", "02-01", "02-15", "03-01", "04-01", "05-01", "06-01", "07-01"].flatMap((day) => [`2026-${day}T00:00:00.000Z`, new Date(Date.parse(`2026-${day}T00:00:00Z`) - 1000).toISOString()]);
+    for (const at of starts)
+      for (const projectId of [web, brand, other, null])
+        for (const userId of [people.member, people.owner]) await entry({ at, projectId, userId, description: `${starts.indexOf(at)} ${projectId} ${userId}` });
+
+    const entries = [...(await detailed(1)).entries, ...(await detailed(2)).entries, ...(await detailed(3)).entries];
+    const alone = new Map(entries.map((e) => [e.description, e.worth!.amountMinor]));
+    const summed = (await summary("user", "description", YEAR, { everyDescription: true })).groups.flatMap((g) => g.children);
+    expect(new Map(summed.map(({ label, amount }) => [label, amount!.unpricedSeconds > 0 ? null : amount!.minor]))).toEqual(alone);
+    expect(alone.size).toBe(128);
+    expect(new Set(alone.values())).toEqual(new Set([null, 0, 1000, 1100, 2000, 3000, 3200]));
+  });
+
   it("gives the longest entry at the highest rate to the unit, and refuses a sum a number can't hold", async () => {
     await rate(1_000_000_000);
     await entry({ at: "2026-01-02T00:00:00Z", seconds: 999 * 3600 });
