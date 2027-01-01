@@ -74,6 +74,8 @@
     "src/config/billing.ts",
     "src/server/plan.ts",
     "src/app/api/billing/",
+    "src/app/api/session/",
+    "src/lib/session-renewal.ts",
     ".github/",
     "scripts/lib/ci-record.ts",
     "ai-setup/bin/ai-guard",

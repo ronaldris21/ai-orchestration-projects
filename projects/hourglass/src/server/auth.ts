@@ -58,6 +58,8 @@ function createAuth() {
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
+      // Reading a session never renews it: only POST /api/session/renew does, which can send the cookie too (CLK-480).
+      deferSessionRefresh: true,
       additionalFields: { activeWorkspaceId: { type: "string", required: false, input: false } },
     },
     advanced: {
