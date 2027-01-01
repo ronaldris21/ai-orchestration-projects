@@ -7,6 +7,17 @@ const nextPath = line(2048);
 /** "//host" or "/\\host": a browser reads either as a link to another host. */
 const PROTOCOL_RELATIVE = /^\/[\/\\]/;
 
+/** Whether the text, decoded, names no other host and holds no control character. */
+function harmless(text: string): boolean {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    return false;
+  }
+  return !CONTROL.test(decoded) && !PROTOCOL_RELATIVE.test(decoded);
+}
+
 /**
  * A path of this app, in its resolved form, or null. Browsers drop tabs and newlines and treat `\` as `/`, so
  * "/\t/evil.example" or "/\\evil.example" would leave the site: reject control characters and backslashes outright,
@@ -15,29 +26,15 @@ const PROTOCOL_RELATIVE = /^\/[\/\\]/;
  */
 export function ownPath(value: unknown): string | null {
   const next = nextPath.safeParse(value).data;
-  if (next === undefined || !next.startsWith("/") || next.includes("\\")) return null;
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(next);
-  } catch {
-    return null;
-  }
-  if (CONTROL.test(decoded) || PROTOCOL_RELATIVE.test(decoded)) return null;
+  if (next === undefined || !next.startsWith("/") || next.includes("\\") || !harmless(next)) return null;
   let url: URL;
   try {
     url = new URL(next, BASE);
   } catch {
     return null;
   }
-  if (url.origin !== BASE) return null;
   // Dot segments can collapse into a protocol-relative path ("/.//evil" and "/a/..//evil" resolve to "//evil"), so
-  // judge the resolved path, raw and decoded, and only ever return the resolved form.
-  let resolvedDecoded: string;
-  try {
-    resolvedDecoded = decodeURIComponent(url.pathname);
-  } catch {
-    return null;
-  }
-  if (PROTOCOL_RELATIVE.test(url.pathname) || PROTOCOL_RELATIVE.test(resolvedDecoded)) return null;
+  // judge the resolved path too, raw and decoded, and only ever return the resolved form.
+  if (url.origin !== BASE || PROTOCOL_RELATIVE.test(url.pathname) || !harmless(url.pathname)) return null;
   return url.pathname + url.search + url.hash;
 }
