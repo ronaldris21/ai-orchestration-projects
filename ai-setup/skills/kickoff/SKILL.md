@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Run from the repo root with the project folder as the argument (`projects/<name>`). The repo root holds the shared setup; each product lives in its own folder under `projects/`. A new, empty git repository is enough to start. Replace `<name>` and `<slug>` in the commands and run the blocks in order. The plugin's folder is already written into them, so no variable needs to be set. If you opened this file by its path and the commands still start with a variable, write the plugin's folder there yourself: the one that holds `bin/` and `skills/`.
 
-1. **Preflight**. Docker must be running. GitHub is optional: without a remote, the team works on local branches.
+1. **Preflight**. Docker and other tools are checked once a project's `requiredTools` names them. GitHub is optional: without a remote, the team works on local branches.
 
    ```bash
    "${CLAUDE_PLUGIN_ROOT}/bin/ai-doctor"
@@ -18,10 +18,10 @@ Run from the repo root with the project folder as the argument (`projects/<name>
    "${CLAUDE_PLUGIN_ROOT}/bin/ai-bootstrap" projects/<name>
    ```
 
-   It writes the project `CLAUDE.md` (with empty port and enforcer tables), `.ai-setup/config.json`, `.ai-setup/classes.tsv`, the personas folder and `.gitignore` lines; at the repo root `.ai-slot-include`, `human-required/` and the project rules, `.claude/rules/<name>-<area>.md`; and the shared folders for tickets and complaints. Adapt the rules' globs and commands to the stack. A screen that lists data gets ui-check scenes (`${CLAUDE_PLUGIN_ROOT}/templates/ui-check/README.md`).
-3. **Config**: set `ticketPrefix`, `stopGate` (the fast checks), `testTargets` (testing and production URLs), `riskPaths`, and `tracker` (`local` until Jira access exists, then `jira` plus `jiraProjectKey`). `uiScenes` is off; turn it on once a web UI has its ui-check.
-4. **Environments**: development, testing and production, each with its own database container that stays running, on project-unique ports. Fill in the port table in the project `CLAUDE.md` and add the persona accounts. Credentials go only in gitignored `.env.<env>` files.
-5. **Pipeline**: `pnpm pipeline ci | preview | deploy | status`, as described in TEAM.md and the orchestrate skill. Deploys back up production and rehearse migrations on a copy of it.
+   It writes the project `CLAUDE.md` (with empty port and enforcer tables), `.ai-setup/config.json`, `.ai-setup/classes.tsv`, the starter pipeline `scripts/pipeline.mjs`, the personas folder and `.gitignore` lines; at the repo root `.ai-slot-include`, `human-required/` and the project rules, `.claude/rules/<name>-<area>.md`; and the shared folders for tickets and complaints. The templates name no stack: write yours where a comment says "Yours", in the rules' globs too. A screen that lists data gets ui-check scenes (`${CLAUDE_PLUGIN_ROOT}/templates/ui-check/README.md`).
+3. **Config**: set `ticketPrefix`, `stopGate` (the fast checks), `testTargets` (testing and production URLs), `riskPaths`, `requiredTools` (such as `docker`; then run step 1 again), and `tracker` (`local` until Jira access exists, then `jira` plus `jiraProjectKey`). `uiScenes` is off; turn it on once a web UI has its ui-check, and then also write `evidence` (format: the top of the script `ai-pr-evidence`).
+4. **Environments**: development, testing and production, each with its own data that never mixes, and where the product runs as a service, on project-unique ports. Fill in the environments table in the project `CLAUDE.md` and add the persona accounts. Credentials go only in gitignored `.env.<env>` files.
+5. **Pipeline**: `pipelineCommand` in `config.json` is the one place that says how to run it; the team's texts write it as `<pipeline>`. The starter has `ci`, which runs your `ciStages` in order and writes the record that the merge gates read, and `status`. Write at least one stage: without any, `ci` fails. `preview`, `deploy` and `rollback` only say that they are not set up. A product with environments brings its own script for them, as described in TEAM.md and the orchestrate skill, and points `pipelineCommand` at it. Its `ci` writes the same record (what counts: the script `ai-ci-record`), and its deploys back up production and rehearse migrations on a copy of it.
 6. **Plugins** at project scope, so the hooks and playbooks run in every session and subagent. List what is there first:
 
    ```bash
@@ -70,4 +70,4 @@ Run from the repo root with the project folder as the argument (`projects/<name>
    date -u +%Y-%m-%dT%H:%MZ
    ```
 
-Done when `ai-doctor` passes, all three environments answer their health checks, `pnpm pipeline ci` is green on an empty app, the M0 tickets are `ready`, the project has a `verify-<app>` skill that has run once, its `CLAUDE.md` has a filled "Rules and their enforcers" table (at least the data-access row), `.ai-setup/classes.tsv` exists, `config.json` lists `riskPaths`, `.claude/rules/` holds the project rules, `dev` and `testing` exist, and the plugin list of step 6 shows ai-setup enabled.
+Done when `ai-doctor` passes, all three environments answer their health checks, `<pipeline> ci` is green on an empty app, the M0 tickets are `ready`, the project has a `verify-<app>` skill that has run once, its `CLAUDE.md` has a filled "Rules and their enforcers" table (at least the data-access row), `.ai-setup/classes.tsv` exists, `config.json` lists `riskPaths`, `.claude/rules/` holds the project rules, `dev` and `testing` exist, and the plugin list of step 6 shows ai-setup enabled.

@@ -35,7 +35,7 @@ agree() {
   [ "$a$b" = "$want$want" ]; row $? "$3: ai-ci-record $a, merge gate $b"
 }
 mkdir -p "$records"  # the gate asks for a record once this folder exists
-two='[{"name":"lint","run":"test -d .ai-setup"},{"name":"test","run":"test ! -e .ai-setup/runs/red"},{"name":"last","run":"touch .ai-setup/runs/last"}]'
+two='[{"name":"lint","run":"test -d .ai-setup"},{"name":"test","run":"test ! -e .ai-setup/runs/red"},{"name":"last","run":"mkdir -p .ai-setup/runs; touch .ai-setup/runs/last"}]'
 
 # ---- green, then red on the same commit
 commit "$two"; sha=$(head)

@@ -24,7 +24,8 @@ To install the plugin:
 
 To run the team on a project, also:
 
-- Docker with Compose, Node and pnpm (the preflight check fails without them).
+- Node, and what the project itself needs: the preflight check looks for the `requiredTools` of its config (Docker and
+  pnpm where the config has no such list).
 - `python3`.
 - `gh`, signed in, if the project is on GitHub.
 - [treehouse](https://github.com/kunchenguid/treehouse) at `~/.local/bin/treehouse`, for parallel builders.
@@ -256,8 +257,8 @@ claude plugin disable ai-setup@ai-setup --scope user   # the install for your us
 - In the project: `.ai-setup/` (tickets, complaints, run logs, state) and `human-required/`. The hooks create these
   folders.
 - `/ai-setup:kickoff`, in the project: `CLAUDE.md` (or, where there is one, the `Environments` and
-  `Rules and their enforcers` tables appended to it), `.ai-setup/config.json`, `.ai-setup/classes.tsv`, `.ai-setup/personas/` and
-  `.gitignore` lines. At the repository root: `.ai-slot-include`, `.claude/rules/<name>-<area>.md`, `human-required/`,
+  `Rules and their enforcers` tables appended to it), `.ai-setup/config.json`, `.ai-setup/classes.tsv`, `.ai-setup/personas/`,
+  `scripts/pipeline.mjs` (a small CI runner) and `.gitignore` lines. At the repository root: `.ai-slot-include`, `.claude/rules/<name>-<area>.md`, `human-required/`,
   `treehouse.toml` (when treehouse is installed) and `.claude/settings.json` (plugins installed at project scope). A
   file that is already there is not overwritten. In a new repository (no commit here but its own, and no branch on any
   remote) `bin/ai-first-commit` then commits these, with the rest of the project folder, creates the `main`, `dev` and

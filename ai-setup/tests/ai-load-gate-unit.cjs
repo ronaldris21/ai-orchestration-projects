@@ -213,7 +213,7 @@ const both = core.gate(gio({ table: () => null }));
 t("unreadable table over the load limit warns once", (both.warning || "").match(/process table/g)?.length === 1, both);
 
 // runningCi
-m = core.gate(gio({ loadavg: () => [1, 0, 0], table: () => procs(...ciRows()), readConfig: () => ({ maxLoadAvg: null, exempt: re, warnings: [], pipeline: "make pipe" }) })).message;
+m = core.gate(gio({ loadavg: () => [1, 0, 0], table: () => procs([9, 1, "0:01", "/bin/zsh -c vitest run"], ...ciRows()), readConfig: () => ({ maxLoadAvg: null, exempt: re, warnings: [], pipeline: "make pipe" }) })).message;
 t("the refusal while a CI runs names it too", m.includes("queue make pipe ci") && !m.includes("pnpm pipeline"), m);
 let ci = core.runningCi(procs(...ciRows()));
 t("runningCi: a CI with a running stage", same(ci, { pid: 8369, up: "12:31", stage: "test:e2e", stageUp: "01:10" }), ci);
