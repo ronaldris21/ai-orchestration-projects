@@ -78,14 +78,15 @@ async function claimNext(d: BillingDeps): Promise<Claimed | undefined> {
 }
 
 /**
- * False when somebody else took the event after this claim: then it changes nothing. The number of the try isn't enough
- * to know that, because an event that is sent again starts at 0.
+ * False when somebody else took the event after this claim: then it changes nothing. The lease alone says so: an event is
+ * claimed only once its date has passed, and then gets one 2 minutes ahead, so every later claim has a later lease.
+ * `attempts` can't say it, because an event that is sent again starts at 0.
  */
 async function settle(d: BillingDeps, e: Claimed, set: PgUpdateSetSource<typeof t>): Promise<boolean> {
   const rows = await d.db
     .update(t)
     .set(set)
-    .where(and(eq(t.provider, d.provider.id), eq(t.eventId, e.eventId), isNull(t.finishedAt), eq(t.attempts, e.attempts), eq(t.dueAt, sql`${e.lease}::timestamptz`)))
+    .where(and(eq(t.provider, d.provider.id), eq(t.eventId, e.eventId), isNull(t.finishedAt), eq(t.dueAt, sql`${e.lease}::timestamptz`)))
     .returning({ eventId: t.eventId });
   return rows.length > 0;
 }
