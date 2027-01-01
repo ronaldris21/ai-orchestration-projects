@@ -27,6 +27,8 @@ type StandaloneOpts = {
   sharedDatabase?: true;
   /** `*.localhost` name the app is configured under (its `url`, which a browser can open). Node can't resolve such a name, so `probeUrl` stays on 127.0.0.1. */
   host?: string;
+  /** The port people reach the app on when it is not the one it listens on, as with a container. The caller forwards it. */
+  publishedPort?: number;
   /** A test seam (a stand-in for the Next server). Nothing in production passes it. */
   script?: string;
 };
@@ -55,7 +57,7 @@ function standaloneEnv(opts: StandaloneOpts, port: number, url: string): NodeJS.
 export function launchStandalone(opts: StandaloneOpts, port: number, spawnChild: typeof spawn = spawn) {
   const quiet = opts.quiet ?? false;
   const probeUrl = `http://127.0.0.1:${port}`;
-  const url = opts.host ? `http://${opts.host}:${port}` : probeUrl;
+  const url = `http://${opts.host ?? "127.0.0.1"}:${opts.publishedPort ?? port}`;
   const script = opts.script ?? STANDALONE_SERVER;
   const child: ChildProcess = spawnChild(process.execPath, [script], {
     cwd: dirname(script),
