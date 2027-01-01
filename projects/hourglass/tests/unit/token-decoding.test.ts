@@ -9,15 +9,17 @@
 //   - a library it has no name for, and one that a dependency uses inside itself;
 //   - a module name or property name built at run time, and a setting that reaches the configuration from outside src/.
 // Review covers those.
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const src = join(import.meta.dirname, "../../src");
 
-/** Accepted hits, as "file: finding", each with the reason. */
-const ALLOWED: Record<string, string> = {};
+/** Accepted hits, as "file: finding", each with the reason. An entry counts while its file is there, and must still hit. */
+const ALLOWED: Record<string, string> = {
+  "src/server/email/seal.ts: hand-written decoder": "AES-256-GCM: `final()` checks the tag before the text is parsed",
+};
 
 /** Refused wherever the name appears: a call, an import (renamed or not), a property, or `x["name"]`. */
 const NAMES = new Set(["decodeJwt", "decodeProtectedHeader", "jwtDecode", "jwt_decode", "UnsecuredJWT", "socialProviders", "genericOAuth", "cookieCache"]);
@@ -162,6 +164,7 @@ describe("code that reads a token without verifying it", () => {
     const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !/\.test\.tsx?$/.test(f));
     expect(files.length).toBeGreaterThan(0);
     const found = files.flatMap((f) => findings(readFileSync(join(src, f), "utf8"), f).map((finding) => `src/${f}: ${finding}`));
-    expect(found.sort(), "verify the token instead (docs/security.md); a real exception goes into ALLOWED with its reason").toEqual(Object.keys(ALLOWED).sort());
+    const accepted = Object.keys(ALLOWED).filter((key) => existsSync(join(src, "..", key.split(": ")[0]!)));
+    expect(found.sort(), "verify the token instead (docs/security.md); a real exception goes into ALLOWED with its reason").toEqual(accepted.sort());
   });
 });
