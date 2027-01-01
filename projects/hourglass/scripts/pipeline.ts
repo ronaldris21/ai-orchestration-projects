@@ -3,25 +3,20 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { PORTS } from "../src/config/ports";
 import { type CiArgs, parseCiArgs } from "./lib/ci-args";
 import { buildRecord, ciRecordDir, writeRecord, type StageResult } from "./lib/ci-record";
 import { withCiSlot } from "./lib/ci-slots";
 import { clearGeneratedTypes, stagesFor } from "./lib/ci-stages";
 import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
-import { type CommandHandlers, isGuardedCommand, runGuarded } from "./lib/command-args";
-import { git, sharedProjectDir } from "./lib/cd/exec";
-import { cdInstall, cdUninstall } from "./lib/cd/launchd";
-import { cdCommand, cdStatusLines, deployDevCommand } from "./lib/cd/run";
 import { sweepOrphanDbs } from "./lib/db";
-import { APP, classifyPortOwner, portOwnerFacts } from "./lib/deploy/docker";
-import { familyMismatch } from "./lib/deploy/families";
 import { type DeployTestsDecision, decideDeployTests, readDeployDiff } from "./lib/deploy-test-paths";
-import { deploy, deployedVersions, preflightCommand, rollback } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
-import { purgeLabel } from "./lib/health-status";
+import { appHealth } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
-import { nightlyCommand, nightlyInstall, nightlyUninstall } from "./lib/nightly";
+import { DEPLOY, isGuardedCommand, runGuarded } from "./lib/pipeline-commands";
 import { previewCommand } from "./lib/preview";
+import { git, sharedProjectDir } from "./lib/repo";
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
@@ -152,31 +147,13 @@ function summarize(stage: string, output: string): string {
 type ComposeRow = { Service: string; Name: string; Image: string; State: string; Health: string; Publishers?: { PublishedPort: number }[] };
 
 const ENVS = [
-  { env: "development", db: "db-dev", app: "app-dev", appPort: 3000 },
-  { env: "testing", db: "db-test", app: "app-test", appPort: 3100 },
-  { env: "production", db: "db-prod", app: "app-prod", appPort: 3200 },
+  { env: "development", db: "db-dev", app: "app-dev", appPort: PORTS.app.development },
+  { env: "testing", db: "db-test", app: "app-test", appPort: PORTS.app.testing },
+  { env: "production", db: "db-prod", app: "app-prod", appPort: PORTS.app.production },
 ] as const;
 
-async function appHealth(port: number, host = "127.0.0.1"): Promise<string> {
-  try {
-    const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null } };
-    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}`;
-  } catch {
-    return "down";
-  }
-}
-
-/** CLK-181: app-prod is published on [::1] as well (browsers dial it first for hourglass.localhost). Who holds it, and does it serve the same version? */
-async function printSecondFamily(port: number, ipv4Line: string): Promise<void> {
-  const line = await appHealth(port, "[::1]");
-  const owner = await portOwnerFacts(APP["app-prod"], `http://[::1]:${port}`).then(classifyPortOwner, (err: Error) => `unreadable: ${err.message}`);
-  const warning = owner === "foreign" ? "FOREIGN: held by something other than app-prod, see docs/operations.md (CLK-181)" : familyMismatch([ipv4Line, line]);
-  console.log(`  ${"".padEnd(12)} ${"".padEnd(28)} app [::1]:${port} ${line} (${owner})${warning ? ` !! ${warning}` : ""}`);
-}
-
 async function status(): Promise<number> {
-  const ps = spawnSync("docker", ["compose", "-f", "infra/docker-compose.yml", "-f", "infra/docker-compose.app-dev.yml", "ps", "--all", "--format", "json"], { cwd: PROJECT_ROOT });
+  const ps = spawnSync("docker", ["compose", ...DEPLOY.status.composeFiles.flatMap((file) => ["-f", file]), "ps", "--all", "--format", "json"], { cwd: PROJECT_ROOT });
   if (ps.status !== 0) {
     console.error(maskSecrets(ps.stderr.toString()));
     return 1;
@@ -194,12 +171,7 @@ async function status(): Promise<number> {
   console.log("containers (compose project clockify)");
   for (const r of rows) console.log(`  ${r.Service.padEnd(10)} ${r.Image.padEnd(28)} ${r.State}${r.Health ? ` (${r.Health})` : ""}`);
 
-  const images = spawnSync("docker", ["images", "hourglass", "--format", "{{.Repository}}:{{.Tag}}  {{.CreatedSince}}"]).stdout?.toString().trim();
-  console.log(`app images\n  ${images ? images.split("\n").join("\n  ") : "(none built yet)"}`);
-
-  // CLK-45: which commit each environment serves against its branch tip (pnpm pipeline cd keeps them equal).
-  console.log("continuous deploy (origin tip as of the last fetch vs the commit /api/health reports)");
-  for (const line of await cdStatusLines()) console.log(`  ${line}`);
+  for await (const line of DEPLOY.status.beforeHealth()) console.log(line);
 
   console.log("health");
   for (const e of ENVS) {
@@ -207,37 +179,20 @@ async function status(): Promise<number> {
     const dbState = db ? `${db.State}${db.Health ? `/${db.Health}` : ""}` : "missing";
     const app = await appHealth(e.appPort);
     console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
-    if (e.env === "production") await printSecondFamily(e.appPort, app);
+    for (const line of await DEPLOY.status.besideApp(e.env, e.appPort, app)) console.log(line);
   }
-  // CLK-2: which branch and commit each deployed environment runs.
-  console.log("deployed");
-  for (const line of await deployedVersions()) console.log(`  ${line}`);
+  for await (const line of DEPLOY.status.afterHealth()) console.log(line);
   return 0;
 }
 
 const command = process.argv[2];
-// The commands that can deploy or change a launchd agent. lib/command-args.ts parses their arguments first; none of these handlers sees argv.
-const guarded: CommandHandlers = {
-  // CLK-45 continuous deploy: scripts/lib/cd/ (docs/deploy.md).
-  cd: cdCommand,
-  "cd-once": cdCommand,
-  "cd:install": cdInstall,
-  "cd:uninstall": cdUninstall,
-  "deploy-dev": deployDevCommand,
-  // CLK-2: scripts/lib/deploy/pipeline.ts (docs/operations.md). Both hold the exclusive deploy lock.
-  deploy,
-  rollback,
-  // CLK-297: a production deploy's first checks on their own. Read-only, no lock.
-  preflight: preflightCommand,
-  "nightly:install": nightlyInstall,
-  "nightly:uninstall": nightlyUninstall,
-};
+// The product's commands: lib/pipeline-commands.ts. A guarded one runs through `runGuarded` only, which parses its arguments first.
+const { guarded } = DEPLOY;
 const handlers: Record<string, () => Promise<number>> = {
   ci,
   preview: () => previewCommand(process.argv.slice(3)),
   status,
-  // CLK-246: scripts/lib/nightly.ts (docs/operations.md, "Deploy tests").
-  nightly: () => nightlyCommand(process.argv.slice(3)),
+  ...Object.fromEntries(Object.entries(DEPLOY.plain).map(([name, run]) => [name, () => run(process.argv.slice(3))])),
 };
 
 const refuse = (message: string) => console.error(maskSecrets(message));

@@ -1,7 +1,7 @@
 // CLK-41: week and preset boundaries over any IANA zone, inside the dates the app accepts (1970-2100).
 // The seed is fixed so CI never goes red by chance: "now" falls outside "today" on rare nights in Antarctica/Casey,
 // America/St_Johns, America/Goose_Bay and America/Moncton (clocks went back after the date had changed).
-// To search for new cases: PROPERTY_SEED=123 pnpm vitest run --project unit src/lib/time/zone.property.test.ts
+// To search for new cases: PROPERTY_SEED=123 pnpm vitest run --project unit src/lib/dates/zone.property.test.ts
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { addDays, localDate, rangePreset, RANGE_PRESET_NAMES, startOfLocalDay, startOfWeekDate, weekRange, type InstantRange, type WeekStart } from "./zone";

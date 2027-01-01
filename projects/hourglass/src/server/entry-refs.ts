@@ -3,13 +3,12 @@ import "server-only";
 // caller's session. A project or tag that is missing and one that belongs to another workspace get the same answer, so
 // an id says nothing about other workspaces. The reads and writes here run inside the entry's transaction.
 import { and, asc, desc, eq, getTableColumns, inArray, notInArray, sql, type SQL } from "drizzle-orm";
+import type { Executor, Tx } from "@/db/client";
 import { clients, projects, tags, timeEntries, timeEntryTags, type TimeEntry } from "@/db/schema";
 import type { ProjectRef, TagRef } from "@/components/tracker/picker-types";
 import { PG_FOREIGN_KEY_VIOLATION } from "./catalog-common";
-import type { Db } from "./workspaces";
 
-export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-export type Executor = Db | Tx;
+export type { Executor, Tx };
 
 export type EntryProject = { id: string; name: string; color: string; clientName: string | null; archived: boolean };
 export type EntryTag = { id: string; name: string; archived: boolean };

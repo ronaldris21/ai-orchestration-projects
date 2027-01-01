@@ -3,7 +3,7 @@ import { MIN_BLOCK_PX, type Placed } from "@/lib/calendar/layout";
 import { clockLabel, pxPerMinute, type Slot } from "@/lib/calendar/zoom";
 import { useFormat } from "@/lib/format/provider";
 import { entryDurationSeconds } from "@/lib/time";
-import { civilLabel } from "@/lib/time/months";
+import { civilLabel } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import type { Draft } from "./create-entry-dialog";
 import { LONG_DAY } from "./day-header";
