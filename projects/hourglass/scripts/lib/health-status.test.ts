@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RETENTION_BOUND_MS } from "../../src/lib/tombstone-retention";
-import { purgeLabel } from "./health-status";
+import { overdueLabel, purgeLabel } from "./health-status";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
@@ -23,5 +23,12 @@ describe("purgeLabel", () => {
 
   it("treats a timestamp it cannot read as unknown", () => {
     expect(purgeLabel("not a date", NOW)).toBe("purge=?");
+  });
+});
+
+describe("overdueLabel", () => {
+  it("shows only deleted workspaces that should be gone", () => {
+    expect([undefined, null, 0].map(overdueLabel)).toEqual(["", "", ""]);
+    expect(overdueLabel(2)).toBe(" workspace-purge=OVERDUE 2");
   });
 });
