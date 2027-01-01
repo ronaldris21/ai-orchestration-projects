@@ -529,8 +529,9 @@ export async function getDetailedExport(input: EntryQuery, start: (sheet: Detail
         return { ok: false, error: `This report has ${has} entries and an export holds up to ${holds}. Choose a shorter date range or add filters.` };
       }
       const authors = tx.select({ id: timeEntries.userId }).from(timeEntries).where(where);
-      const people = await tx.select({ id: user.id, name: user.name, email: user.email }).from(user).where(inArray(user.id, authors));
-      const byId = new Map(people.map((p) => [p.id, p]));
+      const people = await tx.select({ id: user.id, name: user.name, email: user.email, deletedAt: user.deletedAt }).from(user).where(inArray(user.id, authors));
+      // A deleted person's address is a made-up one.
+      const byId = new Map(people.map((p) => [p.id, { name: p.name, email: p.deletedAt ? null : p.email }]));
       const onPage = start({ timeZone: me.user.timezone, showEmail });
       await eachEntryPage(tx, where, (rows) =>
         onPage(

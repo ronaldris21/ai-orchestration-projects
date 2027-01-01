@@ -71,7 +71,7 @@ import {
   type UpdateEntryPatch,
 } from "./time-entry-input";
 import { STOP_MAX_AGE_MS, STOP_MAX_AHEAD_MS, STOP_MAX_TRANSIT_MS } from "@/lib/stop-intent";
-import { UUID, type Db } from "./workspaces";
+import { holdAccount, requireAccount, UUID, type Db } from "./workspaces";
 
 export type { EntryView, TimeEntry };
 export type EntryErrorCode = "not_found" | "invalid" | "conflict";
@@ -262,6 +262,7 @@ async function withTimerLock<T>(db: Db, userId: string, fn: (tx: Tx) => Promise<
     try {
       return await db.transaction(async (tx) => {
         await lockUserTimer(tx, userId);
+        await requireAccount(tx, userId);
         return fn(tx);
       });
     } catch (err) {
@@ -706,6 +707,7 @@ class RestoreAborted extends Error {
 async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): Promise<EntryResult<TimeEntry>> {
   if (!(await mayActFor(tx, me, t.userId))) return fail("not_found", UNDO_GONE);
   await lockUserTimer(tx, t.userId);
+  if (!(await holdAccount(tx, t.userId))) return fail("not_found", UNDO_GONE);
   if (!t.endedAt) {
     const problem = runningProblem(t.startedAt, await dbNow(tx));
     if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startedAt: [problem] } };

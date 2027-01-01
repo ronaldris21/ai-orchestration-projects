@@ -13,7 +13,7 @@ import type { Executor, Tx } from "./entry-refs";
 import { PAGE_SIZE, readPage, type Page } from "./paging";
 import { canManageTeam, isAssignableRole, mayInvite, MEMBER_CHANGE_MESSAGES, memberChangeDenied, type MemberChangeError } from "./roles";
 import { refuseReservedEmail } from "./reserved-email";
-import { UUID, type Db, liveWorkspace } from "./workspaces";
+import { holdAccount, UUID, type Db, liveWorkspace } from "./workspaces";
 
 export type TeamContext = { user: { id: string }; workspace: { id: string }; role: WorkspaceRole };
 export type Result<T = undefined> = { ok: true; value: T } | { ok: false; error: string };
@@ -315,6 +315,7 @@ export async function acceptInvite(db: Db, me: { id: string; email: string }, to
       .for("update");
     // Revoked, used or taken over by another sender since the first read.
     if (!pending.some((p) => p.token === token && p.senderId === inv.senderId)) return fail(INVITE_UNAVAILABLE);
+    if (!(await holdAccount(tx, me.id))) return fail(INVITE_UNAVAILABLE);
     await tx.insert(workspaceMembers).values({ workspaceId: inv.workspaceId, userId: me.id, role: inv.role }).onConflictDoNothing();
     // The database's clock, read now: `created_at` is compared with this, and the transaction may have waited.
     await tx.update(workspaceInvites).set({ acceptedAt: sql`clock_timestamp()` }).where(inArray(workspaceInvites.id, pending.map((p) => p.id)));

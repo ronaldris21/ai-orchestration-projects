@@ -2,7 +2,8 @@ import "server-only";
 // Workspace lookups that back getContext(). They take the db and ids explicitly so integration tests can call them.
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { getDb } from "@/db/client";
-import { workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
+import { user, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
+import type { Tx } from "./entry-refs";
 
 export type Db = ReturnType<typeof getDb>;
 export type WorkspaceMembership = { workspace: { id: string; name: string }; role: WorkspaceRole };
@@ -39,9 +40,24 @@ export async function resolveMembership(db: Db, userId: string, activeWorkspaceI
   return first ?? null;
 }
 
+/**
+ * Holds the person's account until the transaction ends. False when it was deleted. Waits for a deletion in progress, so
+ * a request that was let in before it can't write for the person after it (docs/security.md, "Deleting an account").
+ */
+export async function holdAccount(tx: Tx, userId: string): Promise<boolean> {
+  const held = await tx.select({ id: user.id }).from(user).where(and(eq(user.id, userId), isNull(user.deletedAt))).for("key share");
+  return held.length > 0;
+}
+
+/** For a request the person made themselves: it fails, and their next page is the login. */
+export async function requireAccount(tx: Tx, userId: string): Promise<void> {
+  if (!(await holdAccount(tx, userId))) throw new Error("this account was deleted");
+}
+
 /** Creates a workspace with `userId` as its owner. Returns the new workspace id. */
 export async function createWorkspace(db: Db, userId: string, name: string): Promise<string> {
   return db.transaction(async (tx) => {
+    await requireAccount(tx, userId);
     const [ws] = await tx.insert(workspaces).values({ name }).returning({ id: workspaces.id });
     if (!ws) throw new Error("workspace insert returned nothing");
     await tx.insert(workspaceMembers).values({ workspaceId: ws.id, userId, role: "owner" });

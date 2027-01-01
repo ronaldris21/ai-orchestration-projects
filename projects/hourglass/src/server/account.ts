@@ -38,9 +38,9 @@ export async function createWorkspaceForSession(s: Session, name: string): Promi
   return id;
 }
 
-/** Updates the signed-in user's own name, time zone and display preferences (validated by the caller). */
+/** Updates the signed-in user's own name, time zone and display preferences (validated by the caller). Not once the account is deleted. */
 export async function updateMyProfile(s: Session, fields: { name: string; timezone: string } & Preferences): Promise<void> {
-  await getDb().update(user).set(fields).where(eq(user.id, s.user.id));
+  await getDb().update(user).set(fields).where(and(eq(user.id, s.user.id), isNull(user.deletedAt)));
 }
 
 /** Accepts an invite addressed to the signed-in user's email and switches to that workspace. */
