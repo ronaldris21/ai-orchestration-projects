@@ -24,6 +24,7 @@ test("the owner deletes a workspace by typing its name and lands in their other 
   await expect(member.getByTestId("workspace-name")).toHaveText(workspace.name);
 
   await page.goto("/settings");
+  await expect(page.getByTestId("topbar").getByTestId("workspace-switcher")).toBeVisible();
   await opener(page).click();
   await expect(dialogOf(page, workspace.name)).toContainText("2 people lose access now. 0 time entries, 0 projects and 1 client are removed for good on ");
   await expect(field(page)).toBeFocused();
@@ -35,9 +36,8 @@ test("the owner deletes a workspace by typing its name and lands in their other 
   await expect(page.getByTestId("workspace-name")).toHaveText(ELSEWHERE);
   expect(await deleted(db, workspace.id)).toBe(true);
   expect(await deleted(db, other)).toBe(false);
-  await page.getByTestId("topbar").getByTestId("workspace-switcher").locator("summary").click();
-  await expect(page.getByTestId("topbar").getByRole("menuitem", { name: ELSEWHERE })).toBeVisible();
-  await expect(page.getByTestId("topbar").getByRole("menuitem", { name: workspace.name })).toHaveCount(0);
+  // One workspace is left, so there is nothing to switch to.
+  await expect(page.getByTestId("workspace-switcher")).toHaveCount(0);
 
   await member.goto("/tags");
   await expect(member.getByTestId("workspace-name")).toHaveText("Member Solo");
