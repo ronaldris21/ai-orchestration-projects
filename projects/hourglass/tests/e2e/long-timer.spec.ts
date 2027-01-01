@@ -120,8 +120,11 @@ test("follows a start time edited in the timer bar, both ways, without a reload"
 });
 
 test("the read after a saved start leaves the reopened editor, the typed description and the focus alone", async ({ page, db, workspace }) => {
+  await page.clock.install();
   await seedRunning(db, workspace, ago(HOUR));
   await openRunning(page);
+  // The page's clock stands still from here, so the bar's 5 s poll can't bring the news in place of the read.
+  await page.clock.pauseAt(Date.now() + 1000);
   let saved = false;
   let held = 0;
   let release!: () => void;

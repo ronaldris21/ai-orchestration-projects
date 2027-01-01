@@ -1,6 +1,8 @@
 // CLK-206: the Summary report's loading skeleton, its updating state, the control row and small-screen filters, and the empty action.
 import type { Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
+import { createFormatter, DEFAULT_PREFERENCES } from "../../src/lib/format";
+import { DATE_FORMATS } from "../../src/lib/format/preferences";
 import { addDays, localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
 import { dateField, pickPreset, shownBox } from "./helpers";
@@ -8,15 +10,20 @@ import { dateField, pickPreset, shownBox } from "./helpers";
 const timeZone = "UTC";
 test.use({ timezoneId: timeZone });
 
+/** Fixed, so that no test here depends on the week it runs in: only a range across two years carries a year on both ends. */
+const WEEKS = [
+  { name: "an ordinary week", from: "2026-03-02", to: "2026-03-08" },
+  { name: "a week across two years", from: "2026-12-28", to: "2027-01-03" },
+] as const;
+
 const SIZES = [
   { name: "1440", width: 1440, height: 800 },
   { name: "375", width: 375, height: 812 },
 ] as const;
 
-async function seedReport(db: postgres.Sql, workspace: Workspace) {
+async function seedReport(db: postgres.Sql, workspace: Workspace, day = localDate(new Date(), timeZone)) {
   const [client] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, 'Acme Co') returning id`;
   const [project] = await db<{ id: string }[]>`insert into projects (workspace_id, client_id, name, color) values (${workspace.id}, ${client!.id}, 'Website redesign', '#2563eb') returning id`;
-  const day = localDate(new Date(), timeZone);
   const entry = (offset: number, seconds: number, projectId: string | null) => {
     const started = new Date(startOfLocalDay(addDays(day, offset), timeZone).getTime() + 9 * 3_600_000);
     return {
@@ -64,21 +71,22 @@ function expectSameBoxes(a: Record<string, Box>, b: Record<string, Box>) {
   }
 }
 
-for (const size of SIZES) {
-  test(`reports: the route skeleton is the Reports page's shape and nothing moves on reveal at ${size.name}`, async ({ page, db, workspace }) => {
-    await seedReport(db, workspace);
+for (const [size, week] of SIZES.flatMap((size) => WEEKS.map((week) => [size, week] as const))) {
+  test(`reports: the route skeleton is the Reports page's shape and nothing moves on reveal at ${size.name}, in ${week.name}`, async ({ page, db, workspace }) => {
+    const reports = `/reports?from=${week.from}&to=${week.to}`;
+    await seedReport(db, workspace, week.from);
     await page.setViewportSize(size);
     const prefetched = page.waitForResponse((r) => r.request().headers()["next-router-prefetch"] !== undefined && r.url().includes("/reports"));
     await page.goto("/tracker");
     await page.waitForLoadState("networkidle");
     // Leaving before the tracker is revealed leaves its own loading skeleton in the page beside the Reports one.
     await expect(page.getByTestId("timer-bar")).toBeVisible();
-    await page.evaluate(() => (window as unknown as { next: { router: { prefetch(href: string): void } } }).next.router.prefetch("/reports"));
+    await page.evaluate((href) => (window as unknown as { next: { router: { prefetch(href: string): void } } }).next.router.prefetch(href), reports);
     await prefetched;
     // eslint-disable-next-line no-restricted-properties -- the router stores a prefetch after its response, with no sign the page shows
     await page.waitForTimeout(300);
     const release = await holdRsc(page, (pathname) => pathname === "/reports" || pathname === "/reports/summary");
-    await page.evaluate(() => (window as unknown as { next: { router: { push(href: string): void } } }).next.router.push("/reports"));
+    await page.evaluate((href) => (window as unknown as { next: { router: { push(href: string): void } } }).next.router.push(href), reports);
 
     const skeleton = page.getByTestId("loading-skeleton");
     await expect(skeleton).toBeVisible();
@@ -198,14 +206,38 @@ test("reports: at 768 every filter is on the page, inside the window", async ({ 
   await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeHidden();
 });
 
-test("reports: at 1440 the control bar is one row, and grouping sits with its table", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/reports/summary");
+async function expectOneRow(page: Page) {
   const tops = await Promise.all(CONTROLS(page).map(async (control) => (await shownBox(control)).y));
   for (const top of tops) expect(top).toBeCloseTo(tops[0]!, 0);
-  const [group, sub] = await Promise.all(["Group by", "Then by"].map((label) => shownBox(page.getByLabel(label))));
-  expect(group!.y).toBeCloseTo(sub!.y, 0);
-  expect(group!.y).toBeGreaterThan(tops[0]!);
+  return tops[0]!;
+}
+
+for (const week of WEEKS) {
+  test(`reports: at 1440 the control bar is one row, and grouping sits with its table, in ${week.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/reports/summary?from=${week.from}&to=${week.to}`);
+    const top = await expectOneRow(page);
+    const [group, sub] = await Promise.all(["Group by", "Then by"].map((label) => shownBox(page.getByLabel(label))));
+    expect(group!.y).toBeCloseTo(sub!.y, 0);
+    expect(group!.y).toBeGreaterThan(top);
+  });
+}
+
+test("reports: at 1440 the widest range there is, beside the widest preset name, leaves the controls on one row, uncut, in every date format", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/reports/summary");
+  await pickPreset(page, "Last 30 days");
+  const [name, range] = [dateField(page).locator("span").first(), dateField(page).locator("span").last()];
+  await expect(name).toHaveText("Last 30 days");
+  const [from, to] = ["2026-09-28", "2027-09-28"];
+  for (const dateFormat of DATE_FORMATS) {
+    const fmt = createFormatter({ ...DEFAULT_PREFERENCES, dateFormat, timeZone });
+    const text = `${fmt.date(from, { year: true })} – ${fmt.date(to, { year: true })}`;
+    // Written over the real label: "Last 30 days" crosses two years only in January.
+    await range.evaluate((el, label) => (el.textContent = label), text);
+    await expectOneRow(page);
+    for (const part of [name, range]) expect(await part.evaluate((el) => el.scrollWidth <= el.clientWidth), `${text} is not cut`).toBe(true);
+  }
 });
 
 test("reports: the empty range offers the Time tracker", async ({ page }) => {
