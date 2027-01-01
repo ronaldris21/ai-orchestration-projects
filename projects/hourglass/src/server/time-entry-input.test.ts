@@ -144,20 +144,20 @@ describe("project and tags in the inputs", () => {
     expect(startTimerInput.parse({ projectId: null })).toMatchObject({ projectId: null });
     expect(createEntryInput.parse({ startAt: start, endAt: end, projectId: PROJECT, tagIds: [TAG_A, TAG_B] })).toMatchObject({ projectId: PROJECT, tagIds: [TAG_A, TAG_B] });
     expect(updateEntryPatch.parse({ projectId: null })).toEqual({ projectId: null });
-    expect(updateEntryPatch.parse({ tagIds: [] })).toEqual({ tagIds: [] });
+    expect(updateEntryPatch.parse({ tags: { add: [TAG_A], remove: [TAG_B] } })).toEqual({ tags: { add: [TAG_A], remove: [TAG_B] } });
     expect(runningTimerPatch.parse({ projectId: PROJECT })).toEqual({ projectId: PROJECT });
-    expect(runningTimerPatch.parse({ tagIds: [TAG_A] })).toEqual({ tagIds: [TAG_A] });
+    expect(runningTimerPatch.parse({ tags: { add: [], remove: [TAG_A] } })).toEqual({ tags: { add: [], remove: [TAG_A] } });
   });
 
   it("leaves projectId and tagIds alone in a patch that doesn't send them (undefined means unchanged)", () => {
     const v = updateEntryPatch.parse({ description: "x" });
     expect(v.projectId).toBeUndefined();
-    expect(v.tagIds).toBeUndefined();
+    expect(v.tags).toBeUndefined();
   });
 
   it("de-duplicates tag ids, keeping the first occurrence", () => {
     expect(startTimerInput.parse({ tagIds: [TAG_A, TAG_B, TAG_A] }).tagIds).toEqual([TAG_A, TAG_B]);
-    expect(updateEntryPatch.parse({ tagIds: [TAG_B, TAG_B] }).tagIds).toEqual([TAG_B]);
+    expect(updateEntryPatch.parse({ tags: { add: [TAG_B, TAG_B], remove: [TAG_A, TAG_A] } }).tags).toEqual({ add: [TAG_B], remove: [TAG_A] });
   });
 
   it("rejects more than 50 tags and accepts exactly 50", () => {
@@ -165,6 +165,15 @@ describe("project and tags in the inputs", () => {
     expect(MAX_TAGS_PER_ENTRY).toBe(50);
     expect(startTimerInput.safeParse({ tagIds: ids(51) }).success).toBe(false);
     expect(startTimerInput.safeParse({ tagIds: ids(50) }).success).toBe(true);
+  });
+
+  it("refuses an edit that sends the whole list of tags, or half of a change (CLK-433)", () => {
+    for (const patch of [updateEntryPatch, runningTimerPatch]) {
+      expect(patch.safeParse({ tagIds: [TAG_A] }).success).toBe(false);
+      expect(patch.safeParse({ tags: { add: [TAG_A] } }).success).toBe(false);
+      expect(patch.safeParse({ tags: { add: [], remove: ["nope"] } }).success).toBe(false);
+      expect(patch.safeParse({ tags: { add: [], remove: [], set: [TAG_A] } }).success).toBe(false);
+    }
   });
 
   it("rejects a non-uuid project or tag id before it can reach the database", () => {
@@ -175,7 +184,7 @@ describe("project and tags in the inputs", () => {
 
   it("counts a project or tag change as something to update", () => {
     expect(updateEntryPatch.safeParse({ projectId: null }).success).toBe(true);
-    expect(runningTimerPatch.safeParse({ tagIds: [] }).success).toBe(true);
+    expect(runningTimerPatch.safeParse({ tags: { add: [], remove: [TAG_A] } }).success).toBe(true);
     expect(updateEntryPatch.safeParse({}).success).toBe(false);
   });
 });

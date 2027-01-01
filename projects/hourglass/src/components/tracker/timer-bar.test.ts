@@ -7,7 +7,7 @@ import { findMyTimerAction, getTimerAction, startTimerAction, updateTimerAction,
 import type { RunningTimer, TimerSnapshot } from "@/app/(app)/tracker/timer-types";
 import { FormatProvider } from "@/lib/format/provider";
 import type { StopIntent } from "@/lib/stop-intent";
-import type { ProjectRef } from "./picker-types";
+import type { ProjectRef, TagRef } from "./picker-types";
 import { sendStop } from "./send-stop";
 import { TimerBar } from "./timer-bar";
 
@@ -18,9 +18,20 @@ vi.mock("./send-stop", async (original) => ({ ...(await original<typeof import("
 
 const SITE: ProjectRef = { id: "p1", name: "Site", color: "#0d9488", clientName: null } as never;
 const APP: ProjectRef = { id: "p2", name: "App", color: "#0d9488", clientName: null } as never;
+const DESIGN: TagRef = { id: "t1", name: "Design" };
+const URGENT: TagRef = { id: "t2", name: "Urgent" };
+type Pickers = { project: ProjectRef | null; tags: TagRef[]; onProject: (p: ProjectRef) => void; onTags: (t: TagRef[]) => void };
 vi.mock("./bar-pickers", () => ({
-  BarPickers: ({ project, onProject }: { project: ProjectRef | null; onProject: (p: ProjectRef) => void }) =>
-    createElement("button", { onClick: () => onProject(APP) }, `Project: ${project?.name ?? "none"}`),
+  BarPickers: ({ project, tags, onProject, onTags }: Pickers) => {
+    const toggle = (tag: TagRef) => () => onTags(tags.some((t) => t.id === tag.id) ? tags.filter((t) => t.id !== tag.id) : [...tags, tag]);
+    return createElement(
+      "div",
+      null,
+      createElement("button", { onClick: () => onProject(APP) }, `Project: ${project?.name ?? "none"}`),
+      createElement("button", { onClick: toggle(DESIGN) }, "Toggle Design"),
+      createElement("button", { onClick: toggle(URGENT) }, "Toggle Urgent"),
+    );
+  },
 }));
 
 const NOW = "2026-03-09T12:00:00.000Z";
@@ -263,4 +274,21 @@ it("a refused read, by the clock or on focus, changes nothing and says nothing",
   expect(state()).toBe("running");
   expect(said()).toBeNull();
   expect(router.refresh).not.toHaveBeenCalled();
+});
+
+describe("tags changed while Start is on its way (CLK-433)", () => {
+  it("are sent as what was added and removed, so that a tag added elsewhere meanwhile stays", async () => {
+    let answer!: (r: Awaited<ReturnType<typeof startTimerAction>>) => void;
+    vi.mocked(startTimerAction).mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    vi.mocked(updateTimerAction).mockReset().mockResolvedValue({ ok: true, value: timer({ tags: [URGENT] }) });
+    render(bar(IDLE));
+    await press("Toggle Design");
+    await press("Start");
+    await press("Toggle Design");
+    await press("Toggle Urgent");
+
+    await act(async () => answer({ ok: true, value: snapshot(timer({ project: null, tags: [DESIGN] })) }));
+
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { projectId: null, tags: { add: ["t2"], remove: ["t1"] }, billable: false });
+  });
 });

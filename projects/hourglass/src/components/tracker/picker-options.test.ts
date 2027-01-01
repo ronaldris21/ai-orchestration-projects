@@ -120,7 +120,19 @@ describe("applyPick", () => {
   it("sets tags without touching the project or $", () => {
     const r = applyPick({ ...cur, billable: true }, { tags: [{ id: "t1", name: "Urgent" }] }, false);
     expect(r?.state.billable).toBe(true);
-    expect(r?.patch).toEqual({ tagIds: ["t1"] });
+    expect(r?.patch).toEqual({ tags: { add: ["t1"], remove: [] } });
+  });
+
+  it("saves what a tag pick added and removed, not the list the tab shows (CLK-433)", () => {
+    const [kept, dropped, added] = [{ id: "t1", name: "Kept" }, { id: "t2", name: "Dropped" }, { id: "t3", name: "Added" }];
+    const r = applyPick({ ...cur, tags: [kept, dropped] }, { tags: [kept, added] }, false);
+    expect(r?.state.tags).toEqual([kept, added]);
+    expect(r?.patch).toEqual({ tags: { add: ["t3"], remove: ["t2"] } });
+  });
+
+  it("saves nothing about tags when the same ones are picked", () => {
+    const urgent = { id: "t1", name: "Urgent" };
+    expect(applyPick({ ...cur, tags: [urgent] }, { tags: [urgent] }, false)).toBeNull();
   });
 
   it("answers null when the picked project is the one already set", () => {
