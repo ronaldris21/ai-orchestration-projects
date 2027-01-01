@@ -1,26 +1,47 @@
 #!/usr/bin/env bash
 # Usage: ai-bootstrap [project-dir]   (default: current dir)
-# Copies ai-setup templates into a project folder (never overwrites) and creates the shared folders.
+# Copies ai-setup templates into a project folder and creates the shared folders. It never overwrites: a file that is
+# there is kept, and only lines or whole sections it lacks are appended. A second run changes nothing.
 set -euo pipefail
-proj="${1:-.}"; mkdir -p "$proj"; proj=$(cd "$proj" && pwd)
+proj="${1:-.}"; mkdir -p "$proj"; proj=$(cd "$proj" && pwd -P)
 root=$(git -C "$proj" rev-parse --show-toplevel)
+rel=$(git -C "$proj" rev-parse --show-prefix) # "" at the repository root, else "projects/<name>/"
 tpl="${AI_SETUP_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}/templates"
 copy() { local src="$tpl/$1" dst="$proj/$2"
   if [ -e "$dst" ]; then echo "skip  $2 (exists)"; return; fi
   mkdir -p "$(dirname "$dst")"; cp "$src" "$dst"; echo "add   $2"; }
+# end_line <file>: gives a file that has text a final newline, so what is appended starts on its own line.
+end_line() { [ ! -s "$1" ] || [ -z "$(tail -c1 "$1")" ] || echo >> "$1"; }
+add_line() { grep -qxF -- "$2" "$1" 2>/dev/null && return; end_line "$1"; echo "$2" >> "$1"; echo "add   $3: $2"; }
+# section <template>: appends it to the project's CLAUDE.md unless a heading starts like its first line.
+section() { local md="$proj/CLAUDE.md" title; IFS= read -r title < "$tpl/$1"
+  if grep -q "^$title" "$md"; then echo "skip  CLAUDE.md: $title (exists)"; return; fi
+  end_line "$md"; { echo; cat "$tpl/$1"; } >> "$md"; echo "add   CLAUDE.md: $title"; }
 copy CLAUDE.md    CLAUDE.md
+section claude-environments.md
+section claude-enforcers.md
 copy config.json  .ai-setup/config.json
+copy classes.tsv  .ai-setup/classes.tsv
+# The rules, once per project at the repository root, with every paths: glob under the project's folder.
+under=$(printf '%s' "$rel" | sed 's/[&|\\]/\\&/g')
+for src in "$tpl"/rules/*.md; do
+  rule=".claude/rules/$(basename "$proj")-${src##*/}"
+  if [ -e "$root/$rule" ]; then echo "skip  $rule (exists)"; continue; fi
+  mkdir -p "$root/.claude/rules"
+  sed "/^paths:/s|\"\([^\"]*\)\"|\"$under\\1\"|g" "$src" > "$root/$rule.tmp" && mv "$root/$rule.tmp" "$root/$rule"
+  echo "add   $rule"
+done
 # The files ai-slot seeds into a leased slot. Never .worktreeinclude: Claude Code would copy them into its own worktrees.
 manifest="$root/.ai-slot-include"
-[ ! -s "$manifest" ] || [ -z "$(tail -c1 "$manifest")" ] || echo >> "$manifest"
 while IFS= read -r line || [ -n "$line" ]; do
   [ -n "$line" ] || continue
-  grep -qxF -- "$line" "$manifest" 2>/dev/null || { echo "$line" >> "$manifest"; echo "add   .ai-slot-include: $line"; }
+  add_line "$manifest" "$line" .ai-slot-include
 done < "$tpl/ai-slot-include"
 mkdir -p "$proj/.ai-setup/personas" "$proj/.ai-setup/tickets" "$proj/.ai-setup/complaints/"{inbox,triaged,rejected} "$root/human-required/"{open,done}
 touch "$proj/.ai-setup/personas/.gitkeep" "$root/human-required/open/.gitkeep" "$root/human-required/done/.gitkeep"
 gi="$proj/.gitignore"; touch "$gi"
-for line in ".ai-setup/.state/" ".ai-setup/runs/" ".ai-setup/complaints/" ".ai-setup/tickets/" ".ai-setup/backups/" ".env*" "!.env.example" ".claude/worktrees/"; do
-  grep -qxF -- "$line" "$gi" || { echo "$line" >> "$gi"; echo "add   .gitignore: $line"; }
+for line in ".ai-setup/.state/" ".ai-setup/runs/" ".ai-setup/complaints/" ".ai-setup/tickets/" ".ai-setup/backups/" \
+            ".ai-setup/classes.local.tsv" "node_modules/" ".env*" "!.env.example" ".claude/worktrees/"; do
+  add_line "$gi" "$line" .gitignore
 done
 echo "Tickets live in $proj/.ai-setup/tickets (gitignored, shared by every worktree) until config.tracker is jira."

@@ -3,7 +3,7 @@
   "tracker": "local",
   "jiraProjectKey": "",
   "maxBuilders": 3,
-  "uiScenes": true,
+  "uiScenes": false,
   "stopGate": "",
   "permissionMode": "acceptEdits",
   "ntfyTopic": "",
