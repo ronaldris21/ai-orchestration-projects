@@ -1,5 +1,6 @@
 import { formatInTimeZone } from "date-fns-tz";
-import { addDays, formatDuration, localDate, startOfWeekDate, type WeekStart } from "@/lib/time";
+import { addDays, localDate, startOfWeekDate, type WeekStart } from "@/lib/dates";
+import { formatDuration } from "@/lib/time";
 import { type DisplayPrefs, type Preferences, weekStartsOn } from "./preferences";
 
 export type Formatter = {
