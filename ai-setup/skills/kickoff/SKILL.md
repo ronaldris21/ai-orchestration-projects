@@ -61,7 +61,7 @@ Run from the repo root with the project folder as the argument (`projects/<name>
        [ ! -e "$f" ] || git add -- "$f"
      done
      git diff --cached --quiet || git commit -m "chore: set up ai-setup for <name>"
-     for b in main dev testing; do git show-ref -q --verify "refs/heads/$b" || git branch "$b"; done
+     for b in main testing dev; do git show-ref -q --verify "refs/heads/$b" || git branch "$b"; done # dev last: it marks the step done
    fi
    if git remote get-url origin >/dev/null 2>&1 && ! git rev-parse -q --verify refs/remotes/origin/dev >/dev/null; then
      git push -u origin main dev testing
