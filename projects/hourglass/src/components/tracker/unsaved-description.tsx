@@ -100,7 +100,7 @@ function heldText(held: Held): string {
   return `The description was ${other}, so yours isn't saved. Edit yours, or press Enter in the field, to save it.`;
 }
 
-const BOX = "mt-2 rounded-lg border border-destructive bg-card px-3 py-2 text-sm wrap-anywhere";
+const BOX = "mt-2 max-h-32 overflow-y-auto rounded-lg border border-destructive bg-card px-3 py-2 text-sm wrap-anywhere";
 
 type NoteProps = { held: Held | null; dropped: Dropped | null; onDismiss: () => void };
 
