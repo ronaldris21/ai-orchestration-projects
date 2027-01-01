@@ -50,7 +50,7 @@ Rule: what a product offers is code, `src/config/sign-in.ts`, reviewed and teste
 | A setting is forgotten and everybody is locked out | The app doesn't start when no method works | `tests/unit/sign-in-methods.test.ts`, `src/instrumentation.test.ts` |
 | Half a configuration looks healthy | The app doesn't start. The message names settings, never a value | the same |
 | A switch makes an unproven address count as proven | Nothing writes `email_verified` from a switch | `tests/integration/sign-in-methods.test.ts` "a flag never makes" |
-| The public health answer helps a stranger | It says `on`, `off` or `not configured` for each part, which the login page shows too. The names of settings are in the log and in `pnpm pipeline status` only | `tests/e2e/health.spec.ts` |
+| The public health answer helps a stranger | It says `on`, `off` or `not configured` for each part. The names of settings are in the log and in `pnpm pipeline status` only | `tests/e2e/health.spec.ts` |
 
 Accepted: switching a method off doesn't end the sessions it opened; they can still be used, and log out, as before. While the password is off, an account can't be deleted either, because nothing else proves who is asking (part c of CLK-468).
 

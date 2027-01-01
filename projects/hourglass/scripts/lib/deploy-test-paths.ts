@@ -52,6 +52,7 @@ export const DEPLOY_PATHS: readonly string[] = [
   "src/proxy.ts", // health and smoke requests pass through it
   "src/lib/host-gate.ts", // the host gate those requests pass
   "src/server/auth", // the rehearsal's write smoke signs up and in
+  "src/lib/sign-in.ts", // imported by `pipeline status`, which preview-stop spawns
   "src/lib/time/", // imported by the tracker-list regression spec
   "src/lib/dates/", // the zone maths src/lib/time re-exports
   "src/lib/billing/types.ts", // imported by the schema
