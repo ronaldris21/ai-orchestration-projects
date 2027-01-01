@@ -31,6 +31,8 @@ Here so far: the rules, the settings, the interface of a provider, our copy of t
 
 ## Take it to another product
 1. This folder, `src/lib/billing/`, and `src/lib/money/` for the currencies.
-2. `src/db/schema/billing.ts` and its migration. The test provider is `providers/fake.ts` with `src/db/schema/billing-fake.ts`: leave both out, and its line in `index.ts`, if you don't want it.
+2. `src/db/schema/billing.ts` and its migration.
 3. A `plan.ts` of your own: it reads the environment, says where the test provider is allowed, and knows your workspaces.
 4. A `config/billing.ts` of your own: plans, prices and what each plan gives.
+
+Without the test provider, leave out `providers/fake.ts`, its line in `index.ts` and `src/db/schema/billing-fake.ts` with its migration.

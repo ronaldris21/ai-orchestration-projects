@@ -73,7 +73,7 @@ async function askForPage(d: BillingDeps, i: Purchase, checkout: Checkout): Prom
   const thisOne = eq(billingCheckouts.id, checkout.id);
   const back = new URL(i.returnPath, i.origin);
   const paidBack = new URL(back);
-  paidBack.searchParams.set("from", "checkout");
+  paidBack.search = "?from=checkout";
   try {
     const priceId = d.provider.priceId(i.priceKey);
     if (priceId === null) throw new ProviderError("bad-id");
