@@ -40,8 +40,11 @@ describe("the rest of the app", () => {
     expect(outside.filter((f) => deepImports(read(f), f, SERVER).length > 0)).toEqual([]);
   });
 
-  it("never names the tables", () => {
-    expect(outside.filter((f) => !isTest(f) && !f.startsWith("src/db/schema/") && TABLE.test(read(f)))).toEqual([]);
+  // The workspace purge lists the tables it leaves to the database, each with its reason. It has no query on them.
+  it("never names the tables, except as a key in the purge's list", () => {
+    const purge = "src/server/workspace-purge.ts";
+    const withoutKeys = (f: string) => (f === purge ? read(f).replace(/^ {2}billing_(checkouts|subscriptions): "[^"\n]+",$/gm, "") : read(f));
+    expect(outside.filter((f) => !isTest(f) && !f.startsWith("src/db/schema/") && TABLE.test(withoutKeys(f)))).toEqual([]);
   });
 });
 
