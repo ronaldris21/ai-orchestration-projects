@@ -6,7 +6,7 @@ set -euo pipefail
 proj="${1:-.}"; mkdir -p "$proj"; proj=$(cd "$proj" && pwd -P)
 root=$(git -C "$proj" rev-parse --show-toplevel)
 rel=$(git -C "$proj" rev-parse --show-prefix) # "" at the repository root, else "projects/<name>/"
-tpl="${AI_SETUP_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}/templates"
+tpl="$(cd "$(dirname "$0")/.." && pwd)/templates" # this script's own, whatever AI_SETUP_ROOT says
 copy() { local src="$tpl/$1" dst="$proj/$2"
   if [ -e "$dst" ]; then echo "skip  $2 (exists)"; return; fi
   mkdir -p "$(dirname "$dst")"; cp "$src" "$dst"; echo "add   $2"; }

@@ -55,6 +55,11 @@ before=$(snapshot "$b"); boot "$b/projects/demo"
 if [ "$(snapshot "$b")" = "$before" ] && ! grep -q '^add ' "$tmp/boot"; then ok "a second run changes nothing"
 else bad "second run: $(grep '^add ' "$tmp/boot"; diff <(echo "$before") <(snapshot "$b"))"; fi
 
+# The templates are the ones beside the script: a variable left over from another copy of the plugin picks nothing.
+b2=$tmp/other-root; git init -q "$b2"; mkdir -p "$tmp/old-plugin/templates"
+if AI_SETUP_ROOT="$tmp/old-plugin" "$root/bin/ai-bootstrap" "$b2/projects/demo" > "$tmp/boot" 2>&1 && [ -f "$b2/projects/demo/.ai-setup/classes.tsv" ]; then
+  ok "AI_SETUP_ROOT of another copy does not pick the templates"; else bad "another AI_SETUP_ROOT: $(tail -2 "$tmp/boot")"; fi
+
 # The README names what is written.
 readme=$root/README.md
 written=$(sed -n '/^### Files it writes/,/^## /p' "$readme")
@@ -96,7 +101,7 @@ count=$(ls "$blocks" | wc -l | tr -d ' ')
 # A command in running text would not be run here. `pnpm pipeline` is what step 5 asks the project to build, not a
 # command of the empty repository.
 loose=$(awk '/^[[:space:]]*```/ { f = !f; next } !f' "$skill" | grep -o '`[^`]*`' |
-  grep -E '^`("?\$\{|claude |git |gh |pnpm |npm |node |docker |treehouse |ai-[a-z-]+ |date |cd )' | grep -vE '^`pnpm pipeline ')
+  grep -E '^`("?\$\{[A-Z_]+\}/bin/|claude |git |gh |pnpm |npm |node |docker |treehouse |ai-[a-z-]+ |date |cd )' | grep -vE '^`pnpm pipeline ')
 [ -z "$loose" ] && ok "no command outside a bash block" || bad "commands outside a bash block: $(tr '\n' ' ' <<<"$loose")"
 
 # as_written <block> <repo>: the block the way the agent gets it.
