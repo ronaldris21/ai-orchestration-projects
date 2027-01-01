@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compose, passLine, readingLine, sentence, watchLine } from "./message";
+import { toMessage, passLine, readingLine, sentence, watchLine } from "./message";
 import { emptyState } from "./store";
 import type { News, TopicState, WatchState, Words } from "./types";
 
@@ -46,9 +46,9 @@ describe("sentence", () => {
   });
 });
 
-describe("compose", () => {
+describe("toMessage", () => {
   it("counts in the title and lists in one body", () => {
-    const message = compose([news(), news({ topic: "machine/disk", severity: "look", facts: [{ code: "disk", n: 9 }] }), news({ kind: "clear", topic: "production/app" })], { product: "Shop", words }, now);
+    const message = toMessage([news(), news({ topic: "machine/disk", severity: "look", facts: [{ code: "disk", n: 9 }] }), news({ kind: "clear", topic: "production/app" })], { product: "Shop", words }, now);
     expect(message.title).toBe("Shop watch: 2 faults, 1 right again");
     expect(message.body).toBe("production/email bad: 3 mails failed; machine/disk look: 9% free; production/app is right again after 0m");
     expect(message.news).toHaveLength(3);
@@ -56,13 +56,13 @@ describe("compose", () => {
 
   it("lets through only the allowed characters, whatever the words hold", () => {
     const hostile: Words = { x: () => 'jane@x.test\'s "bill" \\ `id` $(run)\n<b>_&|' };
-    const message = compose([news({ topic: 'a"b/c\\d', facts: [{ code: "x" }] })], { product: 'A" & do shell script "', words: hostile }, now);
+    const message = toMessage([news({ topic: 'a"b/c\\d', facts: [{ code: "x" }] })], { product: 'A" & do shell script "', words: hostile }, now);
     for (const text of [message.title, message.body]) expect(text).toMatch(ALLOWED);
   });
 
   it("cuts the title and the body at 200 characters", () => {
     const many = Array.from({ length: 20 }, (_, i) => news({ topic: `production/topic-${i}` }));
-    const message = compose(many, { product: "P".repeat(300), words }, now);
+    const message = toMessage(many, { product: "P".repeat(300), words }, now);
     expect(message.body).toHaveLength(200);
     expect(message.body.endsWith("...")).toBe(true);
     expect(message.title).toHaveLength(200);

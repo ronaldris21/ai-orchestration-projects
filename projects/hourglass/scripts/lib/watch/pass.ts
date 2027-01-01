@@ -1,7 +1,7 @@
 // One pass: lock, read the state, ask every probe, judge, save, tell. No database and no shared lock, so it still works
 // when those are what is broken. Nothing an error says is printed: it may hold text from outside.
 import { judge, markTold, mergeReadings } from "./judge";
-import { compose, passLine, readingLine } from "./message";
+import { toMessage, passLine, readingLine } from "./message";
 import { emptyState, readState, saveState, takeLock } from "./store";
 import type { News, Probe, Reading, WatchConfig, WatchState } from "./types";
 
@@ -80,7 +80,7 @@ function save(dir: string, state: WatchState): boolean {
 
 async function send(config: WatchConfig, news: News[], now: Date, log: Options["log"]): Promise<boolean> {
   try {
-    await config.channel.send(compose(news, config, now));
+    await config.channel.send(toMessage(news, config, now));
     return true;
   } catch {
     log("watch: the message was not handed over; the next pass tries again");
@@ -114,7 +114,7 @@ async function pass(config: WatchConfig, opts: Options, now: Date): Promise<Exit
   if (opts.dryRun) {
     for (const reading of readings) opts.log(readingLine(reading, config.words));
     if (judged.news.length > 0) {
-      const { title, body } = compose(judged.news, config, now);
+      const { title, body } = toMessage(judged.news, config, now);
       opts.log(`watch: would send: ${title}: ${body}`);
     }
     // The line a real pass would end with when its message is taken.

@@ -48,7 +48,7 @@ export function sentence(news: News, words: Words, now: Date): string {
   return safe(`${topic} ${head}: ${factsText(facts, words)}`);
 }
 
-export function compose(news: readonly News[], config: Pick<WatchConfig, "product" | "words">, now: Date): Message {
+export function toMessage(news: readonly News[], config: Pick<WatchConfig, "product" | "words">, now: Date): Message {
   const right = news.filter((n) => n.kind === "clear").length;
   const faults = news.length - right;
   const counts = [faults > 0 ? `${faults} ${faults === 1 ? "fault" : "faults"}` : "", right > 0 ? `${right} right again` : ""];
