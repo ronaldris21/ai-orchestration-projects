@@ -82,6 +82,7 @@ describe("the numbers in the text are the numbers in the code", () => {
     ["purge of a deleted entry", `within ${RETENTION_BOUND_MS / 60_000} minutes`],
     ["invite life", `${INVITE_TTL_MS / 86_400_000} days`],
     ["deleted workspace kept", `is removed ${WORKSPACE_GRACE_DAYS} days later`],
+    ["deleted workspace restored", "days later, unless the owner restores it before that"],
     ["stop cookie", `At most ${STOP_MAX_AGE_MS / 60_000} minutes`],
     ["last-workspace cookie life", "400 days after it was last set"],
     ["last-workspace cookie holds", "your user id and that workspace's id, for up to five people who use this browser"],

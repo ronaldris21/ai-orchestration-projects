@@ -8,6 +8,7 @@ import * as schema from "@/db/schema";
 import type { WorkspaceRole } from "@/db/schema";
 import { DEFAULT_PREFERENCES } from "@/lib/format/preferences";
 import type { Context } from "@/server/context";
+import { renameWorkspace } from "@/server/members";
 import { createWorkspace, listMemberships } from "@/server/workspaces";
 import { whileHeld } from "./helpers/barrier";
 
@@ -180,6 +181,18 @@ describe("the role that counts is the one held once the locks are ours", () => {
     );
     expect(answer).toEqual(FORBIDDEN);
     expect(await purgeAt(doomed)).toBeNull();
+  });
+});
+
+describe("a change of its settings that waits behind the deletion", () => {
+  it("is not saved: a rename", async () => {
+    const answer = await whileHeld(
+      sql,
+      (tx) => tx`update workspaces set purge_at = now() + interval '14 days' where id = ${doomed}`,
+      () => renameWorkspace(db, as(people.owner, "owner"), "Renamed Co"),
+    );
+    expect(answer).toEqual({ ok: false, error: "Only owners and admins can change workspace settings." });
+    expect((await state()).workspaces.find((w) => w.id === doomed)).toMatchObject({ name: NAME });
   });
 });
 
