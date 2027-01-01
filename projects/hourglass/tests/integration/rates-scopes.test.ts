@@ -58,9 +58,9 @@ const theProject = (): RateScope => ({ projectId });
 const theMember = (): RateScope => ({ userId: people.member });
 
 const add = (scope: RateScope, rate: string, from = "2026-01-01", ctx = owner()) =>
-  setRate(ctx, scope, { workspaceId: ctx.workspace.id, rate, from, currency: "USD" });
+  setRate(ctx, scope, { rate, from, currency: "USD" });
 const change = (scope: RateScope, rateId: number, rate: string, from = "2026-01-01", ctx = owner()) =>
-  setRate(ctx, scope, { workspaceId: ctx.workspace.id, rateId, rate, from, currency: "USD" });
+  setRate(ctx, scope, { rateId, rate, from, currency: "USD" });
 
 /** A scope's rates in force, oldest first: "minor units @ start". */
 async function rates(scope: RateScope, ctx = owner()) {

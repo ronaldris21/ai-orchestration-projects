@@ -30,9 +30,10 @@ export function emailKeys(secret: string): EmailKeys {
       return `${VERSION}.${Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url")}`;
     },
     open(id, sealed) {
-      const [version, data = ""] = sealed.split(".");
-      const bytes = Buffer.from(data, "base64url");
-      if (version !== VERSION || bytes.length < IV_BYTES + TAG_BYTES) throw new Error("This is not a sealed email.");
+      const bytes = Buffer.from(sealed.split(".")[1] ?? "", "base64url");
+      // Decoding skips what is not base64url. Written back, the bytes show whether anything was added.
+      const asWritten = `${VERSION}.${bytes.toString("base64url")}`;
+      if (sealed !== asWritten || bytes.length < IV_BYTES + TAG_BYTES) throw new Error("This is not a sealed email.");
       const decipher = createDecipheriv(ALGORITHM, sealing, bytes.subarray(0, IV_BYTES), { authTagLength: TAG_BYTES })
         .setAAD(Buffer.from(id))
         .setAuthTag(bytes.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));

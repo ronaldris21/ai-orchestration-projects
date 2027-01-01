@@ -96,7 +96,7 @@ async function total(range: Asked = YEAR) {
 describe("which rate the reports use", () => {
   const month = (m: string) => ({ from: `2026-${m}-01`, to: `2026-${m}-28` });
   const byMonth = async () => [await total(month("03")), await total(month("06")), await total(month("07")), await total(month("08"))];
-  const change = (input: { rate: string; from: string; rateId?: number }) => setRate(as("owner"), null, { workspaceId, currency: "USD", ...input });
+  const change = (input: { rate: string; from: string; rateId?: number }) => setRate(as("owner"), null, { currency: "USD", ...input });
   const juneRate = async () => (await getBilling(as("owner")))!.rates.find((r) => r.minor === 6000)!.id;
 
   beforeEach(async () => {
@@ -142,7 +142,7 @@ describe("which rate the reports use", () => {
     expect(await total(november)).toBe(13_500);
 
     await change({ rate: "90", from: "2026-12-24" });
-    await setRate(as("owner"), { projectId }, { workspaceId, currency: "USD", rate: "95", from: "2026-12-24" });
+    await setRate(as("owner"), { projectId }, { currency: "USD", rate: "95", from: "2026-12-24" });
     expect(await removeMember(getDb(), as("owner"), people.member)).toMatchObject({ ok: true });
     expect(await both()).toEqual(before);
   });
@@ -317,7 +317,7 @@ describe("one currency, of one moment", () => {
     await entry({ at: "2026-07-01T09:00:00Z" });
     await entry({ at: "2026-07-02T09:00:00Z", projectId: euros });
     expect((await summary("project")).amounts).toEqual({ currency: "USD", total: { minor: 10_000, unpricedSeconds: 0 } });
-    expect(await setCurrency(as("owner"), { workspaceId, from: "USD", to: "EUR", confirmed: true })).toEqual({ ok: true });
+    expect(await setCurrency(as("owner"), { from: "USD", to: "EUR", confirmed: true })).toEqual({ ok: true });
     const after = { currency: "EUR", total: { minor: 4000, unpricedSeconds: 3600 } };
     expect((await summary("project")).amounts).toEqual(after);
     expect((await detailed()).amounts).toEqual(after);
