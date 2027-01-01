@@ -26,7 +26,7 @@ judge_merges() { # <command> <hook cwd>
   left=$((secs - SECONDS)); [ "$left" -gt 0 ] || left=1
   why=$(ai_deadline "$left" merge_judge "$@"); case $? in     # every exit but 0 denies, so an error here cannot allow
     0) ;;
-    9) deny "$why" ;;
+    9) deny "${why:-ai-guard: a gh pr merge in this command was refused, and its reason could not be kept.}" ;;
     137) deny "ai-guard: judging the gh pr merge in this command took over $secs s (a stalled gh, git or network), so it is denied. Retry with one merge per command and --match-head-commit <full sha>." ;;
     *) deny "ai-guard: could not judge the gh pr merge in this command, so it is denied: $why" ;;
   esac
@@ -38,9 +38,39 @@ input=$(cat)
 # Edit/Write/NotebookEdit only matter here when they name the load-gate state dir: skip jq for every other file.
 pre=${input%%'"tool_input"'*}
 if [[ "$pre" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"(Edit|Write|NotebookEdit)\" ]]; then [[ "$input" == *load-gate* || "$input" == *[Ss][Pp][Rr][Ii][Nn][Tt].[Jj][Ss][Oo][Nn]* ]] || exit 0; fi
-tool=$(jq -r '.tool_name // empty' <<<"$input") || [[ "$input" != *Skill* && "$input" != *[Ss][Pp][Rr][Ii][Nn][Tt]* ]] || { echo "ai-guard: cannot parse this tool call, so it is denied." >&2; exit 2; }
-deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
+# No here-string and no here-document in this file (tests/ai-temp-file-cases.sh): a text that could not be read must never
+# look like one with nothing in it. Text goes through a pipe or is split in memory, and a tool that fails denies.
+cannot() { # <what> [next step]: denies without jq
+  echo "ai-guard: cannot $1, so this tool call is denied. ${2:-If every call is denied, a person checks jq and this plugin in their own terminal.}" >&2; exit 2; }
+deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}' || { printf '%s\n' "$1" >&2; exit 2; }; exit 0; }
+say() { printf '%s\n' "$1"; }
+# split <text> [separators, default newline]: sets the array parts, without empty lines.
+split() { local IFS=${2:-$'\n'}; set -f; parts=($1); set +f; }
+# found <grep options> <pattern> <text> [locale]: sets hits to what grep prints, empty when nothing matches.
+found() {
+  hits=$(say "$3" | { [ -z "${4:-}" ] || export LC_ALL="$4"; grep "$1" "$2"; }; echo ".$?")
+  case $hits in *.[01]) hits=${hits%.?} ;; *) cannot "search this command" ;; esac
+}
+# The command without quotes and backslashes. jq, because bash 3.2 substitutions take seconds on a few KB.
+wt_norm='(.tool_input.command // "" | explode - [34,39,92])'
+# One jq call for every field: four lines (the tool, 1 when the normalized command names "worktree", the cwd, the glob), then
+# the one text that is judged, picked by the tool, then a dot that proves the answer is whole. A newline at the end of a
+# field is dropped; one inside the cwd or the glob travels as \037.
+rest=$(say "$input" | jq -rs 'def text: tostring | if endswith("\n") then explode | until(.[-1] != 10; .[:-1]) | implode else . end;
+  def line: text | gsub("\n"; "\u001f");
+  if length == 1 then .[0] else error("not one call") end | .tool_input as $i |
+  (.tool_name | if type == "string" and . != "" and (test("[^!-~]") | not) then . else error("no tool name") end),
+  (if '"$wt_norm"' | implode | contains("worktree") then 1 else 0 end), (.cwd // "" | line), ($i.glob // "" | line),
+  ((if .tool_name == "Bash" then $i.command elif .tool_name == "Grep" then $i.path else $i.file_path // $i.notebook_path end) // "" | text + ".")') &&
+  [[ "$rest" == *. ]] || {
+  command -v jq >/dev/null || cannot "read this tool call" "jq is not installed. A person installs it in their own terminal: https://jqlang.org"
+  cannot "read this tool call"; }
+tool=${rest%%$'\n'*}; rest=${rest#*$'\n'}; names_wt=${rest%%$'\n'*}; rest=${rest#*$'\n'}
+hook_cwd=${rest%%$'\n'*}; rest=${rest#*$'\n'}; glob=${rest%%$'\n'*}; rest=${rest#*$'\n'}; judged_text=${rest%.}
+hook_cwd=${hook_cwd//$'\037'/$'\n'}; glob=${glob//$'\037'/$'\n'}
 secret_re='(^|[/[:space:]"'"'"'=])\.env(\.[A-Za-z0-9_-]+)?($|[[:space:]"'"'"';|&)])'
+reader_re='(^|[;&|[:space:]])(cat|head|tail|less|more|bat|grep|rg|awk|sed|cut|sort|strings|xxd|od|base64|diff|scp|curl|nl|open|code)([[:space:]]|$)'
+compose_re='(^|[[:space:]/])(docker[[:space:]]+compose|docker-compose)([[:space:]].*)?[[:space:]]config([[:space:]]|$)'
 lg_state=${XDG_STATE_HOME:-$HOME/.local/state}/ai-setup
 lg_msg_bypass='ai-guard: this command would drop or bypass the host-load gate (NODE_OPTIONS preload). Keep the inherited value, e.g. NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=4096", and run tests through their CLI or `pnpm pipeline ci`.'
 lg_msg_state="ai-guard: the load-gate state dir (kill switch, host override, preload copies) is the human's lever. Don't change it; if the gate blocks work wrongly, file a human-required ask with the load and the refused command."
@@ -108,12 +138,13 @@ sprint_file_re='sprint\.json|\.ai-setup/+\.state(/+\*?)?($|[[:space:];&|()<>])'
 # sprint_gate: judges a shell command without quotes, backslashes and line continuations; may deny.
 sprint_gate() {
   local n seg
-  n=$(jq -r '.tool_input.command // "" | gsub("\\\\\n"; " ") | explode - [34,39,92] | implode | gsub(">[|&]"; ">")' <<<"$input") || deny "$sprint_msg"
+  n=$(say "$input" | jq -r '.tool_input.command // "" | gsub("\\\\\n"; " ") | explode - [34,39,92] | implode | gsub(">[|&]"; ">")') || deny "$sprint_msg"
   shopt -s nocasematch
   [[ "$n" =~ $sprint_arm_re ]] && deny "$sprint_msg"
-  while IFS= read -r seg; do
+  split "$n" $';&|\n'
+  for seg in ${parts[@]+"${parts[@]}"}; do
     [[ "$seg" =~ $sprint_file_re ]] && [[ "$seg" =~ $lg_write_re || "$seg" =~ ">"[[:space:]]*[^[:space:]]*($sprint_file_re) ]] && deny "$sprint_msg"
-  done < <(tr ';&|' '\n\n\n' <<<"$n")
+  done
   shopt -u nocasematch
 }
 is_secret_path() { local b; b=$(basename -- "$1"); [[ "$b" =~ ^\.env(\.[A-Za-z0-9_-]+)?$ && "$b" != .env.example && "$b" != .env.sample ]]; }
@@ -149,13 +180,13 @@ pr_text_gate() {
   [ -n "$file" ] && [ "$file" != - ] || return 0
   if [ "$verb" = edit ]; then
     case $num in *'$'*|*'`'*) deny "ai-guard: write the PR number literally (gh pr edit 12 --body-file ...): this hook cannot expand $num." ;; esac
-    cwd=$(jq -r '.cwd // empty' <<<"$input")
+    cwd=$hook_cwd
     # stdout only: gh writes hints to stderr in agent sessions. An empty answer denies.
     branch=$(cd "$cwd" 2>/dev/null; gh pr view "$num" ${rflag[@]+"${rflag[@]}"} --json headRefName --jq .headRefName 2>/dev/null) && [ -n "$branch" ] ||
       deny "ai-guard: cannot resolve PR $num to check its --body-file name: $(cd "$cwd" 2>/dev/null; gh pr view "$num" ${rflag[@]+"${rflag[@]}"} --json headRefName 2>&1 >/dev/null)"
   else
     branch=${head#*:}
-    [ -n "$branch" ] || { cwd=$(jq -r '.cwd // empty' <<<"$input"); branch=$(git -C "${cwd:-.}" symbolic-ref -q --short HEAD 2>/dev/null); }
+    [ -n "$branch" ] || { cwd=$hook_cwd; branch=$(git -C "${cwd:-.}" symbolic-ref -q --short HEAD 2>/dev/null); }
   fi
   [[ "$branch" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+)(-|$) ]] || return 0
   id=${BASH_REMATCH[1]}
@@ -198,17 +229,19 @@ resolve_dir() {
 # `while`, `then`, `time`, `eval`, `bash -c '`.
 cd_targets() {
   local cur=${2:-$PWD} w t r
-  while IFS= read -r w; do
-    t=$(sed -E 's/^.*(cd|pushd)[[:space:]]+(-[A-Za-z@]+[[:space:]]+)*(--[[:space:]]+)?//' <<<"$w")
-    r=$(resolve_dir "$t" "$cur"); [ -z "$r" ] || { cur=$r; printf '%s\n' "$cur"; }
-  done < <(grep -oE "(^|[;&|(){\`])[[:space:]]*(eval[[:space:]]+)?${gh_pre}(cd|pushd)[[:space:]]+(-[A-Za-z@]+[[:space:]]+)*(--[[:space:]]+)?(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)" <<<"$1")
+  found -oE "(^|[;&|(){\`])[[:space:]]*(eval[[:space:]]+)?${gh_pre}(cd|pushd)[[:space:]]+(-[A-Za-z@]+[[:space:]]+)*(--[[:space:]]+)?(\"[^\"]*\"|'[^']*'|[^[:space:];&|)]+)" "$1"
+  split "$hits"
+  for w in ${parts[@]+"${parts[@]}"}; do
+    t=$(say "$w" | sed -E 's/^.*(cd|pushd)[[:space:]]+(-[A-Za-z@]+[[:space:]]+)*(--[[:space:]]+)?//') || cannot "read a cd in this command"
+    r=$(resolve_dir "$t" "$cur"); [ -z "$r" ] || { cur=$r; say "$cur"; }
+  done
 }
 # gh_words <byte offset> <closing quote>: the words of the shell command on stdin from that offset to where its simple
-# command ends, one per line. Exits 3 when the offset is in the middle of a word (`merged`, not `merge`), and 4 on a
-# `$(` that never closes (a lone paren in a heredoc), which would swallow the words after it.
+# command ends, one per line, each after a "=" so that an empty one stays. Exits 3 when the offset is in the middle of a word
+# (`merged`, not `merge`), and 4 on a `$(` that never closes (a lone paren in a heredoc), which would swallow the words after it.
 gh_words() {
   LC_ALL=C awk -v at="$1" -v outer="$2" '
-    function emit() { if (has) { if (skip) skip = 0; else { gsub(/\n/, " ", w); print w } } w = ""; has = 0 }
+    function emit() { if (has) { if (skip) skip = 0; else { gsub(/\n/, " ", w); print "=" w } } w = ""; has = 0 }
     # group(i): the index after the parenthesis group that opens at i+1 (i is on the `$`).
     function group(i,   d, ch) { for (i++; i <= n; i++) { ch = substr(s, i, 1); if (ch == "(") d++; else if (ch == ")" && !--d) return i + 1 } exit 4 }
     { s = s (NR > 1 ? "\n" : "") $0 }
@@ -252,11 +285,13 @@ merge_gate() {
   local -a args
   local sh_re='(bash|sh|zsh|eval)([[:space:]]+-[A-Za-z]+)*[[:space:]]+(["'"'"'])'
   re=${gh_cmd_re/"(ready|create|edit)"/merge}; re=${re%"([[:space:]][^;&|]*)?"}
-  while IFS=: read -r off m; do
-    [ -n "$m" ] || continue
+  found -obE "$re" "$c" C
+  split "$hits"
+  for m in ${parts[@]+"${parts[@]}"}; do
+    off=${m%%:*}; m=${m#*:}
     # A merge inside quotes (`bash -c "..."`) or backticks ends at the closing one.
     q=""; [[ "$m" == '`'* ]] && q='`'; [[ "$m" =~ $sh_re ]] && q=${BASH_REMATCH[3]}
-    words=$(gh_words $((off + $(printf %s "$m" | wc -c))) "$q" <<<"$c") ||
+    words=$(say "$c" | gh_words $((off + $(printf %s "$m" | wc -c))) "$q") ||
       { [ $? -eq 3 ] && continue; deny "ai-guard: cannot read the words after gh pr merge (an unclosed \$( ), so the merge is denied. Pass the body with --body-file."; }
     [ ${#c} -le 65536 ] || deny "ai-guard: this command is too long to judge its gh pr merge inside the hook's timeout. Run the merge as its own command."
     # Each merge costs a gh lookup.
@@ -265,30 +300,29 @@ merge_gate() {
     # The repository: -R/--repo before `pr`, else GH_REPO (as in gh). Both reach the gate as -R.
     if [[ "$m" =~ [[:space:]](-R|--repo)([[:space:]]+|=)([^[:space:]]+)[[:space:]] ]]; then rf=${BASH_REMATCH[3]}; args=(-R "${rf//[\"\']/}")
     elif [[ "$m" =~ GH_REPO=([^[:space:]]+) ]]; then rf=${BASH_REMATCH[1]}; args=(-R "${rf//[\"\']/}"); fi
-    if [ -n "$words" ]; then while IFS= read -r w; do args+=("$w"); done <<<"$words"; fi
+    split "$words"; for w in ${parts[@]+"${parts[@]}"}; do args+=("${w#=}"); done
     why=$(cd "$cwd" 2>/dev/null; "$here/ai-review-gate" --merge ${args[@]+"${args[@]}"}) ||
       deny "${why:-ai-guard: ai-review-gate failed without a message (missing or half-written, a pull in progress?), so the merge is denied: retry.}"
     # An empty gate, and one from before batches were checked, exit 0 too: only this ending allows.
     [[ "$why" == *" (batch heads checked)" ]] || deny "ai-guard: ai-review-gate did not say it checked batch heads (old, empty or half-written, a pull in progress?), so the merge is denied: retry in a minute."
-  done < <(LC_ALL=C grep -obE "$re" <<<"$c")
+  done
 }
 # Only treehouse creates slots, inside its own process, so an add typed by an agent is an improvised worktree wherever it
 # points. A text test on purpose: it also denies prose that names the command.
 wt_hit='(^|[^[:alnum:]_.-])(-C[[:space:]]+[^[:space:]$`;&|()<>]+[[:space:]]+)*worktree[[:space:]]+(add([[:space:]]|$)|\$)'
-# The command without quotes and backslashes. jq, because bash 3.2 substitutions take seconds on a few KB.
-wt_norm='(.tool_input.command // "" | explode - [34,39,92])'
 wt_one_dir='^[^-]?-C[[:space:]]+([^[:space:]]+)[[:space:]]+worktree'
 wt_msg='ai-guard: this repo uses the treehouse pool, so worktrees come only from ai-slot: SLOT=$(ai-slot <branch> <holder>). An existing branch works for review or deploy; detach with git -C "$SLOT" switch --detach <sha>. When the pool is full, ai-slot waits and prints your queue position; exit 75 means log BLOCKED in the ticket and stop (a builder also sets it to blocked). Never improvise a worktree. (Writing about this command? Put the text in a file with the Write tool and use git commit -F or --body-file.)'
 # wt_gate <hook cwd>: may deny. A literal -C right before `worktree` decides for that add; otherwise the session's project
 # or the cwd does.
 wt_gate() {
   local cwd=$1 n hits m d rc trust=1 judged=""
-  n=$(jq -r "$wt_norm | map(if . == 10 then 32 else . end) | implode" <<<"$input")
-  hits=$(grep -oE "$wt_hit" <<<"$n") || return 0
+  n=$(say "$input" | jq -r "$wt_norm | map(if . == 10 then 32 else . end) | implode") || cannot "read this command"
+  found -oE "$wt_hit" "$n"; [ -n "$hits" ] || return 0
   . "$here/_ai-lib.sh"
   # These point git at another repo while -C names a harmless one.
   [[ "$n" == *--git-dir* || "$n" == *--work-tree* || "$n" == *GIT_DIR=* ]] && trust=""
-  while IFS= read -r m; do
+  split "$hits"
+  for m in ${parts[@]+"${parts[@]}"}; do
     if [ -n "$trust" ] && [[ "$m" =~ $wt_one_dir ]]; then
       d=$(resolve_dir "${BASH_REMATCH[1]}" "$cwd")
       if [ -n "$d" ]; then
@@ -302,62 +336,63 @@ wt_gate() {
     for d in "${CLAUDE_PROJECT_DIR:-}" "$cwd"; do
       if [ -n "$d" ] && ai_pool_active "$d"; then deny "$wt_msg"; fi
     done
-  done <<<"$hits"
+  done
 }
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
-    p=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
+    p=$judged_text
     [ -n "$p" ] && is_secret_path "$p" && [ "$tool" = Read ] && deny "ai-guard: $p holds secrets; never read it. Scripts load it themselves; ask for a variable's presence with a test like [ -n \"\$VAR\" ]."
     [ "$tool" != Read ] && [ -n "$p" ] && lg_in_state_dir "$p" && deny "$lg_msg_state"
     shopt -s nocasematch; [[ "$tool" != Read && "$p" == *.ai-setup/*.state/*sprint.json ]] && deny "$sprint_msg" ;;
   Skill)
-    jq -e '.tool_input | (.skill | gsub("\\s"; "") | test("(^|[:/])sprint$"; "i") | not) or ((.args // "") | . == "" or . == "status" or . == "off")' >/dev/null 2>&1 <<<"$input" || deny "$sprint_msg" ;;
+    say "$input" | jq -e '.tool_input | (.skill | gsub("\\s"; "") | test("(^|[:/])sprint$"; "i") | not) or ((.args // "") | . == "" or . == "status" or . == "off")' >/dev/null 2>&1 || deny "$sprint_msg" ;;
   Grep)
-    p=$(jq -r '.tool_input.path // empty' <<<"$input"); g=$(jq -r '.tool_input.glob // empty' <<<"$input")
+    p=$judged_text; g=$glob
     { [ -n "$p" ] && is_secret_path "$p"; } || [[ "$g" == .env* && "$g" != .env.example ]] && deny "ai-guard: do not search secret files." ;;
   Bash)
-    c=$(jq -r '.tool_input.command // empty' <<<"$input")
+    c=$judged_text
     # Merges are judged first: the checks below are slow on long commands, and a hook that times out does not deny.
-    # One jq call: the cwd, after a flag that says the normalized command names "worktree".
-    meta=$(jq -r "(if $wt_norm | implode | contains(\"worktree\") then \"1\" else \"0\" end) + (.cwd // \"\")" <<<"$input")
-    judge_merges "$c" "${meta:1}"
-    [[ "$meta" != 1* ]] || wt_gate "${meta:1}"
+    judge_merges "$c" "$hook_cwd"
+    [ "$names_wt" = 0 ] || wt_gate "$hook_cwd"
     sprint_gate
     lg_segs=${c//&&/$'\n'}; lg_segs=${lg_segs//||/$'\n'}; lg_segs=${lg_segs//;/$'\n'}; lg_segs=${lg_segs//|/$'\n'}; lg_segs=${lg_segs//&/$'\n'}
     for lg_pat in '$(' '`' '<(' '>('; do lg_segs=${lg_segs//"$lg_pat"/$'\n'}; done
-    while IFS= read -r lg_seg; do lg_tamper "$lg_seg"; done <<<"$lg_segs"
+    split "$lg_segs"; for lg_seg in ${parts[@]+"${parts[@]}"}; do lg_tamper "$lg_seg"; done
     # Writing a file (redirect target) is not a leak: drop `> file` / `>> file` before matching.
-    c2=$(sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g' <<<"$c")
+    c2=$(say "$c" | sed -E -e 's/\.env\.(example|sample)//g' -e 's/>>?[[:space:]]*[^[:space:];|&]+//g') || cannot "read this command"
     # Judge each command of a list on its own (split on ; && || and newlines; a pipeline stays
     # whole), so `rm <secret>; git log | tail` is not taken for a reader of the secret.
     segs=${c2//&&/$'\n'}; segs=${segs//||/$'\n'}; segs=${segs//;/$'\n'}
-    while IFS= read -r seg; do
-      if [[ "$seg" =~ $secret_re ]] && grep -qE '(^|[;&|[:space:]])(cat|head|tail|less|more|bat|grep|rg|awk|sed|cut|sort|strings|xxd|od|base64|diff|scp|curl|nl|open|code)([[:space:]]|$)' <<<"$seg"; then
+    split "$segs"
+    for seg in ${parts[@]+"${parts[@]}"}; do
+      if [[ "$seg" =~ $secret_re && "$seg" =~ $reader_re ]]; then
         deny "ai-guard: this command would print or copy a .env file. Load it with '. <file>' inside the command that needs it, never display it."
       fi
       # `compose config` prints the resolved project, every env_file value included.
-      if grep -qE '(^|[[:space:]/])(docker[[:space:]]+compose|docker-compose)([[:space:]].*)?[[:space:]]config([[:space:]]|$)' <<<"$seg"; then
+      if [[ "$seg" == *compose*config* && "$seg" =~ $compose_re ]]; then
         deny "ai-guard: 'compose config' prints every env_file secret. Read the compose YAML files instead, or use 'compose ps' / 'compose ls'."
       fi
-    done <<<"$segs"
+    done
     # Leaving draft starts code review: the diff must have had review-and-simplify and a fresh base.
     # `gh pr create|edit` text goes through pr_text_gate.
     note=""
-    while IFS= read -r ready; do
+    found -oE "$gh_cmd_re" "$c"; split "$hits"
+    for ready in ${parts[@]+"${parts[@]}"}; do
       # The words before `pr` decide the repository: an explicit -R/--repo wins, GH_REPO=o/r only stands in when there is none
       # (as in gh), and the command word may be quoted or an expansion. Either one reaches the gate as -R.
-      pre=$(sed -E "s/[[:space:]]${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}.*\$//" <<<"$ready")
+      pre=$(say "$ready" | sed -E "s/[[:space:]]${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}.*\$//") || cannot "read the gh pr in this command"
       repo=(); if [[ "$pre" =~ (^|[[:space:]])(-R|--repo)([[:space:]]+|=)([^[:space:]]+)$ ]]; then rf=${BASH_REMATCH[4]}; repo=(-R "${rf//[\"\']/}")
       elif [[ "$pre" =~ (^|[^A-Za-z0-9_])GH_REPO=(\"[^\"]*\"|\'[^\']*\'|[^[:space:];\&\|\)]+) ]]; then rf=${BASH_REMATCH[2]}; repo=(-R "${rf//[\"\']/}"); fi
       [[ "$ready" =~ [[:space:]]${gh_q}pr${gh_q}[[:space:]]+${gh_q}(ready|create|edit)${gh_q}(.*)$ ]]
       verb=${BASH_REMATCH[1]} rest=${BASH_REMATCH[2]}; rest=${rest//[\"\']/}
-      read -ra av <<<"$rest"
+      split "$rest" $' \t\n'; av=(${parts[@]+"${parts[@]}"})
       if [ "$verb" != ready ]; then pr_text_gate "$verb" ${av[@]+"${av[@]}"}; continue; fi
       args=(${repo[@]+"${repo[@]}"}); for a in ${av[@]+"${av[@]}"}; do [[ "$a" == *[\<\>]* ]] && continue; a=${a%%[)\}]*}; [ -z "$a" ] || args+=("$a"); done
       # The gate judges the repository the command runs in, and a `cd`/`pushd` before it can change that: judge each distinct
       # repository among the hook cwd and the cd targets, deny if any denies. One gate run per repository (each fetches origin).
-      cwd=$(jq -r '.cwd // empty' <<<"$input"); dirs=("$cwd")
-      while IFS= read -r d; do [ -z "$d" ] || dirs+=("$d"); done < <(cd_targets "${c%%"$ready"*}" "$cwd")
+      cwd=$hook_cwd; dirs=("$cwd")
+      targets=$(cd_targets "${c%%"$ready"*}" "$cwd") || cannot "read a cd in this command"
+      split "$targets"; dirs+=(${parts[@]+"${parts[@]}"})
       if [[ "$pre" == *env* && "$pre" =~ (^|[[:space:]])(-C|--chdir)([[:space:]]+|=)([^[:space:]]+) ]]; then
         d=$(resolve_dir "${BASH_REMATCH[4]}" "${dirs[${#dirs[@]}-1]:-$cwd}"); [ -z "$d" ] || dirs+=("$d")
       fi
@@ -374,9 +409,10 @@ case "$tool" in
         # An allow that left something unchecked still has to reach the agent.
         [[ "$why" != *"NOT checked"* ]] || note="$note${note:+ }$why"
       done
-    done < <(grep -oE "$gh_cmd_re" <<<"$c")
+    done
     # The GraphQL mutation leaves draft without `gh pr ready`, so it would skip the gate: it goes through the CLI.
-    if [[ "$c" == *markPullRequestReadyForReview* ]] && grep -oE "${gh_api_re}[^;&|]*" <<<"$c" | grep -q markPullRequestReadyForReview; then
+    hits=""; [[ "$c" != *markPullRequestReadyForReview* ]] || found -oE "${gh_api_re}[^;&|]*" "$c"
+    if [[ "$hits" == *markPullRequestReadyForReview* ]]; then
       deny "ai-guard: marking a PR ready through the GraphQL API skips the ready gate (fresh base, CI record, review line). Run gh pr ready <number> so ai-review-gate can judge it."
     fi
     # Printed last: a deny after it would be a second JSON object on stdout.

@@ -1121,9 +1121,9 @@ wrow allow "$wmain" "$wmain" 'ai-slot t/X-1 builder'
 wrow allow "$wmain" "$wmain" 'treehouse get --lease -b t/X --lease-holder b'
 wrow allow "$wmain" "$wmain" 'git log --oneline -3'
 wrow allow "$wmain" "$wmain" "jq '.[0]' f"
-# Hook-level malfunctions fail open: stdin that is not JSON, a git that fails.
+# A call that is not JSON can't be judged, so it is denied. A git that fails in this check still allows.
 got=$(printf 'worktree add {' | "$g" 2>/dev/null); rc=$?
-if [ -z "$got" ] && [ $rc -eq 0 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" allow "malformed JSON"
+if [ -z "$got" ] && [ $rc -eq 2 ]; then m=ok; else m=FAIL; fail=1; fi; printf '%-5s %-6s wt: %s\n' "$m" deny "malformed JSON"
 gs=$(mktemp -d); printf '#!/usr/bin/env bash\nexit 1\n' > "$gs/git"; chmod +x "$gs/git"
 PATH="$gs:$PATH" wrow allow "$wmain" "$wmain" 'git worktree add ../x'
 # No new git or treehouse process without "worktree"; a denied add costs at most 2 git calls.
