@@ -40,8 +40,8 @@ export const LOG_IN: SiteLink = { label: "Log in", href: "/login" };
 export const SIGN_UP: SiteLink = { label: "Sign up", href: "/signup" };
 export const CREATE_ACCOUNT: SiteLink = { label: "Create your account", href: "/signup" };
 export const SECTIONS: SiteLink[] = [
-  { label: "Features", href: "#features" },
-  { label: "Pricing", href: "#pricing" },
+  { label: "Features", href: "/#features" },
+  { label: "Pricing", href: "/#pricing" },
 ];
 export const TAGLINE = "Time tracking for freelancers and small teams.";
 

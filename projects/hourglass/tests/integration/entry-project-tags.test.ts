@@ -123,8 +123,8 @@ describe("workspace isolation of the project and tag references (IDOR)", () => {
 
     const answers = {
       createEntry: await te.createEntry({ ...times, tagIds: [tagB.id] }),
-      updateEntry: await te.updateEntry(own.id, { tagIds: [tagB.id] }),
-      updateRunningTimer: await te.updateRunningTimer(running.id, { tagIds: [tagB.id] }),
+      updateEntry: await te.updateEntry(own.id, { tags: { add: [tagB.id], remove: [] } }),
+      updateRunningTimer: await te.updateRunningTimer(running.id, { tags: { add: [tagB.id], remove: [] } }),
       startTimer: await te.startTimer({ tagIds: [tagB.id] }),
     };
     expect(answers).toEqual({ createEntry: expected, updateEntry: expected, updateRunningTimer: expected, startTimer: expected });
@@ -181,7 +181,7 @@ describe("setting and reading a project and tags", () => {
     expect(listed).toMatchObject({ id: created.id, project: { id: p.id, clientName: client } });
     expect(listed!.tags.map((t) => t.name)).toEqual([t2.name, t1.name]);
 
-    const cleared = unwrap(await te.updateEntry(created.id, { projectId: null, tagIds: [] }));
+    const cleared = unwrap(await te.updateEntry(created.id, { projectId: null, tags: { add: [], remove: [t1.id, t2.id] } }));
     expect(cleared.projectId).toBeNull();
     expect(await linksOf(created.id)).toEqual([]);
     const [again] = unwrap(await te.listEntries({ from: "2026-12-01T00:00:00Z", to: "2026-12-02T00:00:00Z" }));
@@ -200,10 +200,10 @@ describe("setting and reading a project and tags", () => {
     expect(await linksOf(e.id)).toEqual([t.id]);
 
     await db.update(timeEntries).set({ updatedAt: new Date("2026-01-01T00:00:00Z") }).where(eq(timeEntries.id, e.id));
-    const retagged = unwrap(await te.updateEntry(e.id, { tagIds: [t.id, t2.id] }));
+    const retagged = unwrap(await te.updateEntry(e.id, { tags: { add: [t2.id], remove: [] } }));
     expect(retagged.updatedAt.getTime()).toBeGreaterThan(new Date("2026-01-02T00:00:00Z").getTime());
     expect(await linksOf(e.id)).toEqual([t.id, t2.id].sort());
-    unwrap(await te.updateEntry(e.id, { tagIds: [t2.id] }));
+    unwrap(await te.updateEntry(e.id, { tags: { add: [], remove: [t.id] } }));
     expect(await linksOf(e.id)).toEqual([t2.id]);
   });
 
@@ -213,9 +213,9 @@ describe("setting and reading a project and tags", () => {
     const t = await makeTag(wsA, "run");
     await actAs(alice, wsA);
     const { entry } = unwrap(await te.startTimer({}));
-    expect(unwrap(await te.updateRunningTimer(entry.id, { projectId: p.id, tagIds: [t.id] })).projectId).toBe(p.id);
+    expect(unwrap(await te.updateRunningTimer(entry.id, { projectId: p.id, tags: { add: [t.id], remove: [] } })).projectId).toBe(p.id);
     expect(await linksOf(entry.id)).toEqual([t.id]);
-    expect(unwrap(await te.updateRunningTimer(entry.id, { projectId: null, tagIds: [] })).projectId).toBeNull();
+    expect(unwrap(await te.updateRunningTimer(entry.id, { projectId: null, tags: { add: [], remove: [t.id] } })).projectId).toBeNull();
     expect(await linksOf(entry.id)).toEqual([]);
   });
 });
@@ -252,9 +252,9 @@ describe("archived projects and tags", () => {
     await actAs(alice, wsA);
     const e = unwrap(await te.createEntry({ ...times, tagIds: [old.id] }));
     await db.update(tags).set({ archivedAt: new Date() }).where(eq(tags.id, old.id));
-    unwrap(await te.updateEntry(e.id, { tagIds: [old.id, fresh.id] }));
+    unwrap(await te.updateEntry(e.id, { tags: { add: [fresh.id], remove: [] } }));
     expect(await linksOf(e.id)).toEqual([old.id, fresh.id].sort());
-    expect(await te.updateEntry(e.id, { tagIds: [old.id, fresh.id, other.id] })).toMatchObject({ ok: false, fieldErrors: { tagIds: ["This tag is archived."] } });
+    expect(await te.updateEntry(e.id, { tags: { add: [other.id], remove: [] } })).toMatchObject({ ok: false, fieldErrors: { tagIds: ["This tag is archived."] } });
     expect(await linksOf(e.id)).toEqual([old.id, fresh.id].sort());
   });
 });
@@ -421,5 +421,66 @@ describe("the previous app version on the migrated schema", () => {
     expect(await sql`select 1 from time_entries where id = ${row!.id} and project_id is null`).toHaveLength(1);
     await sql`delete from time_entries where id = ${row!.id}`;
     expect(await sql`select 1 from time_entries where id = ${row!.id}`).toHaveLength(0);
+  });
+});
+
+// CLK-433: an edit says which tags to add and remove, and they are applied to the tags the locked row has.
+describe("changing the tags of an entry (CLK-433)", () => {
+  /** A finished entry or a running timer of Alice's with these tags, and the write that changes them. */
+  async function tagged(kind: "updateEntry" | "updateRunningTimer", workspaceId: string, tagIds: string[]) {
+    const entry = kind === "updateEntry" ? unwrap(await te.createEntry({ ...times, tagIds })) : unwrap(await te.startTimer({ tagIds })).entry;
+    const change = (tags: { add: string[]; remove: string[] }) => te[kind](entry.id, { tags });
+    return { id: entry.id, change };
+  }
+
+  describe.each(["updateEntry", "updateRunningTimer"] as const)("%s", (kind) => {
+    it("keeps both of two tags added at once", async () => {
+      const { alice, wsA, tagA } = await twoWorkspaces();
+      const [x, y] = [await makeTag(wsA, "x"), await makeTag(wsA, "y")];
+      await actAs(alice, wsA);
+      const e = await tagged(kind, wsA, [tagA.id]);
+
+      const answers = await Promise.all([e.change({ add: [x.id], remove: [] }), e.change({ add: [y.id], remove: [] })]);
+
+      expect(answers.map((a) => a.ok)).toEqual([true, true]);
+      expect(await linksOf(e.id)).toEqual([tagA.id, x.id, y.id].sort());
+    });
+
+    it("removes only the tag it names, and succeeds when that one is already gone", async () => {
+      const { alice, wsA, tagA } = await twoWorkspaces();
+      const other = await makeTag(wsA, "kept");
+      await actAs(alice, wsA);
+      const e = await tagged(kind, wsA, [tagA.id, other.id]);
+
+      unwrap(await e.change({ add: [], remove: [tagA.id] }));
+      expect(await linksOf(e.id)).toEqual([other.id]);
+      unwrap(await e.change({ add: [], remove: [tagA.id] }));
+      expect(await linksOf(e.id)).toEqual([other.id]);
+    });
+
+    it("refuses another workspace's tag in `add` and writes nothing, and removing one changes nothing", async () => {
+      const { alice, wsA, tagA, tagB } = await twoWorkspaces();
+      await actAs(alice, wsA);
+      const e = await tagged(kind, wsA, [tagA.id]);
+
+      expect(await e.change({ add: [tagB.id], remove: [tagA.id] })).toMatchObject({ ok: false, code: "invalid", fieldErrors: { tagIds: ["Tag not found."] } });
+      expect(await linksOf(e.id)).toEqual([tagA.id]);
+      unwrap(await e.change({ add: [], remove: [tagB.id] }));
+      expect(await linksOf(e.id)).toEqual([tagA.id]);
+    });
+
+    it("refuses a 51st tag, and takes one in place of another", async () => {
+      const { alice, wsA } = await twoWorkspaces();
+      const many = await db.insert(tags).values(Array.from({ length: 51 }, () => ({ workspaceId: wsA, name: `many-${++seq}` }))).returning({ id: tags.id });
+      const [extra, ...full] = many.map((t) => t.id);
+      await actAs(alice, wsA);
+      const e = await tagged(kind, wsA, full);
+
+      const message = "An entry can have at most 50 tags.";
+      expect(await e.change({ add: [extra!], remove: [] })).toMatchObject({ ok: false, code: "invalid", error: message, fieldErrors: { tagIds: [message] } });
+      expect(await linksOf(e.id)).toEqual([...full].sort());
+      unwrap(await e.change({ add: [extra!], remove: [full[0]!] }));
+      expect(await linksOf(e.id)).toEqual([extra!, ...full.slice(1)].sort());
+    });
   });
 });
