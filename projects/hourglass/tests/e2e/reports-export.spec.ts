@@ -84,6 +84,8 @@ test("export: a switched workspace or a removed member gets none of the earlier 
   const [project] = await db<{ id: string }[]>`insert into projects (workspace_id, name, color, client_id) values (${workspace.id}, 'Site', '#2563eb', ${client!.id}) returning id`;
   await db`insert into time_entries (workspace_id, user_id, project_id, description, started_at, ended_at, duration_seconds)
     values (${workspace.id}, ${workspace.userId}, ${project!.id}, 'First workspace work', ${start}, ${new Date(start.getTime() + 3_600_000)}, 3600)`;
+  // The account keeps earlier tests' workspaces: a removed member must land in `other`, the one its link names.
+  await db`delete from workspace_members where user_id = ${workspace.userId} and workspace_id <> ${workspace.id}`;
   const [other] = await db<{ id: string }[]>`insert into workspaces (name) values (${`Other ${workspace.id.slice(0, 8)}`}) returning id`;
   await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'member')`;
   const open = `update session set active_workspace_id = $1 where user_id = $2`;
