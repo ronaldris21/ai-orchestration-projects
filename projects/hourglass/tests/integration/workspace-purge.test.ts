@@ -181,8 +181,8 @@ describe("a workspace whose date has passed", () => {
     expect(await rowsOf(doomed)).toMatchObject({ time_entries: 1, projects: 4, workspaces: 1 });
     expect(await purgeOneWorkspace(db)).toMatchObject({ workspaceId: doomed, done: true });
     expect(await rowsOf(doomed)).toEqual(allZero());
-    const { user: _, ...rest } = await digests();
-    expect(rest).toEqual(Object.fromEntries(Object.entries(before).filter(([name]) => name !== "user")));
+    // The person who made the late entry is new, and stays.
+    expect(await digests()).toEqual({ ...before, user: expect.any(String) as string });
   });
 });
 

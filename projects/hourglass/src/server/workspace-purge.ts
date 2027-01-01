@@ -68,29 +68,37 @@ async function purgeBatch(db: AppDb, workspaceId: string, statement: SQL): Promi
   });
 }
 
+type Step = { size: number; statement: SQL };
+
+/** Runs one step until a batch is not full, adding to `purge.deleted`. Says why when it has to end before that. */
+async function runStep(db: AppDb, purge: WorkspacePurge, step: Step, deadline: number): Promise<"busy" | "stopped" | null> {
+  let rows: number;
+  do {
+    // Only after a row went, so every run gets further than the one before.
+    if (purge.deleted > 0 && Date.now() >= deadline) return "stopped";
+    const got = await purgeBatch(db, purge.workspaceId, step.statement);
+    if (typeof got === "string") return got;
+    rows = got;
+    purge.deleted += rows;
+  } while (rows === step.size);
+  return null;
+}
+
 /** One workspace whose date has passed, at most `budgetMs`. Null when there is none or another process has the lock. */
 export async function purgeOneWorkspace(db: AppDb, opts: { budgetMs?: number; batch?: number } = {}): Promise<WorkspacePurge | null> {
   const deadline = Date.now() + (opts.budgetMs ?? WORKSPACE_PURGE_BUDGET_MS);
   const [next] = await db.execute<{ id: string }>(sql`select id from ${workspaces} where purge_at <= now() order by purge_at limit 1`);
   if (!next) return null;
-  const workspaceId = next.id;
-  const purge: WorkspacePurge = { workspaceId, deleted: 0, done: false };
-  const steps = PURGE_ORDER.map(({ table, batch }) => {
+  const purge: WorkspacePurge = { workspaceId: next.id, deleted: 0, done: false };
+  const steps: Step[] = PURGE_ORDER.map(({ table, batch }) => {
     const size = opts.batch ?? batch;
-    return { size, statement: deleteRows(table, workspaceId, size) };
+    return { size, statement: deleteRows(table, next.id, size) };
   });
+  steps.push({ size: Infinity, statement: deleteWorkspace(next.id) });
   try {
-    for (const { size, statement } of [...steps, { size: Infinity, statement: deleteWorkspace(workspaceId) }]) {
-      let rows: number;
-      do {
-        // Only after a row went, so every run gets further than the one before.
-        if (purge.deleted > 0 && Date.now() >= deadline) return purge;
-        const got = await purgeBatch(db, workspaceId, statement);
-        if (got === "busy" && purge.deleted === 0) return null;
-        if (typeof got === "string") return purge;
-        rows = got;
-        purge.deleted += rows;
-      } while (rows === size);
+    for (const step of steps) {
+      const ended = await runStep(db, purge, step, deadline);
+      if (ended) return ended === "busy" && purge.deleted === 0 ? null : purge;
     }
   } catch (cause) {
     throw new WorkspacePurgeFailed(purge, cause);
