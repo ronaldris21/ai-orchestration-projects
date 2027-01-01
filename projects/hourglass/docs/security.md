@@ -99,7 +99,7 @@ Rule: the payment provider is the record. We keep a copy, changed only by what i
 | plan | Our price list lacks a price that somebody pays | The best plan we sell | `plan.test.ts` "a price we don't know" |
 | copy | A late answer undoes a newer one | Each question to the provider takes a number first, and an answer is saved only over a lower one | `billing-store.test.ts` "an older ticket arrives last"; "two at once" |
 | copy | A subscription is moved to another workspace | `workspace_id` is never updated | `billing-store.test.ts` "the same subscription with another workspace" |
-| copy | A workspace is deleted, and nobody knows that a card is still charged | The subscription stays, without a workspace | `billing-store.test.ts` "outlives its workspace" |
+| copy | A workspace is deleted, and nobody knows that a card is still charged | The subscription stays, without a workspace | `billing-store.test.ts` "outlives its workspace"; `workspace-purge.test.ts` "is removed with everything in it" |
 | tables | Personal data gets into them | There is no column for it | `billing-store.test.ts` "is exactly this" |
 | settings | The test provider gives plans away in production | An allow-list of environments; an unknown one is refused, and the server doesn't start (`src/instrumentation.test.ts`). Compose gives app-prod no billing setting | `src/server/plan.test.ts` "refuses the test provider"; `tests/unit/compose-billing.test.ts` |
 | settings | A test key in production, or a live key elsewhere | The key's prefix is compared with the environment | `src/server/billing/settings.test.ts` "fits only where live is" |

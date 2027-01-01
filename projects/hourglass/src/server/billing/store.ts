@@ -44,8 +44,8 @@ function answer(i: Saved) {
 const pastDueSince = (i: Saved, before: SQL): SQL | null => (i.sub.status === "past_due" ? sql`coalesce(${before}, now())` : null);
 
 /**
- * Keeps the provider's answer, unless a later question was answered first: then `stale`. `workspaceId` counts only for
- * a subscription we don't have yet. With null, only a row that has lost its workspace is updated.
+ * Keeps the provider's answer. `stale`: a later question was answered first, or there is no row it may write.
+ * `workspaceId` counts only for a subscription we don't have yet. With null, only a row that has lost its workspace is updated.
  */
 export async function saveSubscription(db: BillingDb, i: Saved): Promise<"saved" | "stale"> {
   const t = billingSubscriptions;

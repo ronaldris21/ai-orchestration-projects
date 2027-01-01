@@ -558,7 +558,9 @@ sets the date yet.
 - **Order**: the members and invites go first, then the data, children before parents. So a version that does not know
   `purge_at` can't open a workspace that is partly removed.
 - **What stays**: people and their logins, who belong to no one workspace, and `email_outbox`. A message there has no
-  workspace, its text is deleted once it is sent or given up, and its row goes after 30 days.
+  workspace, its text is deleted once it is sent or given up, and its row goes after 30 days. Also a workspace's rows in
+  `billing_subscriptions`, without the workspace: ids, a status, amounts and dates, because somebody is charged until the
+  provider has stopped.
 - **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
   own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.
 - **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
