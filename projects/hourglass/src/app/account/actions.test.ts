@@ -18,11 +18,17 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+const SOLO = "5f0c1f0e-5d0b-4a53-9a55-0d3c0c8f2b11";
+const STUDIO = "0b9a6d1c-1c55-4f0e-8a3a-7d1f4b2e9c22";
+const OUTDATED = "Your account was not deleted: this page was out of date. Check the account and the workspaces it names now, then try again.";
+
 /** What the form shows, or null when the browser was sent elsewhere. */
-async function press(answer: DeleteAccountResult, password = "typed") {
+async function press(answer: DeleteAccountResult, password = "typed", listed: { account?: string; goes: string[] } = { account: "me", goes: [SOLO, STUDIO] }) {
   server.deleteMyAccount.mockResolvedValue(answer);
   const form = new FormData();
   form.set("password", password);
+  if (listed.account !== undefined) form.set("account", listed.account);
+  for (const id of listed.goes) form.append("goes", id);
   try {
     return (await deleteAccountAction(undefined, form))?.error;
   } catch (err) {
@@ -54,10 +60,25 @@ describe("deleteAccountAction", () => {
     expect(seen.steps).toEqual(["redraw /account/delete"]);
   });
 
+  it("draws the page again when it named another account or not every workspace", async () => {
+    expect(await press({ ok: false, code: "page-outdated" })).toBe(OUTDATED);
+    expect(seen.steps).toEqual(["redraw /account/delete"]);
+  });
+
+  it.each([
+    ["no account", { goes: [] }],
+    ["an empty account", { account: "", goes: [] }],
+    ["a workspace that is no id", { account: "me", goes: [SOLO, "x"] }],
+  ])("takes a form with %s for an old page, and asks nothing of the server", async (_what, listed) => {
+    expect(await press({ ok: true }, "typed", listed)).toBe(OUTDATED);
+    expect(seen.steps).toEqual(["redraw /account/delete"]);
+    expect(server.deleteMyAccount).not.toHaveBeenCalled();
+  });
+
   it("clears the cookie, then shows the last page", async () => {
     expect(await press({ ok: true }, "the password")).toBeNull();
     expect(seen.steps).toEqual(["cookie cleared", "go to /account/deleted"]);
-    expect(server.deleteMyAccount).toHaveBeenCalledExactlyOnceWith(ME, "the password", expect.objectContaining({ headers: expect.any(Headers) }));
+    expect(server.deleteMyAccount).toHaveBeenCalledExactlyOnceWith(ME, "the password", { account: "me", goes: [SOLO, STUDIO] }, expect.objectContaining({ headers: expect.any(Headers) }));
   });
 
   it("asks for a login, then comes back, when the session ended meanwhile", async () => {

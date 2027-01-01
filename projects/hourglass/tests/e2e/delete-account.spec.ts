@@ -169,6 +169,48 @@ test("a workspace that somebody joined meanwhile refuses the deletion, and the p
   expect(await db`select 1 from "user" where id = ${workspace.userId} and deleted_at is null`).toHaveLength(1);
 });
 
+const OUTDATED = "Your account was not deleted: this page was out of date. Check the account and the workspaces it names now, then try again.";
+const alive = (db: postgres.Sql, emails: string[]) => db`select 1 from "user" where email in ${db(emails)} and deleted_at is null`;
+
+test("a page opened for one account deletes nothing once another is signed in, though both have the same password", async ({ browser, db }) => {
+  const { page, context, email } = await newPerson(browser, db);
+  await open(page);
+  await expect(page.getByText(`You are deleting the account of ${email}.`)).toBeVisible();
+
+  // The second tab: this browser is now somebody else's.
+  await context.clearCookies();
+  const tab = await context.newPage();
+  const other = await signUp(tab, { email: uniqueEmail("second"), workspace: "Second Studio" });
+
+  await send(page, PASSWORD);
+  await expect(page.getByTestId("form-error")).toHaveText(OUTDATED);
+  await expect(page).toHaveURL(/\/account\/delete$/);
+  expect(await alive(db, [email, other.email])).toHaveLength(2);
+  // The page now says whose account it is, and what goes with that one.
+  await expect(page.getByText(`You are deleting the account of ${other.email}.`)).toBeVisible();
+  await expect(goes(page)).toHaveText(["Second Studio"]);
+  await send(page, PASSWORD);
+  await expect(page).toHaveURL(/\/account\/deleted$/);
+  expect(await alive(db, [email])).toHaveLength(1);
+  expect(await alive(db, [other.email])).toHaveLength(0);
+  await context.close();
+});
+
+test("a workspace made after the page opened is listed first, and goes only with the next press", async ({ browser, db }) => {
+  const { page, context, email, userId } = await newPerson(browser, db);
+  await open(page);
+  const [late] = await db<{ id: string }[]>`insert into workspaces (name) values ('Made Meanwhile') returning id`;
+  await db`insert into workspace_members (workspace_id, user_id, role) values (${late!.id}, ${userId}, 'owner')`;
+  await send(page, PASSWORD);
+  await expect(page.getByTestId("form-error")).toHaveText(OUTDATED);
+  await expect(goes(page)).toHaveText(["Made Meanwhile", "Solo Studio"]);
+  expect(await alive(db, [email])).toHaveLength(1);
+  await send(page, PASSWORD);
+  await expect(page).toHaveURL(/\/account\/deleted$/);
+  expect(await db`select 1 from workspaces where id = ${late!.id} and purge_at is not null`).toHaveLength(1);
+  await context.close();
+});
+
 test("by keyboard: from the download link to the field, the button and the way back", async ({ page, db, workspace }) => {
   await onlyIn(db, workspace.userId, workspace.id);
   await open(page);
