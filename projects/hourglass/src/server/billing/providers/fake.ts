@@ -23,26 +23,28 @@ export function fakeSecret(): string {
   return (held[SECRET] ??= randomBytes(32).toString("hex"));
 }
 
-const instant = z.iso.datetime().transform((s) => new Date(s));
+const text = z.string().max(255);
+const address = z.string().max(8192);
+const instant = z.iso.datetime().max(40).transform((s) => new Date(s));
 const CHECKOUT = z.object({
-  reference: z.string(),
-  priceId: z.string(),
+  reference: text,
+  priceId: text,
   seats: z.int().positive(),
   trialDays: z.int().nonnegative(),
   /** Enough to see that another address came with the same reference. */
-  emailDigest: z.string(),
+  emailDigest: text,
   expiresAt: instant,
-  successUrl: z.string(),
-  cancelUrl: z.string(),
+  successUrl: address,
+  cancelUrl: address,
 });
 const SUBSCRIPTION = z.object({
-  reference: z.string(),
-  customerId: z.string(),
-  priceId: z.string(),
+  reference: text,
+  customerId: text,
+  priceId: text,
   seats: z.int().nonnegative(),
   status: z.enum(STATUSES),
   unitAmountMinor: z.int().nonnegative(),
-  currency: z.string(),
+  currency: z.string().max(3),
   interval: z.enum(["month", "year"]),
   trialEnd: instant.nullable(),
   periodEnd: instant,
@@ -50,7 +52,7 @@ const SUBSCRIPTION = z.object({
   endedAt: instant.nullable(),
   createdAt: instant,
   /** Where the portal's way back leads. */
-  returnUrl: z.string().nullable(),
+  returnUrl: address.nullable(),
 });
 
 export type FakeCheckout = z.infer<typeof CHECKOUT> & { id: string; subscriptionId: string | null };
@@ -145,7 +147,7 @@ function toProvider(s: FakeSubscription): ProviderSubscription {
   return { externalId: s.id, customerId, priceId, reference, status, seats, unitAmountMinor, currency, interval, trialEnd, periodEnd, cancelAt, endedAt, createdAt };
 }
 
-const EVENT = z.object({ id: z.string(), type: z.string(), at: instant, subscription: z.string() });
+const EVENT = z.object({ id: text, type: text, at: instant, subscription: text });
 
 const hmac = (secret: string, time: string, body: Uint8Array) => createHmac("sha256", secret).update(`${time}.`).update(body).digest();
 
