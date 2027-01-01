@@ -389,7 +389,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("is not written over one changed elsewhere until the person says so", async () => {
     await cut();
     const at = server("Theirs");
-    await pass(30_000);
+    await pass(60_000);
     fireEvent.blur(description());
     await pass(0);
     expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", again(TYPED)); // refused, and not sent again
