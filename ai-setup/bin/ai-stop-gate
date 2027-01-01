@@ -24,7 +24,8 @@ if [ "$active" = "true" ] && [ "$count" -ge 3 ]; then
   echo "ai-setup stop gate: still failing after 3 attempts; letting the session stop. Leave a wip commit and a resume note in the ticket log." >&2
   exit 0
 fi
-skip() { echo "ai-setup stop gate skipped (host overloaded): $1. Run \`pnpm pipeline ci\` before in-review." >&2; exit 0; }
+pipeline=$(ai_cfg .pipelineCommand)
+skip() { echo "ai-setup stop gate skipped (host overloaded): $1. Run \`${pipeline:-pnpm pipeline} ci\` before in-review." >&2; exit 0; }
 # Hook processes do not inherit the session's NODE_OPTIONS preload, so check the load first and set the preload here.
 why=$("$here/ai-load-gate" --check --cwd "$AI_PROJECT_DIR" 2>&1); [ $? -ne 75 ] || skip "$why"
 nopt=$("$here/ai-load-gate" --node-options 2>/dev/null) || nopt=""

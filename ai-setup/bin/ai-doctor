@@ -7,12 +7,22 @@ check() { local req=$1 label=$2; shift 2
   elif [ "$req" = 1 ]; then echo "FAIL  $label"; fail=1
   else echo "WARN  $label"; fi; }
 check 1 "git repo"                 git rev-parse --show-toplevel
-check 1 "docker daemon running"    docker info
-check 1 "docker compose"           docker compose version
 check 1 "node installed"           command -v node
-check 1 "pnpm installed"           command -v pnpm
 check 1 "jq installed"             command -v jq
 check 1 "claude CLI installed"     command -v claude
+# What the projects here ask for: "requiredTools" in config.json. A config without it asks for docker and pnpm.
+root=$(git rev-parse --show-toplevel 2>/dev/null) asked=" "
+for f in "$root"/.ai-setup/config.json "$root"/projects/*/.ai-setup/config.json; do
+  [ -f "$f" ] || continue
+  tools=$(jq -r '(if has("requiredTools") then .requiredTools else ["docker", "pnpm"] end)
+    | if type == "array" and all(.[]; type == "string") then .[] else error end' "$f" 2>/dev/null) ||
+    { echo "FAIL  requiredTools in ${f#"$root"/} is not a list of names"; fail=1; continue; }
+  for tool in $tools; do
+    case "$asked" in *" $tool "*) continue ;; esac; asked="$asked$tool "
+    if [ "$tool" = docker ]; then check 1 "docker daemon running" docker info; check 1 "docker compose" docker compose version
+    else check 1 "$tool installed" command -v "$tool"; fi
+  done
+done
 check 0 "claude CLI logged in (headless dispatch)" bash -c 'claude auth status 2>/dev/null | grep -qi "logged in"'
 check 0 "gh CLI authenticated (optional)"         gh auth status
 check 0 "git remote origin (optional)"            git remote get-url origin

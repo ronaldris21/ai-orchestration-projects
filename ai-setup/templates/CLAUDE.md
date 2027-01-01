@@ -3,12 +3,11 @@
 <One sentence: what this product is and who it's for.> Built by an ai-setup agent team; team rules are injected at session start.
 
 ## Stack
-Next.js (App Router) + TypeScript, Postgres + Drizzle, Tailwind + shadcn/ui, Vitest, Playwright. Deployed on Vercel.
+<!-- Yours: language, framework, where data is kept, test tools, hosting, each with its version. -->
 
 ## Commands
-- `pnpm dev`: run locally on :3000
-- `pnpm typecheck` · `pnpm lint` · `pnpm test` · `pnpm test:e2e`
-- `pnpm db:migrate`: apply migrations
+<!-- Yours: how to run it here, the fast checks, the tests, anything that changes stored data. -->
+- The pipeline is `pipelineCommand` in `.ai-setup/config.json`, followed by `ci` (runs `ciStages` and records the result for the merge gates) or `status`.
 
 ## Conventions
 - <Product-specific rules go here. Retro adds lines only when a mistake repeated.>

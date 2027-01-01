@@ -65,7 +65,7 @@ readme=$root/README.md
 written=$(sed -n '/^### Files it writes/,/^## /p' "$readme")
 missing=""
 for name in CLAUDE.md .ai-setup/config.json classes.tsv .ai-setup/personas human-required .gitignore .ai-slot-include .claude/rules/ \
-            treehouse.toml .claude/settings.json Environments 'Rules and their enforcers' '`main`' '`dev`' '`testing`'; do
+            treehouse.toml .claude/settings.json scripts/pipeline.mjs Environments 'Rules and their enforcers' '`main`' '`dev`' '`testing`'; do
   grep -qF -- "$name" <<<"$written" || missing="$missing $name"
 done
 [ -z "$missing" ] && ok "the README names every file kickoff writes" || bad "the README does not name:$missing"
@@ -98,10 +98,9 @@ awk -v dir="$blocks" '
 count=$(ls "$blocks" | wc -l | tr -d ' ')
 [ "$count" -ge 5 ] && ok "the skill's commands are in bash blocks ($count)" || bad "the skill has $count bash blocks"
 
-# A command in running text would not be run here. `pnpm pipeline` is what step 5 asks the project to build, not a
-# command of the empty repository.
+# A command in running text would not be run here.
 loose=$(awk '/^[[:space:]]*```/ { f = !f; next } !f' "$skill" | grep -o '`[^`]*`' |
-  grep -E '^`("?\$\{[A-Z_]+\}/bin/|claude |git |gh |pnpm |npm |node |docker |treehouse |ai-[a-z-]+ |date |cd )' | grep -vE '^`pnpm pipeline ')
+  grep -E '^`("?\$\{[A-Z_]+\}/bin/|claude |git |gh |pnpm |npm |node |docker |treehouse |ai-[a-z-]+ |date |cd )')
 [ -z "$loose" ] && ok "no command outside a bash block" || bad "commands outside a bash block: $(tr '\n' ' ' <<<"$loose")"
 
 # as_written <block> <repo>: the block the way the agent gets it.
@@ -128,7 +127,7 @@ if [ -n "$head" ] && [ "$(git -C "$k" rev-parse -q --verify dev)" = "$head" ] &&
 tracked=$(git -C "$k" ls-tree -r --name-only dev 2>/dev/null)
 missing=""
 for f in treehouse.toml .ai-slot-include .claude/settings.json .claude/rules/demo-tests.md human-required/open/.gitkeep \
-         projects/demo/CLAUDE.md projects/demo/.gitignore projects/demo/.ai-setup/config.json projects/demo/.ai-setup/classes.tsv; do
+         projects/demo/CLAUDE.md projects/demo/.gitignore projects/demo/.ai-setup/config.json projects/demo/.ai-setup/classes.tsv projects/demo/scripts/pipeline.mjs; do
   grep -qxF "$f" <<<"$tracked" || missing="$missing $f"
 done
 [ -z "$missing" ] && ok "the first commit holds what kickoff wrote" || bad "not committed:$missing"
