@@ -12,7 +12,7 @@ import { type RunningServer, startStandalone } from "../../scripts/lib/server";
 // of its own (`iso-<hex>.localhost`, the way production is), so its cookie goes only to that name.
 test.describe.configure({ mode: "default" });
 
-const databaseUrl = process.env.E2E_DATABASE_URL ?? "";
+const databaseUrl = process.env.E2E_APP_DATABASE_URL ?? "";
 const NAME = `iso-${randomBytes(3).toString("hex")}.localhost`;
 
 type Echo = { port: number; seen: string[]; stop: () => Promise<void> };

@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "must_confirm_email" boolean DEFAULT false NOT NULL;

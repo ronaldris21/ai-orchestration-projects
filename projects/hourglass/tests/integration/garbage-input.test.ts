@@ -20,7 +20,7 @@ vi.mock("@/server/context", () => ({
   getSession: async () => ({ user: current.ctx!.user, sessionId: current.ctx!.sessionId, activeWorkspaceId: current.ctx!.workspace.id }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ set: () => {}, delete: () => {} }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
