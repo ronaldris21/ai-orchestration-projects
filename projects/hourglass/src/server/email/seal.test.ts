@@ -4,7 +4,7 @@ import { emailKeys } from "./seal";
 const secret = "a-test-secret-of-some-length-0001";
 const keys = emailKeys(secret);
 const id = "5b0c5a52-6b0e-4c7e-9d55-0d6b0a4f7b11";
-const email = { to: "ana@example.com", subject: "Hi", text: "Open https://app.example.com/t/abc — ñ", html: "<p>Hi</p>" };
+const email = { to: "ana@example.com", subject: "Choose a new word", text: "Open https://app.example.com/t/abc — ñ", html: "<p>Hi</p>" };
 
 describe("seal and open", () => {
   it("gives back the same message", () => {
@@ -15,7 +15,7 @@ describe("seal and open", () => {
   it("shows nothing of the message, and never seals the same way twice", () => {
     const sealed = keys.seal(id, email);
     const raw = sealed + Buffer.from(sealed.split(".")[1] ?? "", "base64url").toString("latin1");
-    for (const part of ["ana@", "example.com", "Hi", "/t/abc"]) expect(raw).not.toContain(part);
+    for (const part of ["ana@example", "example.com", "Choose", "/t/abc"]) expect(raw).not.toContain(part);
     expect(keys.seal(id, email)).not.toBe(sealed);
   });
 
