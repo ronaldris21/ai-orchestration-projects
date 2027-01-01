@@ -11,7 +11,8 @@ const READ_BEFORE_STOP_MS = 2_000;
 
 /**
  * The field still holds the text. `no-answer`: a read comes before the next write. `workspace` and `invalid`: the server
- * refused it. `changed`: another description was written meanwhile, and the person is told before theirs replaces it.
+ * refused it. `changed`: another description was written meanwhile, and nothing is written over it until the person,
+ * told of it, goes on.
  */
 type Held = { why: "no-answer" | "workspace" | "invalid" | "changed"; detail?: string };
 /** The field doesn't hold the text any more, so the message does. `sure`: it is known not to be saved. */
