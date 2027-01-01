@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // CLK-445: the question before a workspace is deleted, and what each answer does to what was typed.
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PREFERENCES } from "@/lib/format";
@@ -78,7 +78,8 @@ describe("typing the name", () => {
   it("is what lets it go ahead: exact, in the same case, with spaces around it allowed", async () => {
     show();
     await open();
-    expect(document.activeElement).toBe(field());
+    // The dialog moves the focus a frame after it opens.
+    await waitFor(() => expect(document.activeElement).toBe(field()));
     for (const text of ["", "acme", "Acm", "Acme."]) {
       type(text);
       expect(confirm().disabled).toBe(true);
