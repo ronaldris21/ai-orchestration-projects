@@ -30,13 +30,15 @@ const memberRow = (page: Page, text: string) => page.getByTestId("member-row").f
 const heading = (page: Page) => page.getByRole("heading", { name: "Pending invites" });
 const toast = (page: Page) => page.getByTestId("entry-toast");
 
-/** How many lines the element's text is drawn on. */
-const lines = (text: Locator) =>
-  text.evaluate((el) => {
+/** How many lines the element's text is drawn on, once it is shown: a part of the page may still be on its way. */
+async function lines(text: Locator) {
+  await expect(text).toBeVisible();
+  return text.evaluate((el) => {
     const range = document.createRange();
     range.selectNodeContents(el);
     return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
   });
+}
 
 /** Nothing of the element is cut or runs past the window, and the page does not scroll sideways. */
 async function expectInside(element: Locator) {
