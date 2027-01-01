@@ -85,9 +85,8 @@ bounded_fetch() {
 }
 
 # ai_tips <folder> -> one line, the prefix of the branches that the gates read in that folder's repository: "refs/heads/"
-# in a project without a remote, else "origin/ <why it is not local; empty when a remote is listed>". Always exit 0. Every
-# caller takes any other answer, an empty one too, for origin/:
-#   read -r tips why <<<"$(ai_tips "$dir")"; [ "$tips" = refs/heads/ ] || tips=origin/
+# in a project without a remote, else "origin/ <why it is not local; empty when a remote is listed>". Always exit 0. Gates
+# call ai_read_tips.
 # Local is a fact of the committed history, so that removing a remote never turns it on. All of these must hold:
 #   a. git lists no remote;
 #   b. nothing is under refs/remotes/;
@@ -127,9 +126,15 @@ ai_tips() (
   while IFS= read -r blob; do
     repo cat-file blob "$blob" | fixed jq -es 'length == 1 and (.[0] | type == "object" and .remote == "none")' >/dev/null ||
       no "no remote is listed, but a version of config.json was committed without \"remote\": \"none\": git log --all --find-object=$blob"
-  done <<<"$versions"
+  done <<<"$versions" || no "no remote is listed, but the list of config.json versions cannot be read back"   # no room for bash's temp file
   echo refs/heads/
 )
+# ai_read_tips <folder>: sets $tips to refs/heads/ or origin/, and $why to the reason for origin/, if there is one. Any other
+# answer, an empty one too, is origin/. No here-string: when one fails, $tips would stay what the environment says.
+ai_read_tips() {
+  tips=$(ai_tips "$1"); why=""
+  [ "$tips" = refs/heads/ ] || { why=${tips#origin/ }; tips=origin/; }
+}
 
 # Risk (ai-risk, ai-assign, ai-sync-tooling). The list is the one on origin/dev as last fetched, or on the local dev of a
 # project without a remote (ai_tips): never the checkout's, never the branch's own, never an older one on the PR's base.
@@ -137,10 +142,10 @@ ai_tips() (
 ai_base_config() (
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
   rel=$(git -C "$1" rev-parse --show-prefix) || exit 1
-  read -r tips why <<<"$(ai_tips "$1")"; ref=refs/remotes/origin/dev
+  ai_read_tips "$1"; ref=refs/remotes/origin/dev
   [ "$tips" != refs/heads/ ] || ref=refs/heads/dev
   cfg=$(git -C "$1" show "$ref:${rel%.ai-setup/*}.ai-setup/config.json") || { [ -z "$why" ] || echo "($why)" >&2; exit 1; }
-  if [ "$ref" != refs/heads/dev ] && jq -e '.remote == "none"' <<<"$cfg" >/dev/null 2>&1; then
+  if [ "$ref" != refs/heads/dev ] && printf '%s\n' "$cfg" | jq -e '.remote == "none"' >/dev/null 2>&1; then
     echo 'config.json there says "remote": "none", and this project has or had a remote: remove that key on dev' >&2; exit 1
   fi
   printf '%s\n' "$cfg"
@@ -155,19 +160,18 @@ ai_risk_paths() {
       else error("riskPaths is not a non-empty list of paths") end' <<<"$cfg"
 }
 # ai_risk_hit <paths> <entries> -> "<path> matches <entry>" for the first match; fails when there is none. An entry is a
-# prefix of the path or of what follows a "/" in it; "dir/" also matches "dir".
-ai_risk_hit() {
-  local f p
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    while IFS= read -r p; do
-      [ -n "$p" ] || continue
+# prefix of the path or of what follows a "/" in it; "dir/" also matches "dir". The lists are split in memory: a
+# here-string that cannot be written would read as "no match".
+ai_risk_hit() (
+  set -f; IFS=$'\n'
+  for f in $1; do
+    for p in $2; do
       [[ "/$f/" == */"$p"* ]] || continue
-      printf '%s matches %s\n' "$f" "$p"; return 0
-    done <<<"$2"
-  done <<<"$1"
-  return 1
-}
+      printf '%s matches %s\n' "$f" "$p"; exit 0
+    done
+  done
+  exit 1
+)
 # ai_touches <ticket.md> -> the `touches:` items, one per line. A bracket after a space is a note, so "src/app/(auth)" stays.
 ai_touches() { sed -n 's/^touches:[[:space:]]*//p' "$1" | sed -E 's/[[:space:]]+\([^)]*\)//g' | tr -d '[]' | tr ', ' '\n\n' | sed '/^$/d'; }
 # ai_plan_approved <ticket.md>: an approval log line that no later reviewer PLAN CHANGES line withdraws.

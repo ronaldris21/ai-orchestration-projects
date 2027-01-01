@@ -33,7 +33,7 @@ fi
 # A high-risk ticket needs an approved plan before a builder takes it (same rule ai-fresh-base enforces later).
 refuse() { echo "ai-assign: $id$*" >&2; exit 1; }
 if ! ai_plan_approved "$f"; then
-  read -r tips _ <<<"$(ai_tips "$dir")"; [ "$tips" = refs/heads/ ] || tips=origin/
+  ai_read_tips "$dir"
   [ "$tips" = refs/heads/ ] || (cd "$dir" && bounded_fetch dev) || echo "ai-assign: cannot fetch dev; grading with origin/dev as last fetched" >&2
   out=$("$(dirname "$0")/ai-risk" "$f" 2>&1) || true
   case ${out%%$'\n'*} in

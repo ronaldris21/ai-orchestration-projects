@@ -70,6 +70,16 @@ G config diff.relative true; at=$project/src
 is "diff.relative cannot hide files outside the folder" high  1 'db/b\.sql' T-plain --diff dev...risky
 G config --unset diff.relative; at=$repo
 
+# No room for bash's temp files (a file size limit of one block) and a list of files that is longer than that.
+names=(); for i in $(seq 1 61); do names+=("projects/p/db/a-long-file-name-$i.sql"); done
+change long "${names[@]}"; change longplain "${names[@]/db/src}"
+ticket T-long "touches: $(printf 'src/a-long-file-name-%s.ts, ' $(seq 1 61))db/a.sql"$'\n'
+small() { (trap '' XFSZ; ulimit -S -f 1; "$@"; exit $fail) | cat || fail=1; }   # cat: the limit holds for a log file too
+is "a long list of changed files"                      high   1 '^high: db/.* matches db/$' T-plain --diff dev...long
+small is "the same when it can't be written to a file" high   1 '^high: db/.* matches db/$' T-plain --diff dev...long
+small is "a harmless one is normal there too"          normal 0 '' T-plain --diff dev...longplain
+small is "a long touches: that can't be written to a file" high 0 '^high: db/a\.sql matches db/$' T-long
+
 # The list is origin/dev's, not the checkout's, the branch's or the PR base's.
 echo '{"riskPaths":["other/"]}' > "$cfg"
 is "the checkout's list is not read (touches:)"        high   0 'db/' T-db

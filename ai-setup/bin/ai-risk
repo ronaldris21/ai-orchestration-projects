@@ -37,13 +37,13 @@ dir=$(cd "$(dirname "$ticket")" && pwd) || exit 2
 
 why=""
 if ! paths=$(ai_risk_paths "$dir" 2>&1); then
-  read -r tips _ <<<"$(ai_tips "$dir")"; [ "$tips" = refs/heads/ ] || tips=origin/
+  ai_read_tips "$dir"
   why="cannot read riskPaths from ${tips}dev: ${paths//$'\n'/ }"
 fi
 if [ -z "$why" ] && [ -n "$range" ]; then
   # --no-renames grades a moved file under both names; -z and --no-relative keep every path whole and from the root.
-  if changed=$(git diff --no-renames --no-relative --name-only -z "$range" -- 2>/dev/null | tr '\0' '\n'); then
-    why=$(ai_risk_hit "$(sed -E 's#^projects/[^/]+/##' <<<"$changed")" "$paths")
+  if changed=$(git diff --no-renames --no-relative --name-only -z "$range" -- 2>/dev/null | tr '\0' '\n' | sed -E 's#^projects/[^/]+/##'); then
+    why=$(ai_risk_hit "$changed" "$paths")
   else
     err=$(git diff --name-only "$range" -- 2>&1 >/dev/null)
     why="cannot read the diff $range: ${err%%$'\n'*}"

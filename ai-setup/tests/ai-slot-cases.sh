@@ -215,6 +215,7 @@ if [ $rc -eq 0 ] && grep -q '^ai-slot: origin/dev lacks 1 ai-setup commit' "$tmp
 # A lease that fails is undone: the slot goes back, and the branch too when this very call made it.
 export FAKE_ARGV="$tmp/argv-undo"
 has() { G show-ref --verify --quiet "refs/heads/$1"; }
+kept() { has "$1" && G reflog show "$1" -- | grep -q 'Created from'; }   # never removed: one that is put back has a new reflog
 returned() { sed -n 's/^return //p' "$FAKE_ARGV"; }
 # The reset fails: the base is gone from origin's refs, and the next call's fetch brings it back.
 lost='git update-ref -d refs/remotes/origin/dev'
@@ -228,7 +229,7 @@ if FAKE_ON_GET=$lost FAKE_ON_RETURN='git -C "$2" switch -q --detach' FAKE_RETURN
   ok "U2 a return that fails: the slot is named and the branch kept"; else bad "U2 failing return (rc=$rc argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
 if FAKE_ON_GET=$lost FAKE_ON_RETURN='git -C "$2" commit -q --allow-empty -m theirs' failed t/U-3 && has t/U-3 && [ "$(G log -1 --format=%s t/U-3)" = theirs ]; then
   ok "U3 a branch that somebody committed on meanwhile is kept"; else bad "U3 a new commit (rc=$rc err: $(said))"; fi
-if FAKE_ON_GET=$lost FAKE_RETURN_STAYS=1 failed t/U-4 && has t/U-4; then
+if FAKE_ON_GET=$lost FAKE_RETURN_STAYS=1 failed t/U-4 && kept t/U-4; then
   ok "U4 a branch that is checked out somewhere is kept"; else bad "U4 checked out (rc=$rc err: $(said))"; fi
 # Seeding fails after the reset, for a branch of this call and for one that was there before.
 mkdir -p "$repo/cfg"; printf 'X=1\n' > "$repo/cfg/.env.dev"; leads_out="ln -s '$tmp/outside' \"\$dir/cfg\""
@@ -250,6 +251,34 @@ for answer in "$repo" "$repo/projects" "$tmp/plaindir"; do
 done
 : > "$FAKE_ARGV"; out=$(run t/U-10 holder); rc=$?
 if [ $rc -eq 0 ] && [ -d "$out" ] && [ -z "$(returned)" ] && has t/U-10; then ok "U10 a lease that works is not returned"; else bad "U10 (rc=$rc argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+# No room for bash's temp files: a file size limit of one block, and a list of worktrees that is longer than that.
+listed=$(G worktree list --porcelain | wc -c)
+if (trap '' XFSZ; ulimit -S -f 1; FAKE_ON_GET=$lost FAKE_RETURN_STAYS=1 failed t/U-11) && [ "$listed" -gt 1024 ] && kept t/U-11 && grep -q 'cannot reset t/U-11 to origin/dev' "$tmp/err"; then
+  ok "U11 a checked-out branch is kept when the list can't be written to a file"; else bad "U11 (listed=$listed argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+# A git that runs $AT_GIT before, and $AFTER_GIT after, the one command that matches $ON_GIT.
+mkdir -p "$tmp/git"; real=$(command -v git)
+cat > "$tmp/git/git" <<EOS
+#!/usr/bin/env bash
+[[ "\$*" == \$ON_GIT ]] || exec "$real" "\$@"
+PATH=\${PATH#*:}
+eval "\${AT_GIT:-:}"
+"$real" "\$@"; rc=\$?
+eval "\${AFTER_GIT:-:}"
+exit \$rc
+EOS
+chmod +x "$tmp/git/git"
+with_git() { PATH="$tmp/git:$PATH" "$@"; }
+# whole <slot> <branch>: the slot is on that branch, and the branch is there, at dev.
+whole() { [ -d "$1" ] && [ "$(git -C "$1" symbolic-ref --short HEAD)" = "$2" ] && [ "$(git -C "$1" rev-parse -q --verify HEAD)" = "$(G rev-parse refs/heads/dev)" ] && has "$2"; }
+second="unset FAKE_ON_GET; (cd '$repo' && '$bin' t/U-12 second > '$tmp/second' 2> '$tmp/second.err')"
+if ON_GIT='*update-ref -d refs/heads/t/U-12*' AT_GIT=$second FAKE_ON_GET=$lost with_git failed t/U-12 && whole "$(cat "$tmp/second")" t/U-12 && grep -q 't/U-12 is in use and is kept' "$tmp/err"; then
+  ok "U12 another call that checks the branch out just before it is removed keeps it"; else bad "U12 (second: '$(cat "$tmp/second" "$tmp/second.err")' err: $(said))"; fi
+# The other half: this call read the branch, then the failed one removed it and saw no worktree on it.
+G branch t/U-13 dev; : > "$FAKE_ARGV"
+out=$(ON_GIT='*switch -q t/U-13' AFTER_GIT="git -C '$repo' update-ref -d refs/heads/t/U-13" with_git run t/U-13 holder); rc=$?
+if [ $rc -eq 0 ] && whole "$out" t/U-13; then ok "U13 a branch removed during its checkout is put back"; else bad "U13 (rc=$rc out='$out' err: $(said))"; fi
+if ON_GIT='*worktree list*' AFTER_GIT='rc=1' FAKE_ON_GET=$lost with_git failed t/U-14 && kept t/U-14; then
+  ok "U14 a branch is kept when git can't list the worktrees"; else bad "U14 (rc=$rc err: $(said))"; fi
 
 # A project without a remote (_ai-lib.sh, ai_tips): the local base, no fetch, no word about origin.
 had=$repo; repo=$tmp/local; git init -q "$repo"; G symbolic-ref HEAD refs/heads/dev; G config user.email t@t; G config user.name t

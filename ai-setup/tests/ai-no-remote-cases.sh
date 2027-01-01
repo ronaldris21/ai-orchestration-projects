@@ -121,9 +121,25 @@ not_local "the same, with its git folder elsewhere" "inside another repository"
 from local; G init -q --separate-git-dir "$tmp/store"; not_local "a git folder that is not <checkout>/.git" "not <checkout>/.git"
 from had; G branch origin/dev dev; not_local "a local branch called origin/dev" "$key"
 
+# No room for bash's temp files: a file size limit, in blocks. versions gives $r a list of versions over one block.
+# bash's own error line comes before the answer.
+small() { local blocks=$1; shift; (trap '' XFSZ; ulimit -S -f "$blocks"; "$@"); }
+versions() { local i; for i in $(seq 1 30); do set_config ".maxBuilders = $i"; G commit -qam "$i"; done; for i in main testing; do G branch -f $i dev; done; }
+from had; versions; not_local "fixture: a long list of versions" "$key"
+t=$(small 1 tips A=1); g=$(small 1 risk T-2 A=1)
+if [[ ${t##*$'\n'} == "origin/ "*"cannot be read back" && $g == *$'high\nhigh: cannot read riskPaths from '* ]]; then ok "a list of versions that can't be read back"; else bad "a list that can't be read back (tips '$t', risk '$g')"; fi
+g=$(cd "$r" && small 1 env AI_FRESH_BASE_NO_FETCH=1 "$bin/ai-fresh-base" dev dev 2>&1)
+if [[ $g != *"refs/heads/"* ]]; then ok "and ai-fresh-base does not read the local branches"; else bad "ai-fresh-base with that list: $g"; fi
+from local; versions; is_local "a long list of versions that all have the key"
+# lib <blocks> <code> [VAR=value...]: runs code with the library loaded and $1 = the tickets folder.
+lib() { local blocks=$1 code=$2; shift 2; small "$blocks" env A=1 "$@" bash -c '. "$1/_ai-lib.sh"; code=$2; shift 2; eval "$code"' _ "$bin" "$code" "$r/projects/demo/.ai-setup/tickets" 2>&1; }
+r=$tmp/had; g=$(lib 0 'ai_read_tips "$1"; echo "[$tips]"' tips=refs/heads/)
+if [ "${g##*$'\n'}" = "[origin/]" ]; then ok "a variable called tips is never the answer"; else bad "a variable called tips: $g"; fi
+
 # ---- 4. the key
 git init -q --bare "$tmp/origin2.git"; project both "$tmp/origin2.git"; set_config '.remote = "none"'; save key; G push -q origin dev
 says "a remote and the key: high, and it says to remove the key" "high: cannot read riskPaths from origin/dev: config.json there says \"remote\": \"none\"" "$(risk T-1 A=1)"
+says "the same when bash can't write a file" 'remove that key on dev' "$(lib 0 'ai_base_config "$1"')"
 set_config 'del(.remote)'; save "no key"; G push -q origin dev
 if [ "$(risk T-1 A=1)" = normal ]; then ok "and graded again once the key is gone from origin/dev"; else bad "the key removed: $(risk T-1 A=1)"; fi
 G remote remove origin; not_local "a project that moved to a remote is never local again" "$key"

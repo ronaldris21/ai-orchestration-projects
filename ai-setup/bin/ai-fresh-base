@@ -20,7 +20,7 @@
 # Silent breaks (clean merge, broken behaviour) are why exit 1 needs a CI re-run.
 set -euo pipefail
 . "$(dirname "$0")/_ai-lib.sh"
-read -r tips why <<<"$(ai_tips "$PWD")"; [ "$tips" = refs/heads/ ] || tips=origin/
+ai_read_tips "$PWD"
 cant() { echo "ai-fresh-base: cannot tell: $*${why:+ ($why)}" >&2; exit 4; }
 head=${1:?branch or sha}; base=${2:-origin/dev}; base=${base#origin/}; base=$tips${base#refs/heads/}
 name=${1#origin/}; name=${name#refs/heads/}

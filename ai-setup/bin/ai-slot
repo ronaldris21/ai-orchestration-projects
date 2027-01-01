@@ -80,9 +80,8 @@ secs() { printf '%d.%03d' $(($1 / 1000)) $(($1 % 1000)); }
 started=$(now_ms)
 wait_max=$(to_ms "${AI_SLOT_WAIT_MAX:-480}"); backoff=$(to_ms "${AI_SLOT_WAIT_BASE:-15}"); backoff_cap=$(to_ms "${AI_SLOT_WAIT_CAP:-60}")
 deadline=$((started + wait_max))
-read -r tips why <<<"$(ai_tips "$main")"; behind=0
+ai_read_tips "$main"; behind=0
 if [[ "$tips" != refs/heads/ ]]; then
-  tips=origin/
   git fetch -q origin 2>/dev/null || echo "ai-slot: fetch failed; refs may be stale" >&2
   # :/ is the repository root: a bare path is read from the current folder. A count git cannot make is not 0 in silence.
   behind=$(git rev-list --count origin/dev..origin/main -- :/ai-setup) ||
@@ -98,15 +97,28 @@ get+=(${include[@]+"${include[@]}"})
 queue="$main/.git/ai-slot-queue" mine="" sleeper="" place=""
 # undo: the slot this call leased, until its path is handed out. made: the tip of the branch this call made.
 undo="" made=""
+# on_branch: 0 when a worktree has the branch, 3 when the whole list was read and none has it. Any other exit is no answer.
+on_branch() {
+  local trees
+  trees=$(git -C "$main" worktree list --porcelain) || return 2
+  printf '%s\n' "$trees" | awk -v b="branch refs/heads/$branch" '$0 == b { found = 1 } END { exit (found ? 0 : 3) }'
+}
+# put_back <tip>: makes the branch again, only if it is gone.
+put_back() { git -C "$main" update-ref "refs/heads/$branch" "$1" "" 2>/dev/null || git -C "$main" show-ref -q --verify "refs/heads/$branch"; }
 undo_lease() {
+  local rc=0
   if ! "$th" return "$undo" --if-lease-holder "$holder" </dev/null >&2; then
     echo "ai-slot: the lease failed, and its slot could not be returned: $undo is still leased to $holder${made:+, and the branch $branch is kept}" >&2
   # Kept when somebody has it checked out, or has committed on it (update-ref compares the tip).
   elif [[ -n "$made" ]]; then
-    local trees
-    trees=$(git -C "$main" worktree list --porcelain) && ! grep -qxF "branch refs/heads/$branch" <<<"$trees" &&
-      git -C "$main" update-ref -d "refs/heads/$branch" "$made" 2>/dev/null ||
-      echo "ai-slot: the lease failed; the branch $branch is in use and is kept" >&2
+    on_branch || rc=$?
+    if [[ $rc == 3 ]] && git -C "$main" update-ref -d "refs/heads/$branch" "$made" 2>/dev/null; then
+      # Another call may have checked it out between that look and the delete.
+      rc=0; on_branch || rc=$?
+      [[ $rc != 3 ]] || return 0
+      put_back "$made" || { echo "ai-slot: the lease failed, and $branch is gone while a worktree may be on it: git update-ref refs/heads/$branch $made" >&2; return 0; }
+    fi
+    echo "ai-slot: the lease failed; the branch $branch is in use and is kept" >&2
   fi
 }
 cleanup() {
@@ -181,6 +193,7 @@ if [[ -z "$exists" ]]; then
 fi
 if [[ -n "$exists" ]]; then
   [[ "$tips" == refs/heads/ ]] || git -C "$path" fetch -q origin "$branch" 2>/dev/null || true
+  tip=$(git -C "$path" rev-parse -q --verify "refs/heads/$branch") || tip=""
   # Prefer a local branch checkout; if another worktree holds it, fall back to a detached
   # checkout of the newest tip (push with: git -C "$SLOT" push origin HEAD:$branch).
   if ! git -C "$path" switch -q "$branch" 2>/dev/null; then
@@ -189,6 +202,8 @@ if [[ -n "$exists" ]]; then
     hint="Push with: git -C \"\$SLOT\" push origin HEAD:$branch"
     [[ "$tips" == origin/ ]] || hint="Commits made there are on no branch"
     echo "ai-slot: $branch is checked out elsewhere; slot is detached at $tip. $hint" >&2
+  # A failed call for the same branch may have removed it since git read it here, and seen no worktree on it.
+  elif [[ -n "$tip" ]]; then put_back "$tip" || die "$branch is gone; run the same command again"
   fi
   # A local copy of the branch may be behind its remote (another slot pushed): fast-forward it.
   if git -C "$path" rev-parse -q --verify "$tips$branch" >/dev/null && ! git -C "$path" merge -q --ff-only "$tips$branch" 2>/dev/null; then
