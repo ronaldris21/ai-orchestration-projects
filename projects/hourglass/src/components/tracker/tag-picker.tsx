@@ -1,6 +1,7 @@
 "use client";
 
 import { Tag } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { usePickerCatalog } from "./picker-catalog";
@@ -23,6 +24,11 @@ type Props = {
 /** A multi-select popover with a search box and checkboxes. Keyboard: type, arrows, Enter toggles, Escape closes. */
 export function TagPicker({ value, onChange, variant = "bar", disabled }: Props) {
   const names = value.map((t) => t.name).join(", ");
+  // A create answers later, maybe after the popover closed. It adds to the tags of then, not of the press (CLK-433).
+  const latest = useRef({ value, onChange });
+  useEffect(() => {
+    latest.current = { value, onChange };
+  });
   return (
     <Popover>
       <PopoverTrigger
@@ -36,7 +42,7 @@ export function TagPicker({ value, onChange, variant = "bar", disabled }: Props)
         {variant === "bar" ? <span className={value.length ? "tabular-nums" : undefined}>{value.length || "Tags"}</span> : <TagChips tags={value} />}
       </PopoverTrigger>
       <PopoverContent className="w-72" aria-label="Choose tags">
-        <TagChooser value={value} onChange={onChange} />
+        <TagChooser value={value} onChange={onChange} onCreated={(tag) => latest.current.onChange([...latest.current.value, tag])} />
       </PopoverContent>
     </Popover>
   );
@@ -63,9 +69,11 @@ export function TagChips({ tags }: { tags: readonly TagRef[] }) {
   );
 }
 
-function TagChooser({ value, onChange }: { value: readonly TagRef[]; onChange: (tags: TagRef[]) => void }) {
+type ChooserProps = { value: readonly TagRef[]; onChange: (tags: TagRef[]) => void; onCreated: (tag: TagRef) => void };
+
+function TagChooser({ value, onChange, onCreated }: ChooserProps) {
   const catalog = usePickerCatalog();
-  const search = usePickerSearch(catalog.createTag, (tag) => onChange([...value, tag]));
+  const search = usePickerSearch(catalog.createTag, onCreated);
   const offered = [...catalog.tags, ...value.filter((v) => !catalog.tags.some((t) => t.id === v.id))];
   const chosen = new Set(value.map((t) => t.id));
   const toggle = (tag: TagRef) => onChange(chosen.has(tag.id) ? value.filter((t) => t.id !== tag.id) : [...value, tag]);

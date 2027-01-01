@@ -69,6 +69,7 @@
     "src/server/rates.ts",
     "src/server/entry-amounts.ts",
     "src/server/tombstone-purge.ts",
+    "src/server/workspace-purge.ts",
     "src/server/billing/",
     "src/lib/billing/",
     "src/config/billing.ts",

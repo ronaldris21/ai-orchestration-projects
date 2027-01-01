@@ -250,6 +250,23 @@ describe("CSV export", () => {
     expect(flat.rows.map((r) => r[0])).toEqual(["(No client)", "'@Globex, Inc.", "Total"]);
   });
 
+  it("keeps every description in the summary file where the page folds them, with the same sums", async () => {
+    const ws = await addWorkspace("Wordy");
+    const owner = await addPerson(ws, "Wordy Owner", "owner");
+    await addEntries(ws, owner.id, Array.from({ length: 60 }, (_, i) => ({ at: "2026-11-03T09:00:00Z", seconds: 100 + i, description: `task ${i}` })));
+    actAs(owner, ws);
+    const report = await getSummaryReport({ from: "2026-11-02", to: "2026-11-08", group: "project", sub: "description" });
+    if (!report.ok) throw new Error(report.error);
+    const [group] = report.value.groups;
+    expect(group!.children).toHaveLength(51);
+
+    const file = await download(`report=summary&${RANGE}&group=project&sub=description`);
+    const rows = file.rows.slice(1, -1);
+    expect(rows.map((r) => r[1]).sort()).toEqual(Array.from({ length: 60 }, (_, i) => `task ${i}`).sort());
+    expect(sum(rows.map((r) => r[2]!))).toBe(group!.seconds);
+    expect(seconds(file.rows.at(-1)![2]!)).toBe(report.value.totalSeconds);
+  });
+
   it("writes the weekly grid for the viewer's week start, with its totals", async () => {
     const sunday: Preferences = { ...DEFAULT_PREFERENCES, weekStart: "sunday" };
     actAs(w.admin, w.ws, "UTC", sunday);

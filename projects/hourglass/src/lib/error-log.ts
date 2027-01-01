@@ -150,22 +150,47 @@ function countsOf(o: PurgeLineInput["outcome"]) {
   return o ? { deleted: o.deleted, batches: o.batches, more: o.more, skipped: o.skipped } : NO_COUNTS;
 }
 
-function purgeLevel(i: PurgeLineInput): "info" | "warn" | "error" {
-  if (i.outcome) return "info";
-  return firstMatch(chain(i.err), "code", SQLSTATE) === "55P03" ? "warn" : "error";
+/** `warn` is a lock timeout (SQLSTATE 55P03): the next tick tries again. */
+function failureLevel(err: unknown): "warn" | "error" {
+  return firstMatch(chain(err), "code", SQLSTATE) === "55P03" ? "warn" : "error";
 }
 
-/** One scheduled tombstone purge tick (CLK-144): counts and a sanitized error. `warn` is a lock timeout (SQLSTATE 55P03). */
+/** One scheduled tombstone purge tick (CLK-144): counts and a sanitized error. */
 export function purgeLine(i: PurgeLineInput): string {
   const { outcome } = i;
   return fit({
-    level: purgeLevel(i),
+    level: outcome ? "info" : failureLevel(i.err),
     evt: "tombstone_purge",
     time: i.now.toISOString(),
     ...countsOf(outcome),
     ms: Math.max(0, Math.round(i.ms)),
     error: outcome ? null : sanitizeError(i.err),
     app: i.app,
+  });
+}
+
+export type WorkspacePurgeLineInput = {
+  /** How far it got, also when it failed. Null when it failed before a workspace was picked. */
+  purge: { workspaceId: string; deleted: number; done: boolean } | null;
+  /** Null when it did not fail. */
+  err: unknown;
+  ms: number;
+  now: Date;
+  app: AppInfo;
+};
+
+/** One run of the workspace purge (CLK-444): which workspace, how many rows and a sanitized error, never a name. */
+export function workspacePurgeLine({ purge, err, ms, now, app }: WorkspacePurgeLineInput): string {
+  return fit({
+    level: err === null ? "info" : failureLevel(err),
+    evt: "workspace_purge",
+    time: now.toISOString(),
+    workspaceId: purge?.workspaceId ?? null,
+    deleted: purge?.deleted ?? null,
+    done: purge?.done ?? null,
+    ms: Math.max(0, Math.round(ms)),
+    error: err === null ? null : sanitizeError(err),
+    app,
   });
 }
 
