@@ -59,9 +59,9 @@ describe("the question", () => {
     await open();
     expect(dialog().textContent).toContain("1 person loses access now. 0 time entries, 1 project and 1 client are removed");
     cleanup();
-    show({ entries: 120_000 });
+    show({ entries: 120_000, clients: 1200 });
     await open();
-    expect(dialog().textContent).toContain("120,000 time entries");
+    expect(dialog().textContent).toContain("120,000 time entries, 8 projects and 1,200 clients are removed");
   });
 
   it("names the day in the person's time zone, with its year, as of the moment it is asked", async () => {
