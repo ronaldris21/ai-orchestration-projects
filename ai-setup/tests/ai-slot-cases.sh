@@ -224,7 +224,7 @@ for try in first second; do
   if FAKE_ON_GET=$lost failed t/U-1 && [ "$(returned)" = "$slot --if-lease-holder holder" ] && ! has t/U-1 && grep -q 'cannot reset t/U-1 to origin/dev' "$tmp/err"; then
     ok "U1 a failed reset gives the slot back and removes the branch it made ($try try)"; else bad "U1 $try try (rc=$rc out='$out' argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
 done
-if FAKE_ON_GET=$lost FAKE_RETURN_FAIL=1 failed t/U-2 && has t/U-2 && grep -qF "$slot" "$tmp/err" && grep -q 't/U-2 is kept' "$tmp/err"; then
+if FAKE_ON_GET=$lost FAKE_ON_RETURN='git -C "$2" switch -q --detach' FAKE_RETURN_FAIL=1 failed t/U-2 && has t/U-2 && grep -qF "$slot" "$tmp/err" && grep -q 't/U-2 is kept' "$tmp/err"; then
   ok "U2 a return that fails: the slot is named and the branch kept"; else bad "U2 failing return (rc=$rc argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
 if FAKE_ON_GET=$lost FAKE_ON_RETURN='git -C "$2" commit -q --allow-empty -m theirs' failed t/U-3 && has t/U-3 && [ "$(G log -1 --format=%s t/U-3)" = theirs ]; then
   ok "U3 a branch that somebody committed on meanwhile is kept"; else bad "U3 a new commit (rc=$rc err: $(said))"; fi

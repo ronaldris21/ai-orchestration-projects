@@ -77,6 +77,7 @@ says "the refusal names the version" "$(G rev-parse "HEAD~1:$C")" "$(risk T-1 A=
 
 # ---- 3. the other rows
 from has; cut; origins_list "a remote: origin/dev's list grades"
+from has; cut; G branch origin/dev dev; origins_list "a remote, and a local branch called origin/dev"
 from has; cut; : > "$r/.git/config"; origins_list "an emptied .git/config"
 from has; cut; rm "$r/.git/config"; origins_list "a deleted .git/config"
 from has; cut; G remote rename origin old > /dev/null 2>&1; not_local "the remote renamed" ""
@@ -92,7 +93,7 @@ for v in "GIT_DIR=$tmp/local/.git" "GIT_SHALLOW_FILE=$tmp/tip" "GIT_GRAFT_FILE=$
 done
 mkdir "$tmp/fake"; real=$(command -v git)
 printf '#!/bin/sh\nfor a; do [ "$a" != remote ] || exit 0; done\nexec "%s" "$@"\n' "$real" > "$tmp/fake/git"
-printf '#!/bin/sh\nexit 0\n' > "$tmp/fake/jq"; chmod +x "$tmp"/fake/*
+printf '#!/bin/sh\ncat > /dev/null\n' > "$tmp/fake/jq"; chmod +x "$tmp"/fake/*
 not_local "another jq first on PATH" "$key" "PATH=$tmp/fake:$PATH"
 from local; G remote add origin "$tmp/missing.git"; not_local "another git first on PATH" "" "PATH=$tmp/fake:$PATH"
 
@@ -102,7 +103,7 @@ from had; G replace --graft dev; not_local "the history cut by a replaced commit
 from had; cp "$tmp/tip" "$r/.git/shallow"; not_local "the history cut by a shallow file" ".git/shallow"
 from had; mkdir -p "$r/.git/info"; cp "$tmp/tip" "$r/.git/info/grafts"; not_local "the history cut by a grafts file" ".git/info/grafts"
 # The commit graph caches the parents of each commit: after the 20 bytes of its tree, in the CDAT chunk.
-from had; G commit-graph write --reachable 2> /dev/null
+from had; set_config '.maxBuilders = 1'; save later; for b in main testing; do G branch -f $b dev; done; G commit-graph write --reachable 2> /dev/null
 perl -0777 -pi -e 'my ($at, $end);
   for my $i (0 .. unpack "x6 C", $_) { my ($id, $from, $to) = unpack "x" . (8 + 12 * $i) . " a4 x4 N x8 N", $_; if ($id eq "CDAT") { ($at, $end) = ($from, $to); last } }
   for (; $at < $end; $at += 36) { substr($_, $at + 20, 4) = pack "N", 0x70000000 }' "$r/.git/objects/info/commit-graph"
