@@ -30,13 +30,14 @@ The two feed each other. The team builds a real product, [Hourglass](projects/ho
 | Checks, throwaway databases, backup, rehearsed deploys, rollback | Working, on one machine with Docker |
 | Email with a local mailbox for tests | Being built |
 | Deleting data for good; privacy and terms pages | Being built |
-| Password reset, email confirmation, full data export, delete account or team | Planned |
-| Payments behind an interface (Stripe first) | Planned |
+| Email confirmation | Being built |
+| Password reset, full data export, delete account or team | Planned |
+| Payments behind an interface (Stripe first) | Being built |
 | Sign in with Google or with a link by email | Being planned |
 | Choosing modules when a project starts, and the template | Being planned |
 | Audit log, admin pages, hosting on the internet | Later |
 
-**Rules for every module**
+**Rules every module will follow** (not all are in place yet)
 
 - It is switched on or off per product in one typed place. Email confirmation, for example, is a choice, not a given.
 - Links sent by email are long random values, used once, short-lived and stored only as a hash. There are no numeric codes to guess.
