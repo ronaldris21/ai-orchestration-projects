@@ -1,4 +1,4 @@
-// Decides, from the Host header alone, whether this environment answers a request (CLK-181). Pure and stateless.
+// Decides, from the Host header, whether this environment answers a request (CLK-181). Pure and stateless.
 // An environment answers only under its own configured host (and that host's loopback twins), so a rebinding page or
 // another local app can't use it under a name of their choosing. Production is configured under a name of its own,
 // so its cookie is never sent to another port: requests that still arrive on a loopback literal are sent to the name.
