@@ -10,6 +10,7 @@ const WRITES = ["POST", "PUT", "PATCH", "DELETE"];
 
 /** Handlers that may be called from anywhere, each with the reason. */
 const EXEMPT: Record<string, string> = {
+  "api/billing/webhook/[provider]/route.ts": "called by the payment provider, which has no session and no Origin; the signature is the check",
   "api/csp-report/route.ts": "browsers send CSP reports with no session and often no origin; it only writes a log line, within its own limits",
 };
 
