@@ -518,6 +518,45 @@ processes on one database take turns and a locked row is retried on the next tic
 - **Not covered**: nothing alerts on `purge=STALE` yet, and a future row-level-security policy (CLK-105) must let this DELETE
   see every workspace's rows.
 
+## Email (CLK-452)
+
+The email module (`src/server/email/`) sends through one HTTP provider. **It is off until the settings below are set**, and agents never turn it on
+for production: that is the owner's step. The running app does not read these settings yet (CLK-452's wiring part adds that).
+
+| setting in `.env.<env>` | meaning |
+|---|---|
+| `EMAIL_TRANSPORT` | empty or unset: off. `http`: a provider. `mailbox`: a local mailbox for tests, never in production. |
+| `EMAIL_FROM` | `mail@example.com` or `Name <mail@example.com>`, on a domain the provider has verified. A name with one of `( ) < > [ ] : ; @ \ , . "` goes in double quotes, with the whole value in single quotes in the file: `EMAIL_FROM='"Acme, Inc." <mail@example.com>'` |
+| `EMAIL_HTTP_URL` | the provider's send endpoint, `https://` only. For Resend: `https://api.resend.com/emails` |
+| `EMAIL_HTTP_KEY` | the provider's API key. A key that may only send is enough. |
+
+The sender speaks the shape of [Resend's "send email" call](https://resend.com/docs/api-reference/emails/send-email): one
+POST with a bearer key and an `Idempotency-Key`. It never follows a redirect, and it never stores the provider's words:
+of a refusal it reads the status, of a success the message id.
+
+**Turn it on (owner):** create the provider account and a send-only key, add the provider's DNS records for the sending
+domain, turn its **open and click tracking off** (tracking rewrites the links in a message), put the four settings in
+`.env.<env>`, check them, then deploy.
+
+**Check the settings:** `pnpm email:check --env <env> --to <your own address>` sends one message with the settings in that
+file, from this checkout, and prints no setting (only a usage error repeats what you typed). **Agents never run it against
+production**: like turning email on, that is the owner's step. It exits 0 when the provider accepted the message (check that
+it arrives), 1 when it did not say so, 2 when the command was wrong. The settings it names when it refuses are the ones to fix.
+After `timeout`, `network` or `bad-answer` the message may have been sent: look for it before you run the check again,
+because every run sends a new one.
+
+| code | what to look at |
+|---|---|
+| `http-401`, `http-403` | the key, or a sending domain that is not verified |
+| `http-400`, `http-413`, `http-422` | the provider refuses the message itself, most often `EMAIL_FROM`. Not tried again. |
+| `http-429` | the provider's rate limit or quota |
+| other `http-<status>` | `EMAIL_HTTP_URL`, or a fault at the provider |
+| `network` | the address can't be reached, the connection broke, or it answers with a redirect |
+| `timeout` | no answer within 10 s |
+| `bad-answer` | a success status without a message id, or with more than 64 KB: `EMAIL_HTTP_URL` is probably not the send endpoint |
+
+**Turn it off:** remove `EMAIL_TRANSPORT` from `.env.<env>` and deploy.
+
 ## Bidi control cleanup (CLK-155)
 
 The input boundary strips bidirectional embedding, override and isolate controls (U+202A-U+202E, U+2066-U+2069) from
