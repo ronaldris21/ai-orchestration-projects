@@ -5,9 +5,9 @@ import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { comeBack, submitted } from "./helpers";
+import { comeBack, logIn, submitted } from "./helpers";
 import { inviteButton, inviteDialog } from "./team-steps";
-import { ELSEWHERE, MOVED, NOT_TOLD, secondWorkspace, showsAnother, switchInAnotherTab, takeHeaderAway } from "./workspace-tabs";
+import { ELSEWHERE, MOVED, NOT_TOLD, secondWorkspace, showsAnother, switchHere, switchInAnotherTab, takeHeaderAway } from "./workspace-tabs";
 
 const timeZone = "UTC";
 test.use({ timezoneId: timeZone });
@@ -219,6 +219,28 @@ test("an add that does not say which workspace its page shows is saved nowhere",
   await expect(page.locator("#add-tag-error")).toContainText(`Couldn't add Kept name, nothing was saved: ${NOT_TOLD}`);
   await expect(name).toHaveValue("Kept name");
   expect(await db`select 1 from tags where workspace_id = ${workspace.id}`).toHaveLength(0);
+});
+
+// A login opens the workspace last used (CLK-400). One the person was removed from meanwhile is not it.
+test("a tab left on a workspace the person was removed from saves nothing after they log in again", async ({ page, db, account, workspace }) => {
+  const other = await secondWorkspace(db, workspace);
+  await page.goto("/tags");
+  await switchHere(page, ELSEWHERE);
+  await page.goto("/tags");
+  await db`delete from workspace_members where workspace_id = ${other} and user_id = ${workspace.userId}`;
+  // Only the session goes, as when it ends: what the browser remembers stays, and so does the worker's shared session.
+  await page.context().clearCookies({ name: /session/ });
+  const again = await page.context().newPage();
+  await again.goto("/login");
+  await logIn(again, account.email);
+  await expect(again.getByTestId("topbar").getByTestId("workspace-name")).toHaveText(workspace.name);
+
+  const name = page.getByLabel("New tag name");
+  await name.fill("Kept name");
+  await submitted(page, () => page.getByRole("button", { name: "Add", exact: true }).click());
+  await expect(page.locator("#add-tag-error")).toContainText(`Couldn't add Kept name, nothing was saved: ${showsAnother(ELSEWHERE)}`);
+  await expect(name).toHaveValue("Kept name");
+  expect(await db`select 1 from tags where workspace_id in ${db([workspace.id, other])}`).toHaveLength(0);
 });
 
 const moved = async (page: Page) => {
