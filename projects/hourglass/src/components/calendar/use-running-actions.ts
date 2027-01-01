@@ -30,9 +30,9 @@ type Overlay = Pick<ReturnType<typeof useEntryActions>, "patch" | "notify"> & Pi
 export function useRunningActions({ patch, notify, say, close }: Overlay): RunningActions {
   const router = useRouter();
   return useMemo<RunningActions>(() => {
-    const fail = (r: { code: string; error: string }) => {
+    const fail = (r: { code: string; error: string; stale?: true }) => {
       notify({ kind: "error", text: r.code === "not_found" ? STOPPED_ELSEWHERE : r.error });
-      if (r.code !== "other_workspace") router.refresh();
+      if (r.code !== "other_workspace" && !r.stale) router.refresh();
     };
     return {
       change: async (entry, { view, server }) => {

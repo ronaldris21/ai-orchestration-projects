@@ -23,8 +23,11 @@ function stillRuns({ workspaceName: name, here }: Place, unnamed: boolean): stri
   return `Your timer is still running in ${name}. ${next}`;
 }
 
-/** `stopAgain`: the timer runs here and only another Stop is needed, so it helps only where there is one to press. */
-type Checked = StopAnswer & { stopAgain?: true };
+/**
+ * `stopAgain`: the timer runs here and only another Stop is needed, so it helps only where there is one to press.
+ * `stale`: the session has left the page's workspace, so re-reading the page would be refused and replace all of it.
+ */
+type Checked = StopAnswer & { stopAgain?: true; stale?: true };
 
 /**
  * One Stop, and the truth about a timer it did not reach. "Nothing is running" can mean that the timer runs in another
@@ -33,16 +36,19 @@ type Checked = StopAnswer & { stopAgain?: true };
  */
 export async function stopAndCheck(...stop: Parameters<typeof sendStop>): Promise<Checked> {
   let unnamed = false;
+  let stale = false;
   try {
     const answer = await sendStop(...stop);
     if (answer.ok || answer.code !== "not_found") return answer;
   } catch (refused) {
-    unnamed = workspaceFailure(refused, null) === "no-workspace";
+    const failure = workspaceFailure(refused, null);
+    unnamed = failure === "no-workspace";
+    stale = failure !== null && !unnamed;
   }
   const running = (text: string): Checked => ({ ok: false, code: "other_workspace", error: unnamed ? `${text} ${MAYBE_AN_EXTENSION}` : text });
   try {
     const place = await whereItRuns(stop[0].id);
-    if (!place) return { ok: false, code: "not_found", error: STOPPED_ELSEWHERE };
+    if (!place) return { ok: false, code: "not_found", error: STOPPED_ELSEWHERE, ...(stale && { stale }) };
     const answer = running(stillRuns(place, unnamed));
     return place.here && !unnamed ? { ...answer, stopAgain: true } : answer;
   } catch {

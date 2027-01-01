@@ -370,7 +370,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     if (r.ok || r.code === "not_found") {
       if (waitedOn) unconfirmedStop.current = null;
       stopIntent.clear(press);
-      router.refresh();
+      if (!r.stale) router.refresh();
       if (!r.ok && text !== undefined) unsaved.drop(text, false);
     } else if (waitedOn) putBack(press, timer, text, r);
     if (!again) setPending(null);

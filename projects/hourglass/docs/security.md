@@ -130,3 +130,26 @@ Rule: the browser remembers, per person, the workspace they last chose (cookie `
 | area | threat | control | test (`tests/integration/last-workspace.test.ts`) |
 |---|---|---|---|
 | login | An edited cookie, another person's entry on a shared computer, or a workspace the person has left, opens a workspace that is not theirs | Looked up by the id that just signed in, and set in one statement that requires that person's membership; every request checks it again (`resolveMembership`) | "a workspace the person is not in is never opened" |
+
+## The workspace a page shows (CLK-373, CLK-379)
+
+Rule: a request says which workspace its page shows, and `getContext()` (`src/server/context.ts`) refuses it before anything is read or written when the session is in another one. The value chooses nothing: data still comes from the session's workspace only. It exists because one session serves every tab, so a switch in one tab moves them all.
+
+| request | how it names the workspace | when it names none |
+|---|---|---|
+| server action, `POST /tracker/stop` | `x-action-workspace`, set by the browser (`src/instrumentation-client.ts`) | refused, one log line |
+| download (`/reports/export`, `/profile/export`) | `workspace` in the address | 409 in words, one log line |
+| page read (navigation, refresh, prefetch) | `x-page-workspace`, set by the browser | passes: a first load has none, and a tab's own switch leaves it out |
+
+A refusal over another workspace writes no log line. Nothing here is a defence against a person who makes up the value: they reach only a workspace their session already gives them.
+
+An action is told from a page render by two signals that must both say "render": Next's request phase and React's `cache()`. Neither is a public promise, so **a Next or React update needs `tests/e2e/two-workspaces.spec.ts` green on a real build**; it runs in the deploy's release gate.
+
+| threat | control | test |
+|---|---|---|
+| A tab left behind writes into the session's workspace | the check in `getContext()` | `tests/e2e/two-workspaces.spec.ts`, `tests/integration/workspace-guard.test.ts` |
+| A new action or route goes without it | it calls `getContext()` or is listed with its reason | `tests/unit/workspace-guard.test.ts` |
+| A form posts an action before the scripts load, without the header | no form is given a server action itself | `tests/unit/workspace-guard.test.ts` |
+| The page reads of a tab's own switch refuse it | page reads go unnamed until the shell is drawn again, the page and the header's timer inert, 10 s at most | `tests/e2e/workspace-switch.spec.ts`, `src/lib/shown-workspace.test.ts` |
+
+Accepted: for up to 10 s of a tab's own switch a link can show the new workspace's page under the old name, inert. A tab whose switch was lost refuses writes until it is reloaded.

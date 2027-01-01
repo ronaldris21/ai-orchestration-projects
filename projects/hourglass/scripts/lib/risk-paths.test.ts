@@ -54,6 +54,10 @@ const HARMLESS: Record<string, string[]> = {
   "Times the user's own pending Stop; the server checks session, entry and time, with integration and e2e tests": [
     "src/lib/stop-intent.ts",
   ],
+  "Wiring at server start and the error log's line; the limits and the purge it starts are listed": [
+    "src/instrumentation.ts",
+    "src/instrumentation-node.ts",
+  ],
   "Logs and health: a mistake shows, and changes no data": [
     "src/server/csp-report.ts",
     "src/server/error-context.ts",
@@ -61,6 +65,9 @@ const HARMLESS: Record<string, string[]> = {
     "src/lib/error-log.ts",
   ],
   "Screens, forms and layout; every page checks the session again": [
+    "src/app/",
+    "src/components/",
+    "src/config/",
     "src/app/(auth)/layout.tsx",
     "src/app/(auth)/login/",
     "src/app/(auth)/signup/",
