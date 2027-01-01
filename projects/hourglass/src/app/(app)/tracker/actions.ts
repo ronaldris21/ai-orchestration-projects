@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import type { TagChange } from "@/components/tracker/picker-types";
 import { findMyTimer } from "@/server/account";
 import { isUuid } from "@/server/catalog-common";
 import { getSession } from "@/server/context";
@@ -71,7 +72,7 @@ export async function startTimerAction(
 
 export async function updateTimerAction(
   id: string,
-  patch: { description?: string; billable?: boolean; projectId?: string | null; tagIds?: string[] },
+  patch: { description?: string; billable?: boolean; projectId?: string | null; tags?: TagChange },
 ): Promise<TimerActionResult<RunningTimer>> {
   if (!isUuid(id)) return NOT_RUNNING;
   const r = await updateRunningTimer(id, patch);

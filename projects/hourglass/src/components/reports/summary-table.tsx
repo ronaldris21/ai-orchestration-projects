@@ -7,6 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatPercent } from "@/lib/reports/percent";
+import { rowKey } from "@/lib/reports/summary-cap";
 import { useFormat } from "@/lib/format/provider";
 import { cn } from "@/lib/utils";
 import type { SummaryChild, SummaryGroup, SummaryReport } from "@/server/reports";
@@ -69,9 +70,6 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered, grouping 
     </div>
   );
 }
-
-/** A description can be any text, so a real key never collides with the "no value" row. */
-const rowKey = (row: SummaryChild) => (row.key === null ? "none" : `key:${row.key}`);
 
 function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds: number }) {
   const [open, setOpen] = useState(false);

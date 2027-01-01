@@ -22,7 +22,8 @@ export function installLogging() {
 
 export async function startPurger() {
   const { purgeExpiredTombstones, startTombstonePurger } = await import("@/server/tombstone-purge");
-  startTombstonePurger({ runOnce: () => purgeExpiredTombstones(), write, app: app() });
+  const { purgeDeleted } = await import("@/server/workspace-purge");
+  startTombstonePurger({ runOnce: () => purgeExpiredTombstones().finally(() => purgeDeleted({ write, app: app() })), write, app: app() });
 }
 
 export function exitBoot(): never {
