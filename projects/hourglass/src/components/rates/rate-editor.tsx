@@ -23,12 +23,12 @@ const unanswered = (error: string): Answer => ({ ok: false, error });
 const PAST = "A past date changes amounts for time already tracked, so they may differ from reports you have sent.";
 
 /** What differs with who the rates are for. `next`: what time uses once the last rate is removed, after "will then". */
-type Words = { label: string; next: string; empty: (view: RateView) => string };
+type Words = { label: string; next: string; empty: (view: RateView) => React.ReactNode };
 const WORDS: Record<"workspace" | "project" | "person", Words> = {
   workspace: {
     label: "Default hourly rate",
     next: "have no rate",
-    empty: ({ currency, kept }) => `${kept.length > 0 ? `No rates in ${currency} yet.` : "No rates yet."} Add one to put an amount on billable time.`,
+    empty: ({ currency, kept }) => <>{kept.length > 0 ? `No rates in ${currency} yet.` : "No rates yet."} Add one to put an amount on billable time.</>,
   },
   project: {
     label: "Hourly rate",
@@ -168,7 +168,7 @@ function KeptRates({ currency, kept }: Pick<RateView, "currency" | "kept">) {
   );
 }
 
-type RateListProps = { rates: RateRow[]; none: string; onChange: (rate: RateRow) => void; onRemove: (rate: RateRow) => void };
+type RateListProps = { rates: RateRow[]; none: React.ReactNode; onChange: (rate: RateRow) => void; onRemove: (rate: RateRow) => void };
 
 function RateList({ rates, none, onChange, onRemove }: RateListProps) {
   if (rates.length === 0) return <p className="text-sm text-muted-foreground">{none}</p>;
