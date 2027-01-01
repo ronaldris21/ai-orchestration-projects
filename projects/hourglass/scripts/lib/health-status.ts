@@ -11,19 +11,31 @@ export function purgeLabel(lastDrainedAt: string | null | undefined, now: Date):
   return ageMs > RETENTION_BOUND_MS ? `purge=STALE ${seconds}s` : `purge=${seconds}s ago`;
 }
 
-/** The worker runs every 2 s and counts once a minute: past this something is wrong. */
-const EMAIL_BEHIND_SECONDS = 120;
+export type EmailCounts = { transport: string; failedLastDay: number; waitingSeconds: number };
 
-/** The `pnpm pipeline status` fragment for an app's `email` health field, as the app answered it. Unreadable, or from an image that predates it: `?`. */
-export function emailLabel(email: unknown, now: Date): string {
-  const { transport, failedLastDay, oldestDueSeconds, lastTickAt } = (email ?? {}) as Record<string, unknown>;
-  if (typeof transport !== "string") return "email=?";
-  const [failed, waiting] = [Number(failedLastDay ?? 0), Number(oldestDueSeconds ?? 0)];
-  const age = Math.floor((now.getTime() - Date.parse(String(lastTickAt))) / 1000);
-  const parts = [`email=${transport}`];
-  if (failed > 0) parts.push(`failed=${failed}`);
-  if (waiting > EMAIL_BEHIND_SECONDS) parts.push(`waiting=${waiting}s`);
-  if (Number.isNaN(age)) parts.push("STARTING");
-  else if (age > EMAIL_BEHIND_SECONDS) parts.push(`STALE ${age}s`);
+/** The newest `email_status` line in a container's log. The app writes one at least every hour. Null when there is none. */
+export function lastEmailCounts(log: string): EmailCounts | null {
+  for (const line of log.split("\n").reverse()) {
+    if (!line.includes('"evt":"email_status"')) continue;
+    try {
+      const { transport, failedLastDay, waitingSeconds } = JSON.parse(line) as Record<string, unknown>;
+      if (typeof transport === "string" && typeof failedLastDay === "number" && typeof waitingSeconds === "number") return { transport, failedLastDay, waitingSeconds };
+    } catch {
+      // not a whole line: look at the one before
+    }
+  }
+  return null;
+}
+
+/**
+ * The `pnpm pipeline status` fragment for email. `/api/health` is public and says only `ok` or `late`; the counts come
+ * from the container's log. `?` is an image that predates the field.
+ */
+export function emailLabel(health: unknown, counts: EmailCounts | null): string {
+  if (health !== "ok" && health !== "late") return "email=?";
+  const parts = [`email=${health}`];
+  if (counts) parts.push(counts.transport);
+  if (counts && counts.failedLastDay > 0) parts.push(`failed=${counts.failedLastDay}`);
+  if (counts && counts.waitingSeconds > 0) parts.push(`waiting=${counts.waitingSeconds}s`);
   return parts.join(" ");
 }

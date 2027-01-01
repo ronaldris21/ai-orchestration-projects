@@ -221,6 +221,12 @@ export function emailLine({ evt, id, kind, attempts, code, ms, now, app }: Email
   });
 }
 
+/** How email goes (CLK-452). `/api/health` is public and says only whether it is all right, so `pnpm pipeline status` reads this. */
+export function emailStatusLine(i: { transport: "off" | "mailbox" | "http"; failedLastDay: number; waitingSeconds: number; now: Date; app: AppInfo }): string {
+  const { transport, failedLastDay, waitingSeconds, now, app } = i;
+  return fit({ level: failedLastDay > 0 || waitingSeconds > 0 ? "warn" : "info", evt: "email_status", time: now.toISOString(), transport, failedLastDay, waitingSeconds, app });
+}
+
 /** A round of the email worker that failed as a whole, for example because the database is away. */
 export function emailTickLine({ err, now, app }: { err: unknown; now: Date; app: AppInfo }): string {
   return fit({ level: failureLevel(err), evt: "email_tick", time: now.toISOString(), error: sanitizeError(err), app });

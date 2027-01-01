@@ -18,7 +18,7 @@ import { familyMismatch } from "./lib/deploy/families";
 import { type DeployTestsDecision, decideDeployTests, readDeployDiff } from "./lib/deploy-test-paths";
 import { deploy, deployedVersions, preflightCommand, rollback } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
-import { emailLabel, purgeLabel } from "./lib/health-status";
+import { type EmailCounts, emailLabel, lastEmailCounts, purgeLabel } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
 import { nightlyCommand, nightlyInstall, nightlyUninstall } from "./lib/nightly";
 import { previewCommand } from "./lib/preview";
@@ -157,11 +157,18 @@ const ENVS = [
   { env: "production", db: "db-prod", app: "app-prod", appPort: 3200 },
 ] as const;
 
-async function appHealth(port: number, host = "127.0.0.1"): Promise<string> {
+/** From the app's own log: an hour back, because it writes the counts at least that often. */
+function emailCounts(container: string | undefined): EmailCounts | null {
+  if (!container) return null;
+  const logs = spawnSync("docker", ["logs", "--since", "65m", container], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  return lastEmailCounts(`${logs.stdout ?? ""}\n${logs.stderr ?? ""}`);
+}
+
+async function appHealth(port: number, host = "127.0.0.1", counts: EmailCounts | null = null): Promise<string> {
   try {
     const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
     const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; email?: unknown };
-    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())} ${emailLabel(body.email, new Date())}`;
+    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())} ${emailLabel(body.email, counts)}`;
   } catch {
     return "down";
   }
@@ -205,7 +212,7 @@ async function status(): Promise<number> {
   for (const e of ENVS) {
     const db = byService.get(e.db);
     const dbState = db ? `${db.State}${db.Health ? `/${db.Health}` : ""}` : "missing";
-    const app = await appHealth(e.appPort);
+    const app = await appHealth(e.appPort, undefined, emailCounts(byService.get(e.app)?.Name));
     console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
     if (e.env === "production") await printSecondFamily(e.appPort, app);
   }

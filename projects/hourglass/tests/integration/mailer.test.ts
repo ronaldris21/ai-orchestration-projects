@@ -53,7 +53,8 @@ describe("mailer", () => {
     await vi.waitFor(() => expect(lines.join()).toContain("email_sent"));
     const { GET } = await import("@/app/api/health/route");
     const health = (await (await GET()).json()) as { email: unknown };
-    expect(health.email).toEqual({ transport: "mailbox", oldestDueSeconds: null, failedLastDay: 0, lastTickAt: expect.any(String) });
+    expect(health.email).toBe("ok");
+    expect(lines.map((l) => JSON.parse(l))).toContainEqual(expect.objectContaining({ evt: "email_status", transport: "mailbox", failedLastDay: 0, waitingSeconds: 0 }));
     const stored = await sql`select row_to_json(o)::text as all from email_outbox o`;
     expect(stored).toHaveLength(1);
     expect(JSON.stringify([lines, health, stored])).not.toMatch(/canary|example\.test/i);

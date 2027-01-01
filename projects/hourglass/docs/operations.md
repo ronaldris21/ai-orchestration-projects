@@ -524,6 +524,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
 - `email_sent` (info), `email_retry` and `email_limited` (warn), `email_failed` (error) (CLK-452): one line per thing that happened
   to a message: its row id, kind, `attempts`, a `code` of ours and `ms`. Never an address, a link or a word of the message.
+  `email_status`: the transport, `failedLastDay` and `waitingSeconds`, when they change and at least once an hour.
   `email_tick`: a round of the email worker failed as a whole, at most one line a minute. See "Email" below.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
@@ -620,30 +621,32 @@ because every run sends a new one.
 **The local mailbox** (`EMAIL_TRANSPORT=mailbox`) keeps the last 500 messages in the app's memory, until it restarts. Read one address with
 `GET /api/mailbox?to=<address>`, without a login: `{ "messages": [{ id, to, subject, text, html, at }] }`, newest first. Anybody who reaches
 the app can read it, so it is allowed only where `APP_ENV` is `development`, `testing`, `e2e` or `preview`. Anywhere else the app doesn't
-start, and the address is a 404. Compose sets it for app-dev and app-test. For `pnpm dev`, put it in `.env.development`.
+start, and the address is a 404. Compose sets it for app-dev and app-test. For `pnpm dev`, put it in
+`.env.development`; app-dev uses the same database, so a message can then be in either mailbox.
 
-**Watch it:** `GET /api/health` has an `email` field, and `pnpm pipeline status` prints it as `email=<transport>` with what is wrong, if anything.
-It never changes the HTTP status. The two numbers are at most a minute old.
+**Watch it:** `/api/health` is public, so its `email` field says only `ok` or `late`: `late` when a message waits more than 120 s past its time,
+or when the worker finished no round in the last 120 s (also in the first seconds after a start). It never changes the HTTP status.
+`pnpm pipeline status` prints it with the counts of the newest `email_status` log line:
 
-| health field | `pipeline status` | meaning |
-|---|---|---|
-| `transport` | `email=off`, `mailbox` or `http` | what the running app uses. `email=?` is an image that predates the field |
-| `failedLastDay` | `failed=<n>` | messages given up in the last 24 hours |
-| `oldestDueSeconds` | `waiting=<n>s`, past 120 s | how long the longest-due message has waited past its time |
-| `lastTickAt` | `STALE <n>s`, past 120 s; `STARTING` before the first | the end of the worker's last round. A round comes every 2 s |
+| `pipeline status` | meaning |
+|---|---|
+| `email=ok http` | all right, and which transport the running app uses: `off`, `mailbox` or `http` |
+| `failed=<n>` | messages given up in the last 24 hours |
+| `waiting=<n>s` | how long the longest-due message has waited past its time |
+| `email=?` | an image that predates the field |
 
 **When messages fail or wait:**
 - `failed=`: find the `email_failed` lines. Their `code` is in the table above, or `expired` (it was tried until its expiry date; the `email_retry`
   lines with the same `id` say why) or `unreadable` (see below). A failed message is not sent again: its content is gone, so the person asks
   for a new one. `expired` can also mean that it was sent and the confirmation was lost.
-- `waiting=` with `email_retry` lines: the provider refuses or doesn't answer. Put right what the `code` says and deploy. Messages that have not
-  expired then go out by themselves.
-- `waiting=` with `email=off`: email was turned off while messages waited.
-- `STALE`: the worker can't reach the database (`email_tick` lines), or has stopped. If it stays, restart the app.
+- `email_retry` lines: the provider refuses or doesn't answer. They are the only sign until messages fail, because one that is tried again has its
+  next time still ahead and is not late. Put right what the `code` says and deploy. Messages that have not expired then go out by themselves.
+- `waiting=` with `off`: email was turned off while messages waited. With a transport: the provider is slow and more comes in than goes out.
+- `email=late` without `waiting=`: the worker can't reach the database (`email_tick` lines), or has stopped. If it stays, restart the app.
 - `email_limited`: an address passed 5 messages an hour or 10 a day, or a kind passed 200 an hour. Nothing was queued.
 
 **A new `BETTER_AUTH_SECRET`** makes every waiting message `unreadable`: it fails at once and can't be sent again. Nobody gets what was asked for
-in the minutes before the change.
+in the minutes before the change. Two apps with different secrets on one database do the same to each other, so only one of them may have a transport.
 
 ## Bidi control cleanup (CLK-155)
 

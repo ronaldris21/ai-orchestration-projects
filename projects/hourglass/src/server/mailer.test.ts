@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkerDeps } from "@/server/email";
-import { mailer, startMailWorker } from "./mailer";
+import type { EmailStatus, WorkerDeps } from "@/server/email";
+import { mailer, mailHealth, startMailWorker } from "./mailer";
 
 const started = vi.hoisted(() => vi.fn<(d: WorkerDeps) => { stop(): void }>());
-vi.mock("@/server/email", async (original) => ({ ...(await original<typeof import("@/server/email")>()), startEmailWorker: started }));
+const status = vi.hoisted(() => vi.fn<() => EmailStatus>());
+vi.mock("@/server/email", async (original) => ({ ...(await original<typeof import("@/server/email")>()), startEmailWorker: started, emailStatus: status }));
 
 const APP = { version: "abc123", env: "test" };
 const CANARY = "canary-7f3a";
@@ -104,5 +105,44 @@ describe("startMailWorker", () => {
     expect(lines).toHaveLength(2);
     expect(JSON.parse(lines[0]!)).toMatchObject({ level: "error", evt: "email_tick" });
     expect(lines.join()).not.toContain(CANARY);
+  });
+
+  it("writes the counts when they change, and at least once an hour", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const counted = start().counted!;
+    const found = (failedLastDay: number, oldestDueSeconds: number | null) => {
+      counted({ transport: "http", failedLastDay, oldestDueSeconds, lastTickAt: null });
+      vi.advanceTimersByTime(60_000);
+    };
+    found(0, null);
+    found(0, 5); // within the worker's own pace
+    found(0, null);
+    expect(lines).toHaveLength(1);
+    found(2, 300);
+    found(2, 360);
+    expect(lines.slice(1).map((l) => JSON.parse(l))).toMatchObject([
+      { evt: "email_status", transport: "http", failedLastDay: 2, waitingSeconds: 300 },
+      { failedLastDay: 2, waitingSeconds: 360 },
+    ]);
+    for (let minute = 0; minute < 61; minute++) found(2, 360);
+    expect(lines).toHaveLength(4);
+  });
+});
+
+describe("mailHealth, which anybody can read", () => {
+  const now = new Date("2027-01-01T12:00:00Z");
+  const fine: EmailStatus = { transport: "http", oldestDueSeconds: null, failedLastDay: 0, lastTickAt: "2027-01-01T11:59:58Z" };
+
+  it.each<[string, Partial<EmailStatus>, string]>([
+    ["a worker that keeps up", {}, "ok"],
+    ["email that is off", { transport: "off" }, "ok"],
+    ["messages that failed: the log counts them", { failedLastDay: 3 }, "ok"],
+    ["a message that is two minutes late", { oldestDueSeconds: 120 }, "ok"],
+    ["a message that is later than that", { oldestDueSeconds: 121 }, "late"],
+    ["a worker that stopped over two minutes ago", { lastTickAt: "2027-01-01T11:57:59Z" }, "late"],
+    ["a worker that never finished a round", { lastTickAt: null }, "late"],
+  ])("%s", (_what, over, health) => {
+    status.mockReturnValue({ ...fine, ...over });
+    expect(mailHealth(now)).toBe(health);
   });
 });

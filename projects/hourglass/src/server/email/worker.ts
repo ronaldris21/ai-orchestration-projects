@@ -26,6 +26,8 @@ export type WorkerDeps = {
   log: (e: EmailEvent) => void;
   /** A tick that failed as a whole, for example because the database is away. The next one runs as usual. */
   failed: (err: unknown) => void;
+  /** What the count of once a minute found. */
+  counted?: (s: EmailStatus) => void;
   now?: () => number;
   intervalMs?: number;
   sendTimeoutMs?: number;
@@ -107,6 +109,7 @@ export async function runEmailTick(d: WorkerDeps): Promise<void> {
     await purgeSettled(d.db);
     Object.assign(s.status, await outboxNumbers(d.db));
     s.upkeepAt = at;
+    d.counted?.(emailStatus());
   }
   s.status.lastTickAt = new Date(at).toISOString();
 }

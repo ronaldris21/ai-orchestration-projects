@@ -1,13 +1,15 @@
 import "server-only";
 import { getDb } from "@/db/client";
 import { appBaseUrl } from "@/lib/app-origin";
-import { type AppInfo, emailLine, emailTickLine } from "@/lib/error-log";
+import { type AppInfo, emailLine, emailStatusLine, emailTickLine } from "@/lib/error-log";
 import {
   type EmailContent,
   type EmailDb,
   emailKeys,
   type EmailLimits,
   type EmailSettings,
+  type EmailStatus,
+  emailStatus,
   httpSender,
   mailboxSender,
   queueEmail,
@@ -27,6 +29,9 @@ const MAILBOX_ENVS = ["development", "testing", "e2e", "preview"];
 const LIMITS: EmailLimits = { perRecipientHour: 5, perRecipientDay: 10, perKindHour: 200 };
 /** A worker that can't reach the database fails every 2 s. */
 const FAILED_TICK_EVERY_MS = 60_000;
+/** The worker runs every 2 s and counts once a minute: a message or a round that is later than this is late. */
+const LATE_SECONDS = 120;
+const COUNTS_EVERY_MS = 60 * 60_000;
 
 /** What sending needs, or null when email is off. Throws an error that names the wrong setting, never its value. */
 function outgoing() {
@@ -63,9 +68,20 @@ export function mailer(): {
   };
 }
 
+/** How long the longest-due message has waited, or 0 while the worker keeps up. */
+const waitingSeconds = (s: EmailStatus) => ((s.oldestDueSeconds ?? 0) > LATE_SECONDS ? (s.oldestDueSeconds ?? 0) : 0);
+
+/** For `/api/health`, which anybody can read: no transport and no count. Those are in the `email_status` log line. */
+export function mailHealth(now = new Date()): "ok" | "late" {
+  const s = emailStatus();
+  const age = now.getTime() - Date.parse(s.lastTickAt ?? "");
+  return waitingSeconds(s) === 0 && age <= LATE_SECONDS * 1000 ? "ok" : "late";
+}
+
 /** Starts the worker. With email off it still gives up on what waits past its date and cleans up. */
 export function startMailWorker(write: (line: string) => void, app: AppInfo): void {
   let quietUntil = 0;
+  let last = { counts: "", at: 0 };
   startEmailWorker({
     // Read on every use: without DATABASE_URL a round fails, not the boot.
     get db() {
@@ -73,6 +89,14 @@ export function startMailWorker(write: (line: string) => void, app: AppInfo): vo
     },
     via: outgoing() ?? { transport: "off" },
     log: (e) => write(emailLine({ ...e, now: new Date(), app })),
+    counted(s) {
+      const now = new Date();
+      const found = { transport: s.transport, failedLastDay: s.failedLastDay ?? 0, waitingSeconds: waitingSeconds(s) };
+      const counts = JSON.stringify(found);
+      if (counts === last.counts && now.getTime() - last.at < COUNTS_EVERY_MS) return;
+      last = { counts, at: now.getTime() };
+      write(emailStatusLine({ ...found, now, app }));
+    },
     failed(err) {
       const now = new Date();
       if (now.getTime() < quietUntil) return;

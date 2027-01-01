@@ -6,6 +6,7 @@ import {
   cspViolationLine,
   type CspViolation,
   emailLine,
+  emailStatusLine,
   emailTickLine,
   type Ids,
   installConsoleWrapper,
@@ -486,6 +487,16 @@ describe("emailLine", () => {
       expect(line).not.toMatch(/canary/i);
       expect(JSON.parse(line)).toMatchObject({ id: null, kind: null, code: null });
     }
+  });
+});
+
+describe("emailStatusLine", () => {
+  const status = { transport: "http", failedLastDay: 0, waitingSeconds: 0, now: NOW, app: APP } as const;
+
+  it("is the transport and two counts, and warn once something is wrong", () => {
+    expect(JSON.parse(emailStatusLine(status))).toEqual({ level: "info", evt: "email_status", time: NOW.toISOString(), transport: "http", failedLastDay: 0, waitingSeconds: 0, app: APP });
+    expect(JSON.parse(emailStatusLine({ ...status, failedLastDay: 1 })).level).toBe("warn");
+    expect(JSON.parse(emailStatusLine({ ...status, waitingSeconds: 121 })).level).toBe("warn");
   });
 });
 
