@@ -65,6 +65,7 @@ const BASE = [
   "src/lib/login-input.ts",
   "src/lib/money/",
   "src/lib/names.ts",
+  "src/lib/own-path.ts",
   "src/lib/password-changed.ts",
   "src/lib/rate-limit-profile.ts",
   "src/lib/save-file.ts",

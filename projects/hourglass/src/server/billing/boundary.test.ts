@@ -7,7 +7,7 @@ const SERVER = "src/server/billing/";
 const SHARED = "src/lib/billing/";
 const { own, outside } = splitCode([SERVER, SHARED]);
 
-const ALLOWED = /^(server-only|node:(?!(process|module)$)[\w/]+|drizzle-orm(\/[\w-]+)*|zod|@\/db\/schema\/billing|@\/lib\/money)$/;
+const ALLOWED = /^(server-only|node:(?!(process|module)$)[\w/]+|drizzle-orm(\/[\w-]+)*|zod|@\/db\/schema\/billing|@\/lib\/(money|own-path))$/;
 const INDEX = /^src\/server\/billing\/(index(\.\w+)?)?$/;
 /** The shared folder is for client code too, so it can't reach the server's. Nobody inside needs the index: it imports them. */
 function staysInside(spec: string, file: string): boolean {

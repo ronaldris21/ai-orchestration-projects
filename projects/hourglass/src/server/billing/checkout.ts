@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gt, gte, sql } from "drizzle-orm";
 import { billingCheckouts } from "@/db/schema/billing";
 import { isLive } from "@/lib/billing/plan";
+import { ownPath } from "@/lib/own-path";
 import { ProviderError, type ProviderErrorCode } from "./provider";
 import { subscriptionsOf } from "./store";
 import type { BillingDeps } from "./sync";
@@ -13,7 +14,7 @@ const MINUTE = 60_000;
 const OPEN_MS = 60 * MINUTE;
 const LEFT_MS = 10 * MINUTE;
 
-/** `origin` is the app's own, and `returnPath` the page the provider brings somebody back to. Never from the browser. */
+/** `origin` is the app's own, and `returnPath` a path of it: the page the provider brings somebody back to. */
 type Return = { workspaceId: string; origin: string; returnPath: string };
 export type Purchase = Return & { email: string; priceKey: string; seats: number; trialDays: number };
 export type StartResult = { ok: true; url: string } | { ok: false; code: "already_subscribed" | "provider_failed" };
@@ -27,6 +28,13 @@ function safeAddress(url: string, origin: string): string {
   const ours = to?.protocol === "http:" && to.origin === new URL(origin).origin;
   if (to?.protocol !== "https:" && !ours) throw new ProviderError("bad-answer");
   return url;
+}
+
+/** The page to come back to, on our own origin. Anything that could lead elsewhere is a caller's mistake and throws. */
+function backTo(i: Return): URL {
+  const path = ownPath(i.returnPath);
+  if (path === null) throw new Error("returnPath is not a path of this app");
+  return new URL(path, i.origin);
 }
 
 function failed(d: BillingDeps, step: "checkout" | "portal", workspaceId: string, code: ProviderErrorCode) {
@@ -69,9 +77,8 @@ async function openCheckout(d: BillingDeps, i: Purchase): Promise<{ checkout: Ch
  * The provider's page for a checkout. One whose request failed is closed and never deleted: another request with the same
  * reference may still be on its way, or may have arrived after all, and what is paid there has to find its workspace.
  */
-async function askForPage(d: BillingDeps, i: Purchase, checkout: Checkout): Promise<{ url: string } | { code: ProviderErrorCode }> {
+async function askForPage(d: BillingDeps, i: Purchase, back: URL, checkout: Checkout): Promise<{ url: string } | { code: ProviderErrorCode }> {
   const thisOne = eq(billingCheckouts.id, checkout.id);
-  const back = new URL(i.returnPath, i.origin);
   const paidBack = new URL(back);
   paidBack.search = "?from=checkout";
   try {
@@ -93,10 +100,11 @@ async function askForPage(d: BillingDeps, i: Purchase, checkout: Checkout): Prom
 }
 
 export async function beginCheckout(d: BillingDeps, i: Purchase): Promise<StartResult> {
+  const back = backTo(i);
   for (let again = false; ; again = true) {
     const open = await openCheckout(d, i);
     if (!open) return { ok: false, code: "already_subscribed" };
-    const answer = await askForPage(d, i, open.checkout);
+    const answer = await askForPage(d, i, back, open.checkout);
     if ("url" in answer) return { ok: true, url: answer.url };
     // A provider keeps what it was first told under a reference. When an input changed since (the owner's address), it
     // refuses the old one, and one new checkout gets through.
@@ -106,12 +114,13 @@ export async function beginCheckout(d: BillingDeps, i: Purchase): Promise<StartR
 
 /** The portal of the workspace's own customer: for a subscription that can still be charged, else the newest. */
 export async function beginPortal(d: BillingDeps, i: Return): Promise<PortalResult> {
+  const returnUrl = backTo(i).href;
   const mine = (await subscriptionsOf(d.db, i.workspaceId)).filter((s) => s.provider === d.provider.id);
   const [subscription] = mine.sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.createdAt.getTime() - a.createdAt.getTime());
   if (!subscription) return { ok: false, code: "no_subscription" };
   const { customerId, externalId: subscriptionId } = subscription;
   try {
-    const { url } = await d.provider.openPortal({ customerId, subscriptionId, returnUrl: new URL(i.returnPath, i.origin).href });
+    const { url } = await d.provider.openPortal({ customerId, subscriptionId, returnUrl });
     return { ok: true, url: safeAddress(url, i.origin) };
   } catch (e) {
     if (!(e instanceof ProviderError)) throw e;

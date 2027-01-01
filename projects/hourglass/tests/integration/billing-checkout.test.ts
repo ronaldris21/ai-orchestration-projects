@@ -227,6 +227,30 @@ describe("when the provider fails", () => {
     expect(await rowsOf(ws)).toHaveLength(2);
   });
 
+  it("closes only the checkout whose request failed: another open one stays as it is", async () => {
+    const ws = await makeWorkspace();
+    await purchase(ws);
+    const [kept] = await rowsOf(ws);
+    later(MINUTE);
+    checkoutAnswer = failing("http-503");
+    await purchase(ws, { priceKey: "team_yearly" });
+    const [first, second] = await rowsOf(ws);
+    expect(first).toEqual(kept);
+    expect(second!.expiresAt).toEqual(clock);
+    checkoutAnswer = async (i) => pageOf(i);
+    expect(await purchase(ws)).toEqual({ ok: true, url: `https://pay.example/${kept!.id}` });
+  });
+
+  it.each(["http-409", "http-429", "timeout", "network"] as const)("closes the checkout after %s too: the next press has a new reference", async (code) => {
+    const ws = await makeWorkspace();
+    checkoutAnswer = failing(code);
+    await purchase(ws);
+    expect((await rowsOf(ws))[0]!.expiresAt).toEqual(clock);
+    checkoutAnswer = async (i) => pageOf(i);
+    await purchase(ws);
+    expect(asked[1]!.reference).not.toBe(asked[0]!.reference);
+  });
+
   it.each(["http-409", "timeout"] as const)("S11: the second of two calls fails (%s) while the first succeeds: the reference still resolves", async (code) => {
     const ws = await makeWorkspace();
     const first = Promise.withResolvers<Page>();
@@ -319,6 +343,33 @@ describe("the address somebody is sent to", () => {
   it.each([`${LOCAL}/billing-test/checkout/1`, "https://pay.example/x"])("is taken: %s", async (url) => {
     checkoutAnswer = async () => ({ checkoutId: "cs_1", url });
     expect(await purchase(await makeWorkspace(), { origin: LOCAL })).toEqual({ ok: true, url });
+  });
+});
+
+describe("the way back is a page of our own", () => {
+  it.each([
+    ["another host", "//other.example/x"],
+    ["a backslash as the second slash", "/\\other.example"],
+    ["a scheme without slashes", "https:other.example"],
+    ["a full address", "https://other.example/x"],
+    ["user info before another host", "//app.example@other.example"],
+    ["user info in a full address", "https://app.example@other.example/"],
+    ["a leading tab", "\t//other.example"],
+    ["a leading newline", "\n//other.example"],
+    ["a tab after the slash", "/\t/other.example"],
+    ["encoded slashes", "/%2F%2Fother.example"],
+    ["encoded, with no slash in front", "%2F%2Fother.example"],
+    ["an encoded backslash", "/%5Cother.example"],
+    ["dot segments", "/.//other.example"],
+    ["no slash in front", "settings/plan"],
+    ["nothing", ""],
+  ])("%s is refused before anything is stored or asked", async (_, returnPath) => {
+    const ws = await makeWorkspace();
+    await expect(purchase(ws, { returnPath })).rejects.toThrow("returnPath");
+    expect(await rowsOf(ws)).toEqual([]);
+    await has(ws);
+    await expect(beginPortal(deps(), { workspaceId: ws, origin: ORIGIN, returnPath })).rejects.toThrow("returnPath");
+    expect([asked, portals]).toEqual([[], []]);
   });
 });
 

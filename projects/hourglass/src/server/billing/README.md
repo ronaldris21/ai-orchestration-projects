@@ -30,7 +30,7 @@ Here so far: the rules, the settings, the interface of a provider, our copy of t
 - The folders import only what `boundary.test.ts` lists, and never read the environment: the app passes it in.
 
 ## Take it to another product
-1. This folder, `src/lib/billing/`, and `src/lib/money/` for the currencies.
+1. This folder, `src/lib/billing/`, `src/lib/money/` for the currencies, and `src/lib/own-path.ts` with `src/lib/input.ts` for the way back.
 2. `src/db/schema/billing.ts` and its migration.
 3. A `plan.ts` of your own: it reads the environment, says where the test provider is allowed, and knows your workspaces.
 4. A `config/billing.ts` of your own: plans, prices and what each plan gives.
