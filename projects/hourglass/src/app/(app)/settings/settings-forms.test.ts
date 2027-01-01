@@ -20,8 +20,8 @@ const said = (what: string) =>
   `Couldn't ${what}, nothing was saved: this page shows Acme, but you are now in another workspace. If you switched in another tab, switch back there and try again. Otherwise reload the page.`;
 
 const rates = [{ id: 7, value: "40.00", amount: "40.00 USD per hour", date: "2026-01-01", label: "40.00 USD per hour, from Jan 1, 2026" }];
-const rateForm = () => createElement(DefaultRate, { workspaceId: "w1", currency: "USD", today: "2026-03-09", hasRates: true, rates, kept: [] });
-const currencyForm = () => createElement(CurrencyForm, { workspaceId: "w1", currency: "USD", options: ["USD", "EUR"].map((code) => ({ code, label: code })) });
+const rateForm = () => createElement(DefaultRate, { currency: "USD", today: "2026-03-09", hasRates: true, rates, kept: [] });
+const currencyForm = () => createElement(CurrencyForm, { currency: "USD", options: ["USD", "EUR"].map((code) => ({ code, label: code })) });
 const nameForm = () => createElement(WorkspaceNameForm, { name: "Acme", canEdit: true });
 
 const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement | HTMLSelectElement).value;
