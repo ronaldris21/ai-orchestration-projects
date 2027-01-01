@@ -10,3 +10,14 @@ export function purgeLabel(lastDrainedAt: string | null | undefined, now: Date):
   const seconds = Math.floor(ageMs / 1000);
   return ageMs > RETENTION_BOUND_MS ? `purge=STALE ${seconds}s` : `purge=${seconds}s ago`;
 }
+
+/** One line about the app on a port of this machine, from its /api/health. Any failure to answer is "down". */
+export async function appHealth(port: number, host = "127.0.0.1"): Promise<string> {
+  try {
+    const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
+    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null } };
+    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}`;
+  } catch {
+    return "down";
+  }
+}

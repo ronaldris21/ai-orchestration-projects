@@ -1,5 +1,5 @@
 // Read through `Intl` offsets only: date-fns-tz's `fromZonedTime` moves a skipped time without saying so, and which of a doubled time it takes depends on the host's zone.
-import { localDate, localDateTime } from "./zone";
+import { localDate, localDateTime } from "../dates/zone";
 
 /** How the user reads a clock time ("HH:mm"); `bare` drops AM and PM. */
 export type ClockText = (clock: string, bare?: boolean) => string;

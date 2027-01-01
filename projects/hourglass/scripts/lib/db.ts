@@ -2,9 +2,11 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import postgres from "postgres";
+import { dbTargetProblem } from "../../src/db/target-guard";
 import { APP_GRANTS, APP_ROLE, type AppGrants, RUN_ROLE_NAME, convergeAppRole, createRunRole, runRoleOf } from "./app-role";
 import { registerCleanup } from "./cleanup";
-import { PROJECT_ROOT, readEnvFile } from "./env";
+import { TESTING_ADMIN_DB } from "./db-targets";
+import { PROJECT_ROOT, loopbackDatabaseUrl, readEnvFile } from "./env";
 import { type AppliedMigration, type ApplyOptions, applyPending } from "./migrate";
 import { HOST, type Ident, pidAlive, readIdent } from "./proc";
 
@@ -85,9 +87,16 @@ export type MigratedThrowawayDb = ThrowawayDb & { appRole: string; appUrl: strin
 /** `ci_<epoch ms>_<hex>` / `preview_<epoch ms>_<hex>`. The timestamp lets the sweeper age out orphans. */
 export const THROWAWAY_NAME = /^(ci|preview)_(\d{13})_[0-9a-f]{6}$/;
 
-function testingAdminUrl(): string {
-  const url = readEnvFile("testing").DATABASE_URL;
+/**
+ * The testing server's own database, as its owner: TEST_ADMIN_DATABASE_URL when it is set, else `.env.testing`. Either one
+ * is judged here, before anything connects to it. lock.ts still reads the file itself (docs/operations.md).
+ */
+export function testingAdminUrl(): string {
+  const given = process.env.TEST_ADMIN_DATABASE_URL;
+  const url = given ? loopbackDatabaseUrl(given) : readEnvFile("testing").DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL missing from .env.testing");
+  const problem = dbTargetProblem(url, TESTING_ADMIN_DB);
+  if (problem) throw new Error(`refusing ${given ? "TEST_ADMIN_DATABASE_URL" : "the address in .env.testing"}: ${problem}`);
   return url;
 }
 
@@ -101,7 +110,7 @@ async function withAdmin<T>(fn: (sql: postgres.Sql) => Promise<T>): Promise<T> {
 }
 
 /**
- * Creates a fresh, empty database on the testing server (54322) with a unique name, so parallel runs never share one.
+ * Creates a fresh, empty database on the testing server with a unique name, so parallel runs never share one.
  * It is dropped by `drop()`, or on SIGINT/SIGTERM; anything left behind by a crash is removed by `sweepOrphanDbs`.
  */
 export async function createThrowawayDb(kind: ThrowawayKind, tag?: OwnerTag): Promise<ThrowawayDb> {
@@ -155,14 +164,17 @@ export type OwnerTag = { worktree: string; branch: string };
 /**
  * Who created a throwaway database. Stored as JSON in `COMMENT ON DATABASE`, read back by the sweeper. `pidStart` is the
  * owner's `ps` start time: a reused pid has another one. Records written before CLK-173 have none of the optional fields.
+ * The label is `<product>-throwaway`: products made from this base may share the testing server.
  */
-export type DbOwner = { owner: "hourglass-throwaway"; pid: number; host: string; createdAt: string; pidStart?: string; worktree?: string; branch?: string };
+export type DbOwner = { owner: `${string}-throwaway`; pid: number; host: string; createdAt: string; pidStart?: string; worktree?: string; branch?: string };
+
+const isOwnerLabel = (v: unknown): v is DbOwner["owner"] => typeof v === "string" && /^.+-throwaway$/.test(v);
 
 export function parseOwner(comment: string | null): DbOwner | null {
   if (!comment) return null;
   try {
     const o = JSON.parse(comment) as Record<string, unknown>;
-    if (o.owner !== "hourglass-throwaway" || typeof o.pid !== "number" || typeof o.host !== "string") return null;
+    if (!isOwnerLabel(o.owner) || typeof o.pid !== "number" || typeof o.host !== "string") return null;
     const text = (k: string) => (typeof o[k] === "string" ? { [k]: o[k] } : {});
     return { owner: o.owner, pid: o.pid, host: o.host, createdAt: typeof o.createdAt === "string" ? o.createdAt : "", ...text("pidStart"), ...text("worktree"), ...text("branch") };
   } catch {

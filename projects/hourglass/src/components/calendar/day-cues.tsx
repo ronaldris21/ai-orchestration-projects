@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { clockLabel } from "@/lib/calendar/zoom";
 import type { Formatter } from "@/lib/format";
 import { useFormat } from "@/lib/format/provider";
-import { civilLabel } from "@/lib/time/months";
+import { civilLabel } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { LONG_DAY } from "./day-header";
 import type { DaySpan } from "./use-grid-viewport";
