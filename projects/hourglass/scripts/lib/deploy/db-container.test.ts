@@ -161,6 +161,18 @@ describe("docker calls (run mocked)", () => {
       expect(messages.join()).toMatch(/NOT updated/);
     });
 
+    // CLK-343: a slot has no .env.production, which db-prod's block names. Compose (v2) looks for an env file only when it
+    // resolves environments, so the stand-in fails any `compose` call that would, as Compose does.
+    it("works with another service's settings file missing: no compose call reads an env file (CLK-343)", async () => {
+      live();
+      const answer = vi.mocked(run).getMockImplementation()!;
+      vi.mocked(run).mockImplementation(async (cmd, args = [], opts) =>
+        args[0] === "compose" && !args.includes("--no-env-resolution") ? { code: 1, out: "", err: "env file /slot/.env.production not found" } : answer(cmd, args, opts),
+      );
+      expect(await applyLiveMemory(["-f", "x.yml"], "db-test", log)).toMatch(/memory updated live/);
+      expect(calls.filter((a) => a[0] === "compose")).not.toEqual([]);
+    });
+
     it("leaves a service as is when compose sets no mem_limit", async () => {
       live({ HostConfig: { Memory: 1000, MemorySwap: 2000, MemoryReservation: 0, OomScoreAdj: 0 } });
       expect(await applyLiveMemory(["-f", "x.yml"], "db-dev", log)).toMatch(/no mem_limit/);

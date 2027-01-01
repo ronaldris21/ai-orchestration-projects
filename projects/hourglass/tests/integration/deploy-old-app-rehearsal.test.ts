@@ -22,6 +22,7 @@ import { prepareSmokeTree } from "../../scripts/lib/deploy/pipeline";
 import { type Lock } from "../../scripts/lib/lock";
 import { type PortClaim, claimPort } from "../../scripts/lib/ports";
 import { holdDeployTestsLock } from "./helpers/deploy-tests-lock";
+import { settingsForTree } from "./helpers/rehearsal-settings";
 import { JOURNAL_PATH, readJournal } from "../../scripts/lib/migrations";
 import { classifySql } from "../../scripts/lib/migration-sql";
 
@@ -56,8 +57,8 @@ beforeAll(async () => {
   sh("git", ["worktree", "add", "--quiet", "--detach", join(work, "wt"), head], top);
   tree = join(work, "wt", prefix);
   symlinkSync(join(PROJECT_ROOT, "node_modules"), join(tree, "node_modules"), "dir");
-  // docker compose loads every env file the compose file names; link them rather than copy any secret.
-  for (const env of [".env.development", ".env.testing", ".env.production"]) symlinkSync(join(PROJECT_ROOT, env), join(tree, env));
+  // docker compose wants every env file the compose file names: links for development and testing, a dummy for production.
+  settingsForTree(PROJECT_ROOT, tree);
   const journal = readJournal(tree);
   const last = journal.entries.at(-1)!;
   const n = String(Number(last.tag.split("_")[0]) + 1).padStart(4, "0");

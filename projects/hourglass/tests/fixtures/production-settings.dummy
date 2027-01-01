@@ -1,0 +1,12 @@
+# A dummy, not a real environment (CLK-343): the settings the deploy rehearsal test's temporary tree gets as production's.
+# Every variable of .env.example, with values that open nothing. production.invalid never resolves (RFC 2606).
+APP_ENV=production
+POSTGRES_USER=dummy_user
+POSTGRES_PASSWORD=dummy-password-opens-nothing
+POSTGRES_DB=dummy_db
+POSTGRES_PORT=1
+DATABASE_URL=postgres://dummy_user:dummy-password-opens-nothing@production.invalid:1/dummy_db
+APP_PORT=1
+APP_URL=http://production.invalid
+BETTER_AUTH_URL=http://production.invalid
+BETTER_AUTH_SECRET=dummy-secret-signs-nothing

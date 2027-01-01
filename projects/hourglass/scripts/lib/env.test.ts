@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { loopbackDatabaseUrl, maskSecrets, migrationBlockedReason } from "./env";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { toJson } from "../hg/output";
+import { knownSecrets } from "../hg/secrets";
+import { loopbackDatabaseUrl, maskSecrets, migrationBlockedReason, settingsFolders, settingsSecrets } from "./env";
 
 describe("maskSecrets", () => {
   it("hides the password in postgres URLs", () => {
@@ -15,6 +21,48 @@ describe("maskSecrets", () => {
 
   it("hides known secret values wherever they appear", () => {
     expect(maskSecrets("token=abcdef123456 end", ["abcdef123456"])).toBe("token=*** end");
+  });
+});
+
+// A made-up repository: the main checkout holds the only production file and a linked worktree stands for the slot.
+describe("masking where the checkout has no production settings (CLK-343)", () => {
+  let base: string;
+  let main: string;
+  let slot: string;
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd, stdio: "pipe" });
+
+  beforeAll(() => {
+    base = realpathSync(mkdtempSync(join(tmpdir(), "clk343-folders-")));
+    const repo = join(base, "main");
+    main = join(repo, "projects", "app");
+    slot = join(base, "slot", "projects", "app");
+    mkdirSync(main, { recursive: true });
+    writeFileSync(join(main, "package.json"), "{}\n");
+    git(repo, "init", "--quiet");
+    git(repo, "add", ".");
+    git(repo, "commit", "--quiet", "-m", "fixture");
+    git(repo, "worktree", "add", "--quiet", "--detach", join(base, "slot"));
+    writeFileSync(join(main, ".env.production"), "POSTGRES_PASSWORD=made-up-main-pw\nBETTER_AUTH_SECRET=made-up-main-auth\n");
+  });
+  afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+  it("hg and maskSecrets hide a value that only the main checkout's file has", () => {
+    const text = "auth=made-up-main-auth pw=made-up-main-pw";
+    expect(maskSecrets(text, settingsSecrets(slot))).toBe("auth=*** pw=***");
+    expect(toJson({ ok: true, command: "snapshot", aria: text }, knownSecrets(slot, {}))).not.toContain("made-up-main");
+    expect(readdirSync(slot)).toEqual(["package.json"]);
+  });
+
+  it("reads this checkout's folder and the main checkout's, once when they are the same", () => {
+    expect(settingsFolders(slot)).toEqual([slot, main]);
+    expect(settingsFolders(main)).toEqual([main]);
+  });
+
+  it("reads only itself in a folder with no git", () => {
+    const plain = join(base, "plain");
+    mkdirSync(plain);
+    expect(settingsFolders(plain)).toEqual([plain]);
   });
 });
 
