@@ -1,4 +1,4 @@
-import { addDays } from "@/lib/time";
+import { isCivilDate } from "@/lib/dates";
 import { reportFilterQuery, type ReportFilterState } from "./filters";
 
 export const GROUPS = ["project", "client", "user", "tag"] as const;
@@ -11,16 +11,9 @@ export const DIMENSION_LABELS: Record<SubGroup, string> = { project: "Project", 
 export type SummaryParams = { from: string; to: string; group: Group; sub: SubGroup | null; filters?: ReportFilterState };
 export type DateRange = Pick<SummaryParams, "from" | "to">;
 
+export { isCivilDate };
+
 type RawParams = Record<string, string | string[] | undefined>;
-
-const MIN_YEAR = 2000;
-const MAX_YEAR = 2100;
-
-export function isCivilDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const year = Number(value.slice(0, 4));
-  return year >= MIN_YEAR && year <= MAX_YEAR && addDays(value, 0) === value;
-}
 
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 const pick = <T extends string>(allowed: readonly T[], value: string | undefined): T | null => allowed.find((a) => a === value) ?? null;

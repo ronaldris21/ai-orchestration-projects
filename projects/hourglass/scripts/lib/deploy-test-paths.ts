@@ -45,6 +45,7 @@ export const DEPLOY_PATHS: readonly string[] = [
   "tests/integration/global-setup.ts", // the database the chain runs against
   "tests/unit/helpers/", // deploy-phases imports the Docker policy
   "src/db/", // target guard, schema and client
+  "src/config/ports.ts", // the ports the target guard judges by
   "src/app/api/health/", // every deploy step waits on it
   "src/server/health.ts", // behind the health route
   "src/instrumentation", // runs at container start
@@ -52,6 +53,7 @@ export const DEPLOY_PATHS: readonly string[] = [
   "src/lib/host-gate.ts", // the host gate those requests pass
   "src/server/auth", // the rehearsal's write smoke signs up and in
   "src/lib/time/", // imported by the tracker-list regression spec
+  "src/lib/dates/", // the zone maths src/lib/time re-exports
   "src/lib/billing/types.ts", // imported by the schema
   "src/lib/csp.ts", // imported by the CSP smoke spec
   "src/lib/app-origin.ts", // imported by the proxy

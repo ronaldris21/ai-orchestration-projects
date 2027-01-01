@@ -1,11 +1,10 @@
 import "server-only";
 // Workspace lookups that back getContext(). They take the db and ids explicitly so integration tests can call them.
 import { and, asc, eq, isNull } from "drizzle-orm";
-import type { getDb } from "@/db/client";
+import type { Db, Tx } from "@/db/client";
 import { user, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
-import type { Tx } from "./entry-refs";
 
-export type Db = ReturnType<typeof getDb>;
+export type { Db };
 export type WorkspaceMembership = { workspace: { id: string; name: string }; role: WorkspaceRole };
 
 /** Not deleted. Every query that turns a membership or an invite into access uses it. */
