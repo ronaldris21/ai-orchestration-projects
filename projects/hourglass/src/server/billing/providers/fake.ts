@@ -25,7 +25,8 @@ export function fakeSecret(): string {
 
 const text = z.string().max(255);
 const address = z.string().max(8192);
-const instant = z.iso.datetime().max(40).transform((s) => new Date(s));
+// Our own records and events. A date outside these years is a broken one.
+const instant = z.iso.datetime().max(40).refine((s) => s >= "2000" && s < "2200").transform((s) => new Date(s));
 const CHECKOUT = z.object({
   reference: text,
   priceId: text,
