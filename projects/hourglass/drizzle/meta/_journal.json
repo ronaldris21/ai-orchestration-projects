@@ -99,6 +99,13 @@
       "when": 1798131885067,
       "tag": "0013_currency_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798765288241,
+      "tag": "0014_user_must_confirm_email",
+      "breakpoints": true
     }
   ]
 }

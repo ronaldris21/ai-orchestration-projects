@@ -58,3 +58,17 @@ export function beforeFirstConcurrently(source: string): MigrationFolder {
   writeJournal(copy.dir, journal);
   return { ...copy, tags: journal.entries.map((e) => e.tag) };
 }
+
+/** A copy of `source` whose journal ends at `tag`: a database as the version that shipped that migration left it. */
+export function throughTag(source: string, tag: string): MigrationFolder {
+  const copy = copyOf(source, "hg-migrations-through-");
+  const journal = readJournal(copy.dir);
+  const last = journal.entries.findIndex((e) => e.tag === tag);
+  if (last < 0) {
+    copy.remove();
+    throw new Error(`no migration ${tag} in ${source}`);
+  }
+  journal.entries = journal.entries.slice(0, last + 1);
+  writeJournal(copy.dir, journal);
+  return { ...copy, tags: journal.entries.map((e) => e.tag) };
+}

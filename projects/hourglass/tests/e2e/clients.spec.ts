@@ -67,6 +67,13 @@ async function archiveByKeyboard(page: Page, name: string) {
 const toastSaying = (page: Page, text: string) => page.getByTestId("client-toast").filter({ hasText: text });
 const undoIn = (toast: Locator) => toast.getByRole("button", { name: "Undo" });
 
+async function switchTo(page: Page, name: string) {
+  const switcher = page.getByTestId("workspace-switcher");
+  await switcher.locator("summary").click();
+  await submitted(page, () => switcher.getByRole("menuitem", { name, exact: true }).click());
+  await expect(page.getByTestId("workspace-name").first()).toHaveText(name);
+}
+
 /** Runs `handle` on every server action the Clients page sends from here on; everything else goes through. */
 async function onActions(page: Page, handle: (route: Route) => Promise<unknown>) {
   await page.route("**/clients*", (route) => (route.request().method() === "POST" ? handle(route) : route.fallback()));
@@ -573,10 +580,15 @@ test.describe("Clients page", () => {
     const id = await seedClient(db, workspace, "Solo");
     await seedClient(db, workspace, "Other");
     await page.goto("/clients");
+    // The person's own choice, through the switcher: the login below has to come back to it (CLK-400).
+    await switchTo(page, "E2E Home");
+    await switchTo(page, workspace.name);
+    await page.goto("/clients");
     await archiveFromMenu(page, "Solo");
     const offer = toastSaying(page, "Archived Solo.");
     await expect(offer).toBeVisible();
-    await page.context().clearCookies();
+    // Only the session goes, as when it ends: what the browser remembers stays, and so does the worker's shared session.
+    await page.context().clearCookies({ name: /session/ });
 
     await undoIn(offer).click();
     const kept = toastSaying(page, `Couldn't undo archiving Solo: ${SIGNED_OUT_REASON}`);
@@ -593,8 +605,7 @@ test.describe("Clients page", () => {
     await login.getByLabel("Password").fill(ACCOUNT_PASSWORD);
     await submitted(login, () => login.getByRole("button", { name: "Log in" }).click());
     await expect(login.getByRole("heading", { level: 1, name: "Clients" })).toBeVisible();
-    // The new session opens the account's first workspace; this test's is another.
-    await db`update session set active_workspace_id = ${workspace.id} where user_id = ${account.userId}`;
+    await expect(login.getByTestId("workspace-name").first()).toHaveText(workspace.name);
 
     await undoIn(kept).click();
     await expect(toastSaying(page, "Restored Solo.")).toBeVisible();
