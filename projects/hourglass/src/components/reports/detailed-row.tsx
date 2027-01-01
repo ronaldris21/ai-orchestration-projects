@@ -17,6 +17,7 @@ import type { EntryWorth } from "@/server/reports";
 // Stacked, the cells wrap in the order they are written, so Tab goes as the row reads: the description; then the
 // project and tags; then billable, the time (with the date and the user), the duration and the menu.
 const ROW = "flex h-auto flex-wrap items-center gap-x-1 px-2 py-1 @[1110px]:table-row @[1110px]:h-11 @[1110px]:p-0";
+// In the table the description and the project share what the other columns leave.
 const CELL = "block px-0.5 py-0 @[1110px]:table-cell @[1110px]:p-2";
 
 // On a phone the time and the duration leave no room for an amount, so it ends the card on a line of its own.
@@ -54,13 +55,13 @@ export const DetailedRow = memo(function DetailedRow({ entry, userName, now, tim
   return (
     <>
       <TableRow data-testid="detailed-row" data-item-id={entry.id} className={ROW}>
-        <TableCell className={cn(CELL, "min-w-0 basis-full @[1110px]:w-full @[1110px]:pl-4")}>
+        <TableCell className={cn(CELL, "min-w-0 basis-full @[1110px]:w-1/2 @[1110px]:pl-4")}>
           <div className="grid grid-cols-[minmax(0,1fr)] @[1110px]:grid-cols-[minmax(10rem,1fr)]">
             <DescriptionField entry={entry} editing={editing} className="w-full truncate text-left" inputClassName="w-full" />
           </div>
         </TableCell>
-        <TableCell className={cn(CELL, "min-w-0 flex-1")}>
-          <div className="@[1110px]:w-40">
+        <TableCell className={cn(CELL, "min-w-0 flex-1 @[1110px]:w-1/2")}>
+          <div className="@[1110px]:grid @[1110px]:grid-cols-[minmax(10rem,1fr)]">
             <ProjectPicker variant="row" value={entry.project} onChange={(project: ProjectOption | null) => editing.pick({ project })} />
           </div>
         </TableCell>

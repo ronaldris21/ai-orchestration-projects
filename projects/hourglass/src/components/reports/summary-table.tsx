@@ -113,6 +113,7 @@ function GroupRows({ group, totalSeconds, currency }: { group: SummaryGroup; tot
               <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
                 <Name child={child} />
               </span>
+              {child.folded !== undefined && <span className="block text-xs whitespace-normal text-muted-foreground">Export CSV lists every description.</span>}
             </TableCell>
             <Numbers row={child} totalSeconds={totalSeconds} currency={currency} className="text-muted-foreground" />
           </TableRow>

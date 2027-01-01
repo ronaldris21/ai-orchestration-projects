@@ -149,6 +149,14 @@ test("amounts: after an edit the row has no amount until the server's is there, 
   await expect(total(page)).toHaveText("$199.99");
 });
 
+/** Where the text itself is drawn: it can run out of the box of its button. */
+const textBox = (holder: Locator): Promise<Box> =>
+  holder.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const { x, y, width, height } = range.getBoundingClientRect();
+    return { x, y, width, height };
+  });
 const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 /** The largest amounts of a currency with three decimals, beside a small one and the longest project name. */
@@ -180,8 +188,8 @@ for (const width of [375, 1024, 1280]) {
       expect(await page.getByTestId(card).locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
       if (path === DETAILED) {
         for (const entry of await page.getByTestId("detailed-row").all()) {
-          const money = await shownBox(amount(entry));
-          for (const other of [entry.getByRole("button", { name: /[AP]M – / }), entry.getByTestId("entry-duration")]) expect(overlap(money, await shownBox(other))).toBe(false);
+          const money = await textBox(amount(entry));
+          for (const other of [entry.getByText(/[AP]M – /), entry.getByTestId("entry-duration")]) expect(overlap(money, await textBox(other))).toBe(false);
         }
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
