@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
-import { signUp } from "./helpers";
+import { signInNewPerson } from "./helpers";
 
 // CLK-29: an owner or admin edits a teammate's week. Last week, so nothing typed is later than now.
 const timeZone = "America/New_York";
@@ -27,8 +27,7 @@ test("the owner picks a member and adds an hour on Monday, and the member sees i
   await project(db, workspace);
   const samContext = await browser.newContext(SIGNED_OUT);
   const sam = await samContext.newPage();
-  const { email } = await signUp(sam, { name: "Sam Member" });
-  const [{ id: samId } = { id: "" }] = await db<{ id: string }[]>`select id from "user" where email = ${email}`;
+  const { userId: samId } = await signInNewPerson(sam, db, { name: "Sam Member", timezone: timeZone });
   await db`insert into workspace_members (workspace_id, user_id, role) values (${workspace.id}, ${samId}, 'member')`;
   await db`update session set active_workspace_id = ${workspace.id} where user_id = ${samId}`;
 

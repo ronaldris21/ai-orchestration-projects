@@ -158,6 +158,7 @@ const HARMLESS: Record<string, string[]> = {
     "scripts/lib/preview.ts",
     "scripts/lib/quality.ts",
     "scripts/lib/server.ts",
+    "scripts/lib/signup-budget.ts",
     "scripts/lib/test-changed.ts",
     "scripts/lib/test-pools.ts",
     "scripts/lib/visual.ts",
