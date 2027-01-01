@@ -11,7 +11,8 @@ import { createWorkspace } from "@/server/workspaces";
 type Caller = { userId: string; workspaceId: string };
 const session = vi.hoisted(() => ({ read: (): unknown => null }));
 vi.mock("@/server/auth", () => ({ getAuth: () => ({ api: { getSession: async () => session.read() } }) }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+// Every request comes from a page that shows the workspace its session is in: getContext() asks it to say so.
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-action-workspace": (requests.getStore() ?? signedIn).workspaceId }) }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
