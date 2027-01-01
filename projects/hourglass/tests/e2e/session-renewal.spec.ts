@@ -40,7 +40,9 @@ test("a visit gives an older login 30 more days, once, and keeps the cookie's va
 
   const renewed = await sessionCookie(page);
   expect({ ...renewed, expires: 0 }).toEqual({ ...login, expires: 0 });
-  const [row] = await db<{ expires_at: Date }[]>`select expires_at from session where user_id = ${workspace.userId}`;
+  // This browser's own session: the worker's account can have others, from tests that log in again.
+  const token = decodeURIComponent(renewed.value).split(".")[0]!;
+  const [row] = await db<{ expires_at: Date }[]>`select expires_at from session where token = ${token}`;
   expect(Math.abs(row!.expires_at.getTime() / 1000 - renewed.expires), "the same end in both places").toBeLessThan(10);
 
   await visit(page, ["/tracker", "/reports", "/tags"]);

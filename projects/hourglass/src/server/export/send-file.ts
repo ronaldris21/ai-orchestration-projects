@@ -3,7 +3,7 @@ import "server-only";
 // file is whole, and its database work over, before the first byte is sent; each piece is let go once it is sent.
 import { z } from "zod";
 import { reportAnsweredError } from "@/instrumentation-node";
-import { CSV_START, csvLine } from "@/lib/reports/csv";
+import { CSV_START, csvLine } from "@/lib/csv";
 import { refusedDigest, WORKSPACE_MISSING } from "@/lib/shown-workspace";
 
 type Row = readonly string[];

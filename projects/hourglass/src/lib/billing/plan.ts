@@ -20,7 +20,7 @@ export type PlanState<E> = {
 };
 
 /** The provider may still charge for it. */
-export const isLive = (s: Subscription): boolean => s.status !== "canceled" && s.status !== "incomplete";
+export const isLive = (s: Pick<Subscription, "status">): boolean => s.status !== "canceled" && s.status !== "incomplete";
 
 const graceEnd = (s: Subscription): Date | null => s.pastDueSince && new Date(s.pastDueSince.getTime() + GRACE_DAYS * DAY_MS);
 

@@ -58,7 +58,7 @@ about as overnight.
 
 The server runs the check (`src/server/entry-overlap.ts`, from `createEntry`); the browser only words the answer.
 
-## Days, weeks, ranges (`zone.ts`)
+## Days, weeks, ranges (`../dates/zone.ts`, which `@/lib/time` re-exports)
 
 | function | returns |
 |---|---|

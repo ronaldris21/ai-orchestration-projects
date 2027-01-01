@@ -4,9 +4,10 @@
 // gap while a container is swapped, can't be used by another run. A port that something outside the claim registry already
 // answers on is skipped; the bind that follows still decides any remaining race.
 import { connect } from "node:net";
+import { PORTS } from "../../src/config/ports";
 import { type Lock, LockBusyError, acquireLock } from "./lock";
 
-export const PREVIEW_PORTS = { from: 3300, to: 3399 } as const;
+export const PREVIEW_PORTS = PORTS.previews;
 
 /** Candidate ports in [from, to], starting at a random offset so parallel runs rarely meet at all. */
 export function candidatePorts(from: number = PREVIEW_PORTS.from, to: number = PREVIEW_PORTS.to, rand = Math.random): number[] {
