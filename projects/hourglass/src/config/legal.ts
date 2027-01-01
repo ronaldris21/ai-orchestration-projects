@@ -126,6 +126,12 @@ const SEEN_BY: string[] = [
 const IN_THE_BROWSER: LegalRow[] = [
   // The cookie of src/server/auth.ts.
   { what: "Login cookie", why: "Keeps you logged in, also after you close the browser", kept: "30 days" },
+  // CLK-400, rememberWorkspace: 400 days, five people, written on a switch, create or join; logout leaves it.
+  {
+    what: "Last-workspace cookie",
+    why: "Opens the workspace you used last when you log in again. It holds your user id and that workspace's id, for up to five people who use this browser. Logging out does not remove it.",
+    kept: "400 days after it was last set",
+  },
   // src/lib/password-changed.ts, set in src/app/(app)/actions.ts.
   { what: "Password-changed cookie", why: "Shows a message once after you change your password", kept: "1 minute" },
   // src/lib/stop-intent.ts.
