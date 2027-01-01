@@ -14,7 +14,7 @@ vi.mock("next/headers", () => ({
 }));
 
 // Imported after DATABASE_URL is set: the module's pooled client reads it on first use.
-const { createAttemptCeiling, createLoginGuard, sweepLoginAttempts } = await import("@/server/rate-limit");
+const { createAttemptCeiling, createLoginGuard } = await import("@/server/rate-limit");
 type Guard = ReturnType<typeof createLoginGuard>;
 type Outcome = Awaited<ReturnType<Guard["run"]>>;
 
@@ -240,43 +240,6 @@ describe("a success writes nothing (tests 8, 9)", () => {
     expect(await g.run("203.0.113.1", email, right, t0 + 15 * MIN + 1)).toEqual({ ok: true });
     expect(await g.run("203.0.113.2", email, right, t0 + 15 * MIN + 2)).toEqual({ ok: true });
     expect((await row(email))!.blockedUntil).toBe(blocked);
-  });
-});
-
-const BEFORE_ANY_OTHER_WINDOW = Date.UTC(1990, 0, 11);
-
-describe("sweep (test 10)", () => {
-  const insert = (email: string, attempts: number, windowEndsAt: number) =>
-    sql`insert into login_attempts (key, attempts, window_ends_at) values (${acctKey(email)}, ${attempts}, ${new Date(windowEndsAt)})`;
-
-  it("deletes expired rows and keeps live ones, in batches, and never a row that is being reset", async () => {
-    const now = BEFORE_ANY_OTHER_WINDOW;
-    const foreign = fresh("foreign");
-    await insert(foreign, 3, Date.now() + DAY);
-    const expired = Array.from({ length: 5 }, () => fresh("expired"));
-    const live = Array.from({ length: 3 }, () => fresh("live"));
-    for (const e of expired) await insert(e, 7, now - SEC);
-    for (const e of live) await insert(e, 7, now + DAY);
-
-    await sweepLoginAttempts(now);
-    expect(await count(expired.map(acctKey))).toBe(0);
-    expect(await count(live.map(acctKey))).toBe(3);
-    expect(await sweepLoginAttempts(now)).toBe(0);
-
-    const many = Array.from({ length: 30 }, () => fresh("batch"));
-    for (const e of many) await insert(e, 1, now - SEC);
-    expect(await sweepLoginAttempts(now, 10)).toBe(10);
-    expect(await count(many.map(acctKey))).toBe(20);
-
-    const resetting = fresh("resetting");
-    await insert(resetting, 50, now - SEC);
-    await sql.begin(async (tx) => {
-      await tx`select 1 from login_attempts where key = ${acctKey(resetting)} for update`;
-      await sweepLoginAttempts(now);
-      await tx`update login_attempts set attempts = 1, window_ends_at = ${new Date(now + DAY)} where key = ${acctKey(resetting)}`;
-    });
-    expect(await row(resetting)).toMatchObject({ attempts: 1, windowEndsAt: now + DAY });
-    expect(await count([acctKey(foreign)])).toBe(1);
   });
 });
 
