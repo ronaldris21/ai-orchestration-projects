@@ -33,6 +33,7 @@ async function seedWeek(db: postgres.Sql, workspace: Workspace) {
   await addEntry(db, workspace, { at: "2026-03-12T09:00:00Z", seconds: 9000, projectId: onboarding, description: "Kick-off" });
 }
 
+const sideways = (page: Page) => page.getByTestId("detailed-table").locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth - el.clientWidth);
 const group = (page: Page, name: string) => page.getByTestId("summary-group-row").filter({ hasText: name });
 const row = (page: Page, description: string) => page.getByTestId("detailed-row").filter({ hasText: description });
 const amount = (within: Locator) => within.getByTestId("detailed-amount");
@@ -205,5 +206,27 @@ test("amounts: at 1440 an owner's Detailed is a table whose columns fit, with th
   await open(page, DETAILED);
   await expect(amount(row(page, "Release"))).toHaveText("$5,000.00$50.00/h");
   await expect(row(page, "Release").getByTestId("detailed-user")).toBeVisible();
-  expect(await page.getByTestId("detailed-table").locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  expect(await sideways(page)).toBe(0);
+});
+
+test("amounts: at 1280 a member, who has no Amount column, keeps the Detailed table, and it fits", async ({ page, db, workspace }) => {
+  const long = await addProject(db, workspace, "Website redesign and ".repeat(5).slice(0, 100));
+  await addEntry(db, workspace, { at: "2026-03-09T09:00:00Z", seconds: 360_000, projectId: long, description: "A description that is longer than its column by far, so it is cut" });
+  await db`update workspace_members set role = 'member' where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
+  for (const width of [1160, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, DETAILED);
+    await expect(page.getByTestId("detailed-row")).toHaveCSS("display", "table-row");
+    expect(await sideways(page)).toBe(0);
+  }
+});
+
+test("amounts: at 1280 an owner reads the rate and the amount of each entry", async ({ page, db, workspace }) => {
+  await seedWeek(db, workspace);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, DETAILED);
+  // By what is drawn: toHaveText also reads a hidden rate.
+  expect(await amount(row(page, "Release")).innerText()).toBe("$75.00\n$50.00/h");
+  await expect(row(page, "Release").getByText("$50.00/h")).toBeVisible();
+  expect(await sideways(page)).toBe(0);
 });
