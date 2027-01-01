@@ -35,7 +35,7 @@ const PLACES = {
 for (const [where, { path, shown, stop, message }] of Object.entries(PLACES)) {
   test(`after another tab switched workspace, Stop in ${where} says where the timer still runs`, async ({ page, db, workspace }) => {
     const id = await seedRunning(db, workspace);
-    // The clock moves only when told to, so the bar's own read every 5 s can't come between the switch and Stop.
+    // The clock moves only when told to, so the bar's own read every 30 s can't come between the switch and Stop.
     await page.clock.install();
     await page.goto(path);
     const button = page.getByTestId(shown).getByRole("button", { name: stop, exact: true });
@@ -59,7 +59,7 @@ for (const [where, { path, shown, stop, message }] of Object.entries(PLACES)) {
     expect(await isRunning(db, id)).toBe(true);
 
     // It stays, also when the bar's next read finds no timer in the new workspace.
-    await page.clock.runFor(6_000);
+    await page.clock.runFor(31_000);
     await expect(said).toContainText(`Switch to ${workspace.name} to stop it.`);
 
     // What it says to do works, in this same tab, and then it is gone.
@@ -118,7 +118,7 @@ test("a next task typed after that Stop stays, and once back the bar says the ti
   await said.getByRole("button", { name: "Dismiss" }).click();
 
   await switchTo(other, workspace.name);
-  await page.clock.runFor(6_000); // the bar's next read
+  await page.clock.runFor(31_000); // the bar's next read
   await expect(page.getByTestId("timer-still-running")).toHaveText("Your previous timer is still running. Start replaces it.");
   await expect(bar.getByLabel("Description")).toHaveValue("Next task");
   expect(await isRunning(db, id)).toBe(true);

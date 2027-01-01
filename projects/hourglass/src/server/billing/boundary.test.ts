@@ -18,7 +18,8 @@ function staysInside(spec: string, file: string): boolean {
 const foreignImports = (code: string, file = `${SERVER}provider.ts`) => importsOf(code).filter((i) => !ALLOWED.test(i) && !staysInside(i, file));
 const PRODUCT_WORD = /hourglass|clockify|timer|tracker|billable|timesheet|time[ _-]?entr/i;
 const PROVIDER_WORD = /stripe|paddle/i;
-const mayNameProvider = (file: string) => file === `${SERVER}settings.ts` || PROVIDER_WORD.test(file.split("/").at(-1) ?? "");
+// The index passes the adapters on to the product's `plan.ts`, which picks one.
+const mayNameProvider = (file: string) => file === `${SERVER}settings.ts` || file === `${SERVER}index.ts` || PROVIDER_WORD.test(file.split("/").at(-1) ?? "");
 const TABLE = /\bbilling(Checkouts|Subscriptions|Events)\b|\bbilling_(checkouts|subscriptions|events|sync_seq)\b/;
 
 describe("the billing folders know nothing about the product", () => {
@@ -118,9 +119,9 @@ describe("the scans see what they should", () => {
     expect(code).not.toMatch(PRODUCT_WORD);
   });
 
-  it("a provider's name, outside its adapter and the settings", () => {
+  it("a provider's name, outside its adapter, the settings and the index", () => {
     expect("new Stripe()").toMatch(PROVIDER_WORD);
-    expect([`${SERVER}settings.ts`, `${SERVER}providers/stripe-http.ts`, `${SERVER}providers/paddle.ts`].every(mayNameProvider)).toBe(true);
+    expect([`${SERVER}settings.ts`, `${SERVER}index.ts`, `${SERVER}providers/stripe-http.ts`, `${SERVER}providers/paddle.ts`].every(mayNameProvider)).toBe(true);
     expect([`${SERVER}store.ts`, `${SERVER}provider.ts`, `${SERVER}providers/fake.ts`, `${SHARED}settings.ts`].some(mayNameProvider)).toBe(false);
   });
 

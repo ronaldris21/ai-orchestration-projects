@@ -125,14 +125,32 @@ test("two tabs: each follows the other on focus", async ({ page, context }) => {
   await confirmedRunning(page);
 
   await other.bringToFront();
+  await other.evaluate(() => window.dispatchEvent(new Event("focus"))); // not left to the browser: the next poll is 30 s away
   await expect(stopButton(other)).toBeVisible({ timeout: 10_000 });
   await expect(description(other)).toHaveValue("Shared timer");
 
   await stopButton(other).click();
   await expect(startButton(other)).toBeVisible();
+  await expect(bar(other)).toHaveAttribute("aria-busy", "false"); // the server has answered the Stop: one read is all this tab gets
   await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(startButton(page)).toBeVisible({ timeout: 10_000 });
   await expect(page).toHaveTitle("Time tracker · Hourglass");
+});
+
+// Back shows the page the router kept, as the server first rendered it: here without a timer. The next poll is 30 s away.
+test("back on the tracker with Back, the bar reads the timer at once", async ({ page, db, workspace }) => {
+  await description(page).fill("First text");
+  await startButton(page).click();
+  await confirmedRunning(page);
+  await page.getByTestId("sidebar").getByRole("link", { name: "Tags" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
+  await db`update time_entries set description = 'Second text, saved', started_at = started_at - interval '1 hour' where workspace_id = ${workspace.id} and ended_at is null`;
+
+  await page.goBack();
+  await expect(description(page)).toHaveValue("Second text, saved");
+  await expect(stopButton(page)).toBeVisible();
+  await expectElapsedFromServerStart(page, db, workspace.userId);
 });
 
 test("editing the description while running saves it, debounced and on blur", async ({ page, db, workspace }) => {
@@ -282,7 +300,7 @@ test("a stale tab's Stop doesn't stop the newer timer another tab started", asyn
   await confirmedRunning(page);
 
   // A frozen clock also stalls React's streamed Suspense reveal and transitions (setTimeout, rAF), so the tab runs again
-  // for the click. The next poll is 5 s of its own time away.
+  // for the click. The next poll is 30 s of its own time away.
   await stale.clock.resume();
   await stopButton(stale).click();
   await expect(stale.getByTestId("timer-toast")).toHaveText("A different timer is running now.");
