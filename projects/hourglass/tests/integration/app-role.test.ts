@@ -236,7 +236,7 @@ describe("granting a database of its own", () => {
   });
 
   it("a login that cannot be made has its password in no part of the error, not even in the statement", async () => {
-    await sql.unsafe(`drop role if exists "${db.name}_app"; create role "${db.name}_app" nologin`);
+    await createRunRole(db.url, db.name).catch(() => {}); // taken, by this or by the test before
     const err = await createRunRole(db.url, db.name).then(() => null, (e: unknown) => e as Error & { query?: string });
     const password = secrets.at(-1)!;
     expect(password).toMatch(/^[0-9a-f]{64}$/);
