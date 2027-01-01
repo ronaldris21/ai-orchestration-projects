@@ -101,15 +101,20 @@ describe("a refused Stop", () => {
     expect(said()).toBe("This timer was already stopped, maybe in another tab.");
   });
 
-  it("keeps a description that was not saved yet, for the next Stop to carry", async () => {
+  it("keeps a description that was not saved yet, for the next Stop to save", async () => {
     render(bar(snapshot(timer())));
     type("Deep work, part 2");
     await press("Stop");
     await pass(1_000);
     expect(description().value).toBe("Deep work, part 2");
+    vi.mocked(updateTimerAction).mockResolvedValue({ ok: true, value: timer({ description: "Deep work, part 2" }) });
     vi.mocked(sendStop).mockResolvedValue({ ok: true, value: { durationSeconds: 3600, discarded: false } });
     await press("Stop");
-    expect(sendStop).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a" }), expect.anything(), "Deep work, part 2");
+    await pass(0);
+    // The text failed to save, so it goes ahead of the Stop as a save, which checks what it writes over (CLK-483).
+    expect(updateTimerAction).toHaveBeenLastCalledWith("a", { description: "Deep work, part 2", over: ["Deep work", "Deep work, part 2"] });
+    expect(sendStop).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a" }), expect.anything(), undefined);
+    expect(screen.queryByTestId("timer-description-dropped")).toBeNull();
     expect(said()).toBeNull();
   });
 
@@ -249,7 +254,7 @@ describe("a refused edit of the running timer", () => {
     fireEvent.blur(description());
     await pass(0);
     expect(updateTimerAction).toHaveBeenCalledTimes(2);
-    expect(updateTimerAction).toHaveBeenLastCalledWith("a", { description: "Deep work, part 2" });
+    expect(updateTimerAction).toHaveBeenLastCalledWith("a", { description: "Deep work, part 2", over: ["Deep work", "Deep work, part 2"] });
   });
 });
 
@@ -295,108 +300,6 @@ describe("a description whose save failed (CLK-483)", () => {
   const saved = (text: string) => ({ ok: true as const, value: timer({ description: text }) });
   const note = () => screen.queryByTestId("timer-description-unsaved")?.textContent ?? null;
   const dropped = () => screen.queryByTestId("timer-description-dropped")?.textContent ?? null;
-  /** The server can be reached: a read answers with `text` on the timer, and a write is stored. */
-  function reachable(text = "Deep work") {
-    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer({ description: text })));
-    vi.mocked(updateTimerAction).mockImplementation(async (_, patch) => saved(patch.description!));
-  }
-  /** The bar after `TYPED` was sent with the connection cut. */
-  async function cut() {
-    vi.mocked(getTimerAction).mockImplementation(lost);
-    vi.mocked(updateTimerAction).mockImplementation(lost);
-    render(bar(snapshot(timer())));
-    type(TYPED);
-    await pass(800);
-    expect(updateTimerAction).toHaveBeenCalledOnce();
-    vi.mocked(updateTimerAction).mockClear();
-  }
-
-  it("stays in the field, is said to be unsaved, and is saved once a read gets through", async () => {
-    await cut();
-    await pass(10_000);
-    expect(description().value).toBe(TYPED);
-    expect(note()).toMatch(/isn't saved/);
-    expect(updateTimerAction).not.toHaveBeenCalled();
-
-    reachable();
-    await pass(5_000);
-    expect(description().value).toBe(TYPED);
-    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: TYPED });
-    expect(note()).toBeNull();
-  });
-
-  it("is kept over the read that follows at once when only the write was lost", async () => {
-    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
-    vi.mocked(updateTimerAction).mockImplementation(lost);
-    render(bar(snapshot(timer())));
-    type(TYPED);
-    await pass(800);
-    await pass(0);
-    expect(description().value).toBe(TYPED);
-    expect(note()).toMatch(/isn't saved/);
-  });
-
-  it("is sent as soon as the browser says it is online again", async () => {
-    await cut();
-    reachable();
-    await act(async () => void window.dispatchEvent(new Event("online")));
-    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: TYPED });
-  });
-
-  it("is saved by the next edit", async () => {
-    await cut();
-    reachable();
-    type(`${TYPED}, done`);
-    await pass(800);
-    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: `${TYPED}, done` });
-    expect(note()).toBeNull();
-  });
-
-  it("is not written again when the save had arrived and only its answer was lost", async () => {
-    await cut();
-    reachable(TYPED);
-    await pass(5_000);
-    expect(updateTimerAction).not.toHaveBeenCalled();
-    expect(note()).toBeNull();
-  });
-
-  it("is not written over one changed elsewhere until the person says so", async () => {
-    await cut();
-    reachable("Theirs");
-    await pass(10_000);
-    fireEvent.blur(description());
-    await pass(0);
-    expect(updateTimerAction).not.toHaveBeenCalled();
-    expect(description().value).toBe(TYPED);
-    expect(note()).toContain("Theirs");
-
-    fireEvent.keyDown(description(), { key: "Enter" });
-    await pass(0);
-    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: TYPED });
-    expect(note()).toBeNull();
-  });
-
-  it("is written over one changed elsewhere by an edit made after that was said", async () => {
-    await cut();
-    reachable("Theirs");
-    await pass(5_000);
-    type("Mine after all");
-    await pass(800);
-    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: "Mine after all" });
-    expect(note()).toBeNull();
-  });
-
-  it("is saved ahead of a Stop when the timer still has the text the edit began from", async () => {
-    await cut();
-    const at = server();
-    stops();
-    await press("Stop");
-    await pass(100);
-    expect(at.text).toBe(TYPED);
-    expect(sendStop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }), expect.anything(), undefined);
-    expect(dropped()).toBeNull();
-  });
-
   /**
    * The server's side of a description: a save is refused over one that it may not write over, and one tab's actions run
    * one after the other. A read takes a moment. `it.wait` holds the next actions back.
@@ -420,6 +323,108 @@ describe("a description whose save failed (CLK-483)", () => {
     });
     return it;
   }
+  /** What a save names after `cut`: what the edit began from, and the text already sent. */
+  const again = (description: string) => ({ description, over: ["Deep work", TYPED] });
+  /** The bar after `TYPED` was sent with the connection cut. */
+  async function cut() {
+    vi.mocked(getTimerAction).mockImplementation(lost);
+    vi.mocked(updateTimerAction).mockImplementation(lost);
+    render(bar(snapshot(timer())));
+    type(TYPED);
+    await pass(800);
+    expect(updateTimerAction).toHaveBeenCalledOnce();
+    vi.mocked(updateTimerAction).mockClear();
+  }
+
+  it("stays in the field, is said to be unsaved, and is saved once a read gets through", async () => {
+    await cut();
+    await pass(10_000);
+    expect(description().value).toBe(TYPED);
+    expect(note()).toMatch(/isn't saved/);
+    expect(updateTimerAction).not.toHaveBeenCalled();
+
+    server();
+    await pass(5_000);
+    expect(description().value).toBe(TYPED);
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", again(TYPED));
+    expect(note()).toBeNull();
+  });
+
+  it("is kept over the read that follows at once when only the write was lost", async () => {
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
+    vi.mocked(updateTimerAction).mockImplementation(lost);
+    render(bar(snapshot(timer())));
+    type(TYPED);
+    await pass(800);
+    await pass(0);
+    expect(description().value).toBe(TYPED);
+    expect(note()).toMatch(/isn't saved/);
+  });
+
+  it("is sent as soon as the browser says it is online again", async () => {
+    await cut();
+    server();
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    await pass(100);
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", again(TYPED));
+  });
+
+  it("is saved by the next edit", async () => {
+    await cut();
+    server();
+    type(`${TYPED}, done`);
+    await pass(800);
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", again(`${TYPED}, done`));
+    expect(note()).toBeNull();
+  });
+
+  it("is not written again when the save had arrived and only its answer was lost", async () => {
+    await cut();
+    server(TYPED);
+    await pass(5_000);
+    expect(updateTimerAction).not.toHaveBeenCalled();
+    expect(note()).toBeNull();
+  });
+
+  it("is not written over one changed elsewhere until the person says so", async () => {
+    await cut();
+    const at = server("Theirs");
+    await pass(10_000);
+    fireEvent.blur(description());
+    await pass(0);
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", again(TYPED)); // refused, and not sent again
+    expect(at.text).toBe("Theirs");
+    expect(description().value).toBe(TYPED);
+    expect(note()).toContain("Theirs");
+
+    fireEvent.keyDown(description(), { key: "Enter" });
+    await pass(0);
+    expect(at.text).toBe(TYPED);
+    expect(note()).toBeNull();
+  });
+
+  it("is written over one changed elsewhere by an edit made after that was said", async () => {
+    await cut();
+    const at = server("Theirs");
+    await pass(5_100);
+    expect(note()).toContain("Theirs");
+    type("Mine after all");
+    await pass(800);
+    expect(at.text).toBe("Mine after all");
+    expect(note()).toBeNull();
+  });
+
+  it("is saved ahead of a Stop when the timer still has the text the edit began from", async () => {
+    await cut();
+    const at = server();
+    stops();
+    await press("Stop");
+    await pass(100);
+    expect(at.text).toBe(TYPED);
+    expect(sendStop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }), expect.anything(), undefined);
+    expect(dropped()).toBeNull();
+  });
+
   const stops = () => vi.mocked(sendStop).mockResolvedValue({ ok: true, value: { durationSeconds: 3600, discarded: false } });
 
   it("sends what was typed while a resend was on its way, without a read first", async () => {
@@ -488,9 +493,12 @@ describe("a description whose save failed (CLK-483)", () => {
 
   it("is not carried by Stop over one changed elsewhere, and can still be copied", async () => {
     await cut();
-    reachable("Theirs");
-    vi.mocked(sendStop).mockResolvedValue({ ok: true, value: { durationSeconds: 3600, discarded: false } });
+    const at = server("Theirs");
+    await pass(5_100); // a read finds the other description
+    stops();
     await press("Stop");
+    await pass(0);
+    expect(at.text).toBe("Theirs");
     expect(sendStop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }), expect.anything(), undefined);
     expect(dropped()).toContain(TYPED);
   });
@@ -502,9 +510,10 @@ describe("a description whose save failed (CLK-483)", () => {
     await pass(3_000);
     expect(description().value).toBe(TYPED);
     expect(note()).toMatch(/isn't saved/);
-    reachable();
+    vi.mocked(updateTimerAction).mockClear();
+    const at = server();
     await pass(5_000);
-    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: TYPED });
+    expect(at.text).toBe(TYPED);
     expect(note()).toBeNull();
   });
 
@@ -530,7 +539,7 @@ describe("a description whose save failed (CLK-483)", () => {
   });
 
   it("stays after a read when the server refused the text itself, and is not sent again by itself", async () => {
-    reachable();
+    server();
     vi.mocked(updateTimerAction).mockResolvedValue({ ok: false, code: "invalid", error: "Description can be at most 3000 characters." });
     render(bar(snapshot(timer())));
     type(TYPED);
@@ -542,7 +551,7 @@ describe("a description whose save failed (CLK-483)", () => {
   });
 
   it("does not hold up Stop when the server refused the text, and can still be copied", async () => {
-    reachable();
+    server();
     vi.mocked(updateTimerAction).mockResolvedValue({ ok: false, code: "invalid", error: "Too long." });
     vi.mocked(sendStop).mockResolvedValue({ ok: true, value: { durationSeconds: 3600, discarded: false } });
     render(bar(snapshot(timer())));
@@ -592,10 +601,10 @@ describe("a description whose save failed (CLK-483)", () => {
     await pass(800); // every action is refused
     expect(description().value).toBe(TYPED);
     expect(note()).toMatch(/isn't saved/);
-    reachable();
+    server();
     await pass(5_000);
     expect(description().value).toBe(TYPED);
-    expect(updateTimerAction).toHaveBeenLastCalledWith("a", { description: TYPED });
+    expect(updateTimerAction).toHaveBeenLastCalledWith("a", again(TYPED));
     expect(note()).toBeNull();
   });
 });

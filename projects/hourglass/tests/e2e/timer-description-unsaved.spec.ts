@@ -68,3 +68,40 @@ test("can still be copied when the timer has ended meanwhile", async ({ page, db
   await dropped.getByRole("button", { name: "Dismiss" }).click();
   await expect(dropped).toHaveCount(0);
 });
+
+test("keeps what was typed while the resend was on its way", async ({ page, db, workspace }) => {
+  const id = await typeOffline(page, db, workspace);
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  let resent = () => {};
+  const resend = new Promise<void>((done) => (resent = done));
+  await page.route("**/tracker", async (route) => {
+    if (!(route.request().postData() ?? "").includes(TYPED)) return route.continue();
+    resent();
+    await held;
+    await route.continue();
+  });
+  await page.context().setOffline(false);
+  await resend;
+
+  await description(page).fill(`${TYPED}, and more`);
+  await description(page).blur();
+  release();
+  await expect.poll(() => stored(db, id)).toBe(`${TYPED}, and more`);
+  await expect(unsaved(page)).toHaveCount(0);
+});
+
+test("is not written over one changed elsewhere by a Stop when no action gets through", async ({ page, db, workspace }) => {
+  const id = await typeOffline(page, db, workspace);
+  // Reads and saves are actions and get no answer; the Stop is a route of its own.
+  await page.route("**/tracker", (route) => (route.request().headers()["next-action"] ? route.abort() : route.continue()));
+  await db`update time_entries set description = 'Written in another tab' where id = ${id}`;
+  await page.context().setOffline(false);
+  await bar(page).getByRole("button", { name: "Stop" }).click();
+
+  const dropped = page.getByTestId("timer-description-dropped");
+  await expect(dropped).toContainText("may not have been saved");
+  await expect(dropped).toContainText(TYPED);
+  await expect.poll(async () => (await db`select ended_at from time_entries where id = ${id}`)[0]!.ended_at).not.toBeNull();
+  expect(await stored(db, id)).toBe("Written in another tab");
+});

@@ -24,7 +24,7 @@ import { stopAndCheck } from "./stop-and-check";
 import { type Clock, systemClock, useElapsedSeconds } from "./use-elapsed";
 import { tellTimerTaken, useTimerRunning } from "./timer-running";
 import { TimerToast } from "./timer-toast";
-import { UnsavedDescriptionNote, useUnsavedDescription } from "./unsaved-description";
+import { UnsavedDescriptionNote, unwritten, useUnsavedDescription } from "./unsaved-description";
 import { useStickyBar } from "./use-sticky-bar";
 import { useStillRuns } from "./use-still-runs";
 import { timerTitle, useTabTitle } from "./use-tab-title";
@@ -130,7 +130,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     const { id, description } = shown.timer;
     if (running?.id !== id) {
       descriptionUnsaved.current = false; // its timer has ended, here or elsewhere
-      return unsaved.drop(description, true);
+      return unsaved.drop({ text: description, sure: true });
     }
     const next = unsaved.heard(running.description, description);
     if (next === "saved") descriptionUnsaved.current = false;
@@ -248,13 +248,13 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   const descriptionFailed = (id: string, r: Refused) => {
     const b = barRef.current;
     if (b.phase !== "running" || b.timer.id !== id) {
-      // A Stop pressed meanwhile carried this text itself.
-      if (r.code !== "not_found" || pressedOn.current !== id) reportAndResync(r, id);
+      // A Stop pressed meanwhile answers for this text itself.
+      if (pressedOn.current !== id || (r.code !== "not_found" && r.description === undefined)) reportAndResync(r, id);
       return;
     }
     if (descriptionsOnTheirWay.current > 0) return; // a newer text is on its way, and its answer says what is unsaved
     descriptionUnsaved.current = r.code !== "not_found";
-    if (r.code === "not_found") unsaved.drop(b.timer.description, true);
+    if (r.code === "not_found") unsaved.drop({ text: b.timer.description, sure: true });
     else unsaved.failed(r);
     if (r.code === "not_found" || r.code === "other_workspace") reportAndResync(r, id);
   };
@@ -265,9 +265,9 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     if (!descriptionUnsaved.current || b.phase !== "running" || !b.timer.id) return;
     descriptionUnsaved.current = false;
     const { id, description } = b.timer;
-    unsaved.sending(description);
+    const over = unsaved.sending(description);
     descriptionsOnTheirWay.current++;
-    const r = await updateTimer(id, { description });
+    const r = await updateTimer(id, { description, over });
     descriptionsOnTheirWay.current--;
     if (r.ok) return unsaved.saved(r.value.description);
     descriptionFailed(id, r);
@@ -276,13 +276,9 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     sendNow.current = sendDescription;
   });
 
+  // A text the person was told is over another one waits for their next edit or Enter.
   const saveDescription = async () => {
-    const why = unsaved.why();
-    if (why === "changed") return; // until the person edits on or presses Enter
-    if (why !== "no-answer") return sendDescription();
-    // After no answer a read comes first: another description may have been written meanwhile.
-    clearTimeout(saveTimer.current);
-    await refresh();
+    if (unsaved.why() !== "changed") await sendDescription();
   };
 
   const start = async () => {
@@ -332,16 +328,21 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     }
   };
 
-  /** Shows a timer whose Stop failed again. `text`: what that Stop carried, which may not have been saved either. */
-  const putBack = (press: StopIntent, timer: Timer, text: string | undefined, r: Refused) => {
+  /**
+   * Shows a timer whose Stop failed again. `text`: what that Stop carried, which may not have been saved either.
+   * `lost`: what went ahead of it and wasn't written.
+   */
+  const putBack = (press: StopIntent, timer: Timer, r: Refused, { text, lost }: { text?: string; lost: Awaited<ReturnType<typeof unwritten>> }) => {
     const refused = r.code === "other_workspace";
     pressedOn.current = null; // that Stop is over, so an edit from now on that finds the timer stopped has to say so
     if (hasTyped(barRef.current)) {
-      if (text !== undefined) unsaved.drop(text, false);
+      const typed = text ?? lost?.text;
+      if (typed !== undefined) unsaved.drop({ text: typed, sure: false });
       return setOldStillRuns(refused ? null : "maybe"); // what was typed since stays, and Start replaces the old timer
     }
     unconfirmedStop.current = null;
-    descriptionUnsaved.current = text !== undefined;
+    descriptionUnsaved.current = text !== undefined || !!lost;
+    if (lost) unsaved.restore(lost.held);
     if (text !== undefined) {
       unsaved.sending(text);
       unsaved.failed(r);
@@ -352,27 +353,33 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   };
 
   /** Stops `timer`. One sent `again` after a reload can find that the first send got through. */
-  const stopTimer = async (press: StopIntent, timer: Timer, { description, again, unheard }: { description?: string; again?: boolean; unheard?: boolean } = {}) => {
+  const stopTimer = async (press: StopIntent, timer: Timer, { description, ahead, again }: { description?: string; ahead?: Parameters<typeof unwritten>[0]; again?: boolean } = {}) => {
     unconfirmedStop.current = press;
     pressedOn.current = press.id;
     elsewhere.close();
     stopIntent.set(press);
     let text = description;
     const r = await track(async () => {
-      // A save of it got no answer, so nothing says yet that the timer still has the description the edit began from.
-      if (unheard && text !== undefined) text = await unsaved.forStop(press.id, text);
-      const answer = await stopAndCheck(press, clock, text);
+      let answer = await stopAndCheck(press, clock, text);
+      // A text the server refuses is no reason to leave the timer running.
+      if (!answer.ok && answer.code === "invalid" && text !== undefined) {
+        unsaved.drop({ text, sure: true, reason: answer.error });
+        text = undefined;
+        answer = await stopAndCheck(press, clock, text);
+      }
       if (!answer.ok && answer.code !== "not_found") await stopIntent.abandon(press);
       return answer;
     });
+    const lost = ahead ? await unwritten(ahead) : null;
     const waitedOn = unconfirmedStop.current === press; // else a Start took over the old timer
     foundAgain.current = !r.ok && r.code === "other_workspace" ? "yes" : "maybe";
     if (r.ok || r.code === "not_found") {
       if (waitedOn) unconfirmedStop.current = null;
       stopIntent.clear(press);
       if (!r.stale) router.refresh();
-      if (!r.ok && text !== undefined) unsaved.drop(text, false);
-    } else if (waitedOn) putBack(press, timer, text, r);
+      if (!r.ok && text !== undefined) unsaved.drop({ text, sure: false });
+      if (lost) unsaved.drop(lost);
+    } else if (waitedOn) putBack(press, timer, r, { text, lost });
     if (!again) setPending(null);
     if (!r.ok || r.value.discarded) releaseList();
     if (r.ok) return notify("info", r.value.discarded ? NOTHING_SAVED : `Saved ${fmt.duration(r.value.durationSeconds ?? 0)}.`);
@@ -390,18 +397,15 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     const b = barRef.current;
     if (pending || b.phase !== "running" || !b.timer.id) return;
     clearTimeout(saveTimer.current);
-    const why = unsaved.why();
-    // A text the server refused, or one the person was told is over another, stays out of the Stop and in the message.
-    const heldBack = why === "changed" || why === "invalid";
-    const carried = !heldBack && (descriptionUnsaved.current || descriptionsOnTheirWay.current > 0);
-    if (heldBack) unsaved.drop(b.timer.description, true);
-    unsaved.release();
+    const { id, description } = b.timer;
+    const typed = descriptionUnsaved.current || descriptionsOnTheirWay.current > 0 ? description : undefined;
+    const taken = unsaved.takeForStop(typed, (text, over) => updateTimer(id, { description: text, over }));
     descriptionUnsaved.current = false;
     setEditingStart(false);
     setPending("stop");
     setBar({ phase: "idle", draft: EMPTY_DRAFT });
     billableTouched.current = false;
-    await stopTimer({ id: b.timer.id, clickedAt: clock.now() }, b.timer, { description: carried ? b.timer.description : undefined, unheard: why === "no-answer" });
+    await stopTimer({ id, clickedAt: clock.now() }, b.timer, { description: taken.carried, ahead: taken.ahead });
   };
 
   useEffect(() => {

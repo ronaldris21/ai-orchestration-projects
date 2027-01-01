@@ -76,7 +76,7 @@ describe("a description is written only over one the sender names (CLK-483)", ()
   async function running(description: string) {
     const { u, tabA } = await freelancer(`desc-${crypto.randomUUID().slice(0, 8)}`);
     const entry = unwrap(await as(tabA, () => te.startTimer({ description }, { expectRunning: null }))).entry;
-    const write = (next: string, over?: string[]) => as(tabA, () => te.updateRunningTimer(entry.id, { description: next, over }));
+    const write = (next: string, over?: string[]) => as(tabA, () => te.updateRunningTimer(entry.id, { description: next }, over));
     const stored = async () => (await runningOf(u))[0]!.description;
     return { write, stored };
   }
@@ -101,6 +101,13 @@ describe("a description is written only over one the sender names (CLK-483)", ()
   it("writes over anything when the sender names none", async () => {
     const { write, stored } = await running("Theirs");
     expect((await write("Mine")).ok).toBe(true);
+    expect(await stored()).toBe("Mine");
+  });
+
+  it("compares a stored text that was never normalised the same way", async () => {
+    const { write, stored } = await running("Deep work");
+    await db.update(timeEntries).set({ description: "  Imported  " }).where(eq(timeEntries.description, "Deep work"));
+    expect((await write("Mine", ["Imported"])).ok).toBe(true);
     expect(await stored()).toBe("Mine");
   });
 

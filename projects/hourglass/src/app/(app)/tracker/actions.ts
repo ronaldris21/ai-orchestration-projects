@@ -72,10 +72,11 @@ export async function startTimerAction(
 
 export async function updateTimerAction(
   id: string,
-  patch: { description?: string; billable?: boolean; projectId?: string | null; tags?: TagChange },
+  patch: { description?: string; billable?: boolean; projectId?: string | null; tags?: TagChange; over?: string[] },
 ): Promise<TimerActionResult<RunningTimer>> {
   if (!isUuid(id)) return NOT_RUNNING;
-  const r = await updateRunningTimer(id, patch);
+  const { over, ...change } = patch;
+  const r = await updateRunningTimer(id, change, over);
   return r.ok ? runningAfter(r.value.id) : failure(r);
 }
 
