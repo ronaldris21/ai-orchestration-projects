@@ -1,13 +1,29 @@
 #!/usr/bin/env bash
-# ai-next-id <tickets-dir> [slug]  -> prints the next free ticket ID and reserves it.
+# ai-next-id [tickets-dir] [slug]  -> prints the next free ticket ID and reserves it.
 # Every agent that creates a ticket takes its ID from here, never from "highest + 1" (CLK-181, 182 and 203
 # were each taken twice by agents that read the directory at the same moment).
+# Without a tickets-dir (left out, or empty as "$AI_SETUP_TICKETS" is before a session knows the project) the tracker is
+# the one of the project that holds the current folder. Where that project's tracker and AI_SETUP_TICKETS differ, an ID
+# would go into AI_SETUP_TICKETS' one only by mistake: refused, naming both, for an empty tickets-dir and for that one.
 # Needs only POSIX tools and bash 3.2+ (no jq, no BSD or GNU stat). Under a mkdir lock it picks max(highest ID in <dir> and <dir>/archive, <dir>/.last-id) + 1, then creates
 # <dir>/<ID>-<slug>.md as a stub (slug defaults to "reserved"). Write the real ticket over that path.
 # The prefix is ticketPrefix in <dir>/../config.json; without one, the prefix the existing tickets share.
-# Exit 0 with the ID on stdout; 2 on usage or no prefix; 3 when the lock cannot be taken.
+# Exit 0 with the ID on stdout; 2 on usage, a refused tracker or no prefix; 3 when the lock cannot be taken.
 set -euo pipefail
-dir="${1:?usage: ai-next-id <tickets-dir> [slug]}"; slug="${2:-reserved}"
+dir="${1:-}"; slug="${2:-reserved}"
+. "$(cd "$(dirname "$0")" && pwd)/_ai-lib.sh"
+canon() { (cd "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"; }
+here=""
+if ai_locate "$PWD"; then here=$(canon "$AI_TICKETS"); fi
+env=${AI_SETUP_TICKETS:-}
+if [ -n "$env" ] && [ -n "$here" ] && [ "$(canon "$env")" != "$(canon "$here")" ]; then
+  if [ -z "$dir" ] || [ "$(canon "$dir")" = "$(canon "$env")" ]; then
+    echo "ai-next-id: AI_SETUP_TICKETS is $env, but the current folder's tracker is $here. Nothing was reserved: unset AI_SETUP_TICKETS, or run this in the folder of the project you mean." >&2
+    exit 2
+  fi
+fi
+dir=${dir:-${here:-$env}}
+[ -n "$dir" ] || { echo "ai-next-id: no tracker: run it in a project folder (one with .ai-setup/config.json), or pass the tickets folder" >&2; exit 2; }
 [ -d "$dir" ] || { echo "ai-next-id: $dir is not a directory" >&2; exit 2; }
 dir=$(cd "$dir" && pwd)
 slug=$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
