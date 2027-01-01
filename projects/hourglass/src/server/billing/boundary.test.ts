@@ -86,7 +86,12 @@ describe("the scans see what they should", () => {
     [`${SERVER}provider.ts`, "../billing-notes", false],
     [`${SERVER}providers/fake.ts`, "../../auth", false],
     [`${SERVER}providers/fake.ts`, "..", false],
+    [`${SERVER}providers/fake.ts`, "../", false],
+    [`${SERVER}providers/fake.ts`, "../index", false],
+    [`${SERVER}providers/fake.ts`, "../index.ts", false],
     [`${SERVER}providers/fake.ts`, "@/server/billing", false],
+    [`${SERVER}providers/fake.ts`, "@/server/billing/index", false],
+    [`${SERVER}provider.ts`, "./index", false],
   ])("in %s, %s is allowed: %s", (file, spec, allowed) => {
     expect(foreignImports(`import { a } from "${spec}";`, file)).toEqual(allowed ? [] : [spec]);
   });
