@@ -2,6 +2,26 @@
 
 One row per threat, with the control that stops it and the test that fails if the control is removed. Add a row when a ticket adds or changes a trust boundary.
 
+## How we know who you are
+
+**The browser holds a key, not an identity.** The session cookie is a random value with a signature (HMAC with `BETTER_AUTH_SECRET`). A page, server action or route handler that needs to know who is calling asks `getSession()`, mostly through `getContext()`: better-auth checks the signature, then looks the value up in the `session` table and refuses one that is not there or has expired. `getContext()` then reads the workspace and the **role from the database** (`resolveMembership`). The session row notes which workspace is active, and that counts only while you are a member of it. Once you are signed in, your user id and your role are never taken from anything else the browser sends. For sign-in, `src/proxy.ts` only looks whether a session cookie is there, to choose a page; that grants nothing.
+
+**Why this is at least as strong as a verified JWT.** A JWT is a statement the browser carries, believed until it expires. Ours is asked of the database again each time:
+
+| | verified JWT | our session |
+|---|---|---|
+| forging | needs the signing key | needs the secret **and** a value that is in the table |
+| log out, password change | the token stays good until it expires, or needs a list of withdrawn tokens | the session row is gone, so the next request with it is refused |
+| role change, removal from a workspace | the token keeps the old role until it expires | the role is read again, so the next request gets the new one, or none |
+| a mistake in checking | decoding instead of verifying lets anybody in | the cookie carries no claims to decode |
+| cost | no query | a few indexed queries on each signed-in request: the session, its user, the membership |
+
+better-auth's `cookieCache` would put a copy of the session in the browser and believe it for a while without asking the table, so a session that was ended would still be accepted until the copy expires. It stays off.
+
+**Tokens from others are verified, never only decoded.** The app accepts no signed token that somebody else issued: it has no sign-in through another provider and mounts none of better-auth's HTTP routes. Invite links and the other tokens the app hands out itself are random values that we look up, not signed statements. Before a signed token from outside is accepted, such as a provider's ID token, its signature (with a fixed algorithm), issuer, audience and expiry must be verified, and its nonce when it signs somebody in. If another service ever has to trust us without our database, it should get a short-lived signed token and verify the same things.
+
+`tests/unit/token-decoding.test.ts` refuses code in `src/` that decodes a token without verifying it, the better-auth settings that would bring such code in or keep a session in the browser, and its code, phone and magic-link sign-in plugins. The test's header says what it cannot see.
+
 ## Role changes and member removal (CLK-190)
 
 Rule (`memberChangeDenied` in `src/server/roles.ts`, one function for the server and the Team page): only the owner changes or removes admins. Admins change and remove members, and may step down or leave themselves. Nobody changes or removes the owner, and nobody grants ownership.
@@ -85,3 +105,11 @@ It is a route because Next runs a tab's server actions one at a time: a Stop wou
 | body | A large or malformed body | Read only for a signed-in caller, parsed by a strict schema | "asks who is calling before it reads the body"; "answers 400"; `tests/integration/garbage-input.test.ts` |
 
 Accepted: a browser clock moved forward while the page is open can let a late Stop through, until a `late` answer or a page load corrects it. Other answers don't: the page keeps the largest difference it has seen.
+
+## Last workspace (CLK-400)
+
+Rule: the browser remembers, per person, the workspace they last chose (cookie `hourglass-<env>.last_workspace`: ids only, at most 5 people, kept after log out). Login copies it into the new session once, if the person is a member then. The session row alone decides after that.
+
+| area | threat | control | test (`tests/integration/last-workspace.test.ts`) |
+|---|---|---|---|
+| login | An edited cookie, another person's entry on a shared computer, or a workspace the person has left, opens a workspace that is not theirs | Looked up by the id that just signed in, and set in one statement that requires that person's membership; every request checks it again (`resolveMembership`) | "a workspace the person is not in is never opened" |
