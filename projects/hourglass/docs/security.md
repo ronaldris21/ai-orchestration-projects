@@ -47,6 +47,21 @@ Rule: a change to rates, the currency or the workspace name is judged by the rol
 | a person's rate | It crosses a role change on the same two people and they deadlock | Both membership rows are locked in one statement ordered by `user_id` | `settings-role.test.ts` "in user_id order" (both directions) |
 | any change | A new function trusts the role read at the start of the request | It fails the unit check unless listed with its reason | `tests/unit/current-role.test.ts` |
 
+## Deleting a workspace (CLK-444)
+
+Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Nothing in the app sets the date yet.
+
+| area | threat | control | test (`tests/integration/workspace-purge.test.ts` unless named) |
+|---|---|---|---|
+| purge | It removes another workspace's rows | Every `DELETE` names the workspace, in the statement and in its subquery. The id comes only from a row whose date has passed | "leaves the other workspace as it was": digests of every table before and after |
+| purge | A workspace with no date, or a later one, is purged | Every batch reads the date again under the workspace's row lock, and every `DELETE` carries it too | "no date"; "a date in the future"; "a date … between two batches" |
+| access | A member still gets in through the active workspace, the switcher or an invite | `liveWorkspace` in every query that turns a membership or an invite into access | `tests/integration/workspace-hidden.test.ts`, one case per reader |
+| purge | A new table keeps the data of a deleted workspace | `PURGE_ORDER` and `LEFT_TO_CASCADE` together name every table with a `workspace_id` | "every table with a workspace_id is purged or left to a cascade" |
+| purge | It holds locks for long, or two processes purge at once | Batches, a 500 ms `lock_timeout`, an advisory lock, 10 s per run | "gives up on a held row"; "leaves a workspace whose row someone holds"; "while another process purges" |
+| log | A customer's text reaches the log | The line has the workspace's id, counts, the time and a sanitized error | `src/lib/error-log.test.ts` "workspacePurgeLine" |
+
+Accepted: after a rollback to a version that does not know the column, a hidden workspace is visible again until the next deploy, and nothing is purged meanwhile.
+
 ## Stop (CLK-354)
 
 Rule: `POST /tracker/stop` (`src/app/(app)/tracker/stop/route.ts`) checks the origin, then the session, then the body, and only then acts. It stops the caller's own running timer in the session's workspace, and refuses a request that was over 5 s on its way.

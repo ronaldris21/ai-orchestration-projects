@@ -63,6 +63,7 @@
     "src/server/rates.ts",
     "src/server/entry-amounts.ts",
     "src/server/tombstone-purge.ts",
+    "src/server/workspace-purge.ts",
     ".github/",
     "scripts/lib/ci-record.ts",
     "ai-setup/bin/ai-guard",
