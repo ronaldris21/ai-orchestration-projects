@@ -368,7 +368,7 @@ describe("tags changed while Start is on its way (CLK-433)", () => {
     let answer!: (r: Awaited<ReturnType<typeof startTimerAction>>) => void;
     vi.mocked(startTimerAction).mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)));
     vi.mocked(updateTimerAction).mockReset().mockResolvedValue({ ok: true, value: timer({ tags: [URGENT] }) });
-    render(bar(IDLE));
+    render(bar(snapshot(null))); // its own render: IDLE was shown by an earlier test
     await press("Toggle Design");
     await press("Start");
     await press("Toggle Design");

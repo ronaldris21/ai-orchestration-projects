@@ -47,12 +47,18 @@ const sameRefs = (a: Refs, b: Refs) => a.project?.id === b.project?.id && a.tags
 const fromServer = (r: RunningTimer): Timer => ({ ...r, startedAt: Date.parse(r.startedAt) });
 const hasTyped = (b: Bar) => b.phase === "idle" && !!(b.draft.description || b.draft.billable || b.draft.project || b.draft.tags.length);
 
+/** The server's renders of the page that a bar has had. */
+const hadRenders = new WeakSet<TimerSnapshot>();
+
 /** `stopping` is a timer this browser told to stop without hearing back (see stop-intent.ts). */
 type Props = { initial: TimerSnapshot; stopping?: StopIntent; timeZone: string; userId: string; clock?: Clock };
 
 export function TimerBar({ initial, stopping, timeZone, userId, clock = systemClock }: Props) {
   const [mode, setMode] = useTrackerMode(userId);
   const manual = mode === "manual";
+  // A bar that appears with a render one already had shows a page the router kept (Back, Forward): it is old.
+  const [kept] = useState(() => hadRenders.has(initial));
+  useEffect(() => void hadRenders.add(initial), [initial]);
   const [resumeStop] = useState(() => (stopping && initial.running?.id === stopping.id && !stopIntent.isAbandoned(stopping) ? stopping : null));
   const [bar, setBar] = useState<Bar>(() =>
     initial.running && !resumeStop ? { phase: "running", timer: fromServer(initial.running) } : { phase: "idle", draft: EMPTY_DRAFT },
@@ -178,13 +184,14 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     window.addEventListener("focus", onVisible);
     window.addEventListener(TIMER_CHANGED, onVisible);
     const poll = window.setInterval(onVisible, POLL_MS);
+    if (kept) onVisible();
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
       window.removeEventListener(TIMER_CHANGED, onVisible);
       window.clearInterval(poll);
     };
-  }, [refresh]);
+  }, [refresh, kept]);
 
   const confirmedId = (): string | null => {
     const b = barRef.current;
