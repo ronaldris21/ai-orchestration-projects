@@ -55,7 +55,8 @@ export async function receiveWebhook(d: BillingDeps, body: Uint8Array, headers: 
   return stored.length > 0 ? "stored" : "repeat";
 }
 
-type Claimed = { eventId: string; subscriptionId: string; attempts: number };
+/** `lease` is text, because a Date drops the microseconds. */
+type Claimed = { eventId: string; subscriptionId: string; attempts: number; lease: string };
 
 /** Takes the event that is due longest, in one statement. Until the lease ends nobody else takes it. */
 async function claimNext(d: BillingDeps): Promise<Claimed | undefined> {
@@ -72,16 +73,19 @@ async function claimNext(d: BillingDeps): Promise<Claimed | undefined> {
     .set({ attempts: sql`${t.attempts} + 1`, dueAt: ahead(LEASE) })
     .where(and(mine, eq(t.eventId, due)))
     // An event without a subscription is stored finished.
-    .returning({ eventId: t.eventId, subscriptionId: sql<string>`${t.subscriptionId}`, attempts: t.attempts });
+    .returning({ eventId: t.eventId, subscriptionId: sql<string>`${t.subscriptionId}`, attempts: t.attempts, lease: sql<string>`${t.dueAt}::text` });
   return claimed;
 }
 
-/** False when somebody else took the event after this claim: then it changes nothing. */
+/**
+ * False when somebody else took the event after this claim: then it changes nothing. The number of the try isn't enough
+ * to know that, because an event that is sent again starts at 0.
+ */
 async function settle(d: BillingDeps, e: Claimed, set: PgUpdateSetSource<typeof t>): Promise<boolean> {
   const rows = await d.db
     .update(t)
     .set(set)
-    .where(and(eq(t.provider, d.provider.id), eq(t.eventId, e.eventId), isNull(t.finishedAt), eq(t.attempts, e.attempts)))
+    .where(and(eq(t.provider, d.provider.id), eq(t.eventId, e.eventId), isNull(t.finishedAt), eq(t.attempts, e.attempts), eq(t.dueAt, sql`${e.lease}::timestamptz`)))
     .returning({ eventId: t.eventId });
   return rows.length > 0;
 }

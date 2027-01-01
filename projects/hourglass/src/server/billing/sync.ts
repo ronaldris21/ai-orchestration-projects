@@ -28,11 +28,11 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const codeOf = (e: unknown) => (e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : "");
 
-/** A failure in our words. Of a database error only its class counts: the message can carry what was written. */
+/** A failure in our words. Of a database error only its five-character code: the message can carry what was written. */
 export function failureCode(err: unknown): string {
   if (err instanceof ProviderError) return err.code;
   // drizzle wraps the database's own error.
-  const state = [err, err instanceof Error ? err.cause : null].map(codeOf).find((code) => /^[0-9A-Z]{5}$/.test(code));
+  const state = [err, err instanceof Error ? err.cause : null].map(codeOf).find((code) => /^(?=.*\d)[0-9A-Z]{5}$/.test(code));
   return state ? `sqlstate-${state}` : "internal";
 }
 
