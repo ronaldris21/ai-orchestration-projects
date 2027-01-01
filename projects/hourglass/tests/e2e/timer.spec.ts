@@ -125,12 +125,15 @@ test("two tabs: each follows the other on focus", async ({ page, context }) => {
   await confirmedRunning(page);
 
   await other.bringToFront();
+  await other.evaluate(() => window.dispatchEvent(new Event("focus"))); // not left to the browser: the next poll is 30 s away
   await expect(stopButton(other)).toBeVisible({ timeout: 10_000 });
   await expect(description(other)).toHaveValue("Shared timer");
 
   await stopButton(other).click();
   await expect(startButton(other)).toBeVisible();
+  await expect(bar(other)).toHaveAttribute("aria-busy", "false"); // the server has answered the Stop: one read is all this tab gets
   await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(startButton(page)).toBeVisible({ timeout: 10_000 });
   await expect(page).toHaveTitle("Time tracker · Hourglass");
 });
@@ -282,7 +285,7 @@ test("a stale tab's Stop doesn't stop the newer timer another tab started", asyn
   await confirmedRunning(page);
 
   // A frozen clock also stalls React's streamed Suspense reveal and transitions (setTimeout, rAF), so the tab runs again
-  // for the click. The next poll is 5 s of its own time away.
+  // for the click. The next poll is 30 s of its own time away.
   await stale.clock.resume();
   await stopButton(stale).click();
   await expect(stale.getByTestId("timer-toast")).toHaveText("A different timer is running now.");

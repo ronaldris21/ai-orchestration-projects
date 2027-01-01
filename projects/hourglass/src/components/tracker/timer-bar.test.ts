@@ -84,7 +84,7 @@ describe("a refused Stop", () => {
     expect(description().value).toBe("Deep work");
     expect(said()).toBe(IN_ACME);
 
-    await pass(60_000); // twelve reads, all refused
+    await pass(60_000); // two reads, all refused
     expect(state()).toBe("running");
     expect(said()).toBe(IN_ACME);
     expect(router.refresh).not.toHaveBeenCalled();
@@ -130,7 +130,7 @@ describe("a refused Stop", () => {
     type("Next thing");
     await pass(1_000);
     vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer())); // back in Acme, through the other tab
-    await pass(5_000);
+    await pass(30_000);
     expect(description().value).toBe("Next thing");
     expect(said()).toBe(REPLACES_IT); // the only one: a second would throw
 
@@ -145,7 +145,7 @@ describe("a refused Stop", () => {
     await pass(1_000);
     await press("Dismiss");
     vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
-    await pass(5_000);
+    await pass(30_000);
     expect(said()).toBe(REPLACES_IT);
   });
 
@@ -175,7 +175,7 @@ describe("a refused Stop", () => {
     await pass(0);
     expect(description().value).toBe("Next thing");
     vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
-    await pass(5_000);
+    await pass(30_000);
     expect(screen.getByTestId("timer-still-running").textContent).toBe(REPLACES_IT);
   });
 
@@ -185,7 +185,7 @@ describe("a refused Stop", () => {
     await pass(1_000);
     expect(said()).toBe(IN_ACME);
     vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
-    await pass(5_000);
+    await pass(30_000);
     expect(said()).toBeNull();
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   });
@@ -305,7 +305,7 @@ it("a refused Start keeps the draft and reads nothing", async () => {
 
 it("a refused read, by the clock or on focus, changes nothing and says nothing", async () => {
   render(bar(snapshot(timer())));
-  await pass(5_000);
+  await pass(30_000);
   await act(async () => void window.dispatchEvent(new Event("focus")));
   expect(getTimerAction).toHaveBeenCalledTimes(2);
   expect(state()).toBe("running");

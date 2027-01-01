@@ -29,7 +29,7 @@ import { useStillRuns } from "./use-still-runs";
 import { timerTitle, useTabTitle } from "./use-tab-title";
 import { useTrackerMode } from "./use-tracker-mode";
 
-const POLL_MS = 5_000;
+const POLL_MS = 30_000;
 const SAVE_DEBOUNCE_MS = 800;
 const TOAST_MS = 5_000;
 const EDIT_CAME_TOO_LATE = "Your last change wasn't saved: the timer had already stopped. Edit the entry in the list.";
@@ -99,7 +99,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
 
   const notify = useCallback((kind: Toast["kind"], text: string, about?: string) => setToast({ kind, text, key: Date.now(), about }), []);
 
-  /** Reads again what was missed once no edit is on its way, for what else shows the timer: the next poll is up to 5 s off. */
+  /** Reads again what was missed once no edit is on its way, for what else shows the timer: the next poll is up to 30 s off. */
   const readMissed = useCallback(() => {
     if (!missedRead.current || inflight.current > 0) return;
     missedRead.current = false;
