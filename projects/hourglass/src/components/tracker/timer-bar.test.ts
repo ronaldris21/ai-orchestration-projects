@@ -386,13 +386,104 @@ describe("a description whose save failed (CLK-483)", () => {
     expect(note()).toBeNull();
   });
 
-  it("is carried by Stop when the timer still has the text the edit began from", async () => {
+  it("is saved ahead of a Stop when the timer still has the text the edit began from", async () => {
     await cut();
-    reachable();
-    vi.mocked(sendStop).mockResolvedValue({ ok: true, value: { durationSeconds: 3600, discarded: false } });
+    const at = server();
+    stops();
     await press("Stop");
-    expect(sendStop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }), expect.anything(), TYPED);
+    await pass(100);
+    expect(at.text).toBe(TYPED);
+    expect(sendStop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }), expect.anything(), undefined);
     expect(dropped()).toBeNull();
+  });
+
+  /**
+   * The server's side of a description: a save is refused over one that it may not write over, and one tab's actions run
+   * one after the other. A read takes a moment. `it.wait` holds the next actions back.
+   */
+  function server(text = "Deep work") {
+    const it = { text, wait: Promise.resolve() as Promise<unknown> };
+    vi.mocked(updateTimerAction).mockImplementation((_, patch) => {
+      const { description: next, over } = patch as { description: string; over?: string[] };
+      const answer = it.wait.then(() => {
+        if (over && it.text !== next && !over.includes(it.text)) return { ok: false as const, code: "conflict" as const, error: "The description changed elsewhere.", description: it.text };
+        it.text = next;
+        return saved(next);
+      });
+      it.wait = answer;
+      return answer;
+    });
+    vi.mocked(getTimerAction).mockImplementation(async () => {
+      const found = snapshot(timer({ description: it.text }));
+      await new Promise((done) => setTimeout(done, 100));
+      return found;
+    });
+    return it;
+  }
+  const stops = () => vi.mocked(sendStop).mockResolvedValue({ ok: true, value: { durationSeconds: 3600, discarded: false } });
+
+  it("sends what was typed while a resend was on its way, without a read first", async () => {
+    await cut();
+    const at = server();
+    let land = () => {};
+    at.wait = new Promise<void>((done) => (land = done));
+    await pass(5_100); // a read finds the server again, and the typed text goes once more
+    type(`${TYPED}, done`);
+    await pass(800);
+    land();
+    await pass(1_000);
+    expect(at.text).toBe(`${TYPED}, done`);
+    expect(note()).toBeNull();
+  });
+
+  it("is not written over one changed elsewhere that this tab never read", async () => {
+    render(bar(snapshot(timer())));
+    const at = server("Theirs");
+    type(TYPED);
+    await pass(800);
+    expect(at.text).toBe("Theirs");
+    expect(description().value).toBe(TYPED);
+    expect(note()).toContain("Theirs");
+    fireEvent.keyDown(description(), { key: "Enter" });
+    await pass(0);
+    expect(at.text).toBe(TYPED);
+    expect(note()).toBeNull();
+  });
+
+  it("is not written over one changed elsewhere by a Stop, also when no read gets through", async () => {
+    await cut();
+    const at = server("Theirs");
+    vi.mocked(getTimerAction).mockImplementation(lost);
+    stops();
+    await press("Stop");
+    await pass(3_000);
+    expect(sendStop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }), expect.anything(), undefined);
+    expect(at.text).toBe("Theirs");
+    expect(dropped()).toContain(TYPED);
+    expect(dropped()).toContain("changed elsewhere");
+  });
+
+  it("can be copied when neither the save ahead of the Stop nor a read got an answer", async () => {
+    await cut();
+    stops();
+    await press("Stop");
+    await pass(3_000);
+    expect(sendStop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }), expect.anything(), undefined);
+    expect(dropped()).toContain(TYPED);
+    expect(dropped()).toContain("may not have been saved");
+  });
+
+  it("does not keep a timer running when Stop refuses the text, and can be copied", async () => {
+    render(bar(snapshot(timer())));
+    vi.mocked(sendStop).mockResolvedValueOnce({ ok: false, code: "invalid", error: "Too long." });
+    stops();
+    type(TYPED);
+    await press("Stop");
+    await pass(0);
+    expect(state()).toBe("idle");
+    expect(sendStop).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a" }), expect.anything(), undefined);
+    expect(dropped()).toContain(TYPED);
+    expect(dropped()).toContain("Too long.");
   });
 
   it("is not carried by Stop over one changed elsewhere, and can still be copied", async () => {

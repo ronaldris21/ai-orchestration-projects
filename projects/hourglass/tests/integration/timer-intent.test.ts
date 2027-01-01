@@ -72,6 +72,45 @@ async function freelancer(label: string) {
   return { u, ws, tabA: await session(u, ws), tabB: await session(u, ws) };
 }
 
+describe("a description is written only over one the sender names (CLK-483)", () => {
+  async function running(description: string) {
+    const { u, tabA } = await freelancer(`desc-${crypto.randomUUID().slice(0, 8)}`);
+    const entry = unwrap(await as(tabA, () => te.startTimer({ description }, { expectRunning: null }))).entry;
+    const write = (next: string, over?: string[]) => as(tabA, () => te.updateRunningTimer(entry.id, { description: next, over }));
+    const stored = async () => (await runningOf(u))[0]!.description;
+    return { write, stored };
+  }
+
+  it("refuses over another one, says which it is and writes nothing", async () => {
+    const { write, stored } = await running("Theirs");
+    expect(await write("Mine", ["Deep work", "Deep wo"])).toMatchObject({ ok: false, code: "conflict", description: "Theirs" });
+    expect(await stored()).toBe("Theirs");
+  });
+
+  it("writes over any of the named ones, compared as a description is stored", async () => {
+    const { write, stored } = await running("Deep work");
+    expect((await write("Mine", ["gone", "  Deep work "])).ok).toBe(true);
+    expect(await stored()).toBe("Mine");
+  });
+
+  it("is content when the text is there already", async () => {
+    const { write } = await running("Mine");
+    expect((await write(" Mine ", ["Deep work"])).ok).toBe(true);
+  });
+
+  it("writes over anything when the sender names none", async () => {
+    const { write, stored } = await running("Theirs");
+    expect((await write("Mine")).ok).toBe(true);
+    expect(await stored()).toBe("Mine");
+  });
+
+  it("names an empty one too", async () => {
+    const { write, stored } = await running("Theirs");
+    expect((await write("Mine", [""])).ok).toBe(false);
+    expect(await stored()).toBe("Theirs");
+  });
+});
+
 describe("start and stop act on the timer the tab saw (two sessions)", () => {
   it("a stale tab's stop can't stop the newer timer another tab started", async () => {
     const { u, tabA, tabB } = await freelancer("stale-stop");
