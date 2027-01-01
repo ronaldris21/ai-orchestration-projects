@@ -41,7 +41,7 @@ export const refuse = (message: string, status: number) =>
   new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
 /** The `workspace` of a download's address: the one the page that linked to it shows. Null when it names none. */
-export const linkedWorkspace = z.string().nullable();
+export const linkedWorkspace = z.string().max(64).nullable().catch("not one");
 
 /** For the catch around a download's `getContext(link)`: 409 with the route's own words. Anything else goes on up. */
 export async function refuseLink(err: unknown, request: Request, routePath: string, words: { other: string; unnamed: string }): Promise<Response> {
