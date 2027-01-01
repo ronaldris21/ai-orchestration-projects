@@ -602,7 +602,7 @@ The facts below are from docs.stripe.com, read on 2026-12-31 for API version `20
 | `http-409`, `http-429` | the same purchase is being started twice, or too many requests | nothing: it is tried again |
 | other `http-…` | refused, or Stripe has a fault | look at the request at Stripe |
 | `bad-answer` | an answer or a signed event without the documented shape. Our copy stays as it was | check the endpoint's API version and that it sends snapshot events; then it is a bug of ours |
-| `wrong-mode` | test data in production, or the other way round | key and webhook secret are from different modes |
+| `wrong-mode` | an answer from the other mode: test data where money is real, or the other way round | the key belongs to another environment. An event of the other mode has no code: it is refused like one that isn't signed |
 | `bad-id` | an id that can't be one of Stripe's. Nothing was asked | a bug of ours |
 
 ## Security headers (CLK-84, CLK-204)
