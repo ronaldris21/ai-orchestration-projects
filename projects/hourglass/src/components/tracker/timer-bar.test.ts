@@ -333,6 +333,29 @@ describe("the bar's read on a clock (CLK-75)", () => {
     expect(getTimerAction).toHaveBeenCalledOnce();
   });
 
+  it("is not waited for when the bar appears with a page it had before, which is one the router kept for Back", async () => {
+    const page = snapshot(timer());
+    render(bar(page));
+    await pass(0);
+    expect(getTimerAction).not.toHaveBeenCalled(); // a new page is from the server just now
+    cleanup();
+    render(bar(page));
+    await pass(0);
+    expect(getTimerAction).toHaveBeenCalledOnce();
+  });
+
+  it("is not waited for either when that page came to a bar already there, as after a refresh", async () => {
+    const refreshed = snapshot(timer({ description: "Refreshed" }));
+    const { rerender } = render(bar(snapshot(timer())));
+    rerender(bar(refreshed));
+    await pass(0);
+    expect(getTimerAction).not.toHaveBeenCalled();
+    cleanup();
+    render(bar(refreshed));
+    await pass(0);
+    expect(getTimerAction).toHaveBeenCalledOnce();
+  });
+
   it("is not waited for on focus", async () => {
     render(bar(snapshot(timer())));
     await act(async () => void window.dispatchEvent(new Event("focus")));

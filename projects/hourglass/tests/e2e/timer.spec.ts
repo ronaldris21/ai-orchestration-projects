@@ -138,6 +138,21 @@ test("two tabs: each follows the other on focus", async ({ page, context }) => {
   await expect(page).toHaveTitle("Time tracker · Hourglass");
 });
 
+// Back shows the page the router kept, as the server first rendered it: here without a timer. The next poll is 30 s away.
+test("back on the tracker with Back, the bar reads the timer at once", async ({ page, db, workspace }) => {
+  await description(page).fill("First text");
+  await startButton(page).click();
+  await confirmedRunning(page);
+  await page.getByTestId("sidebar").getByRole("link", { name: "Tags" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
+  await db`update time_entries set description = 'Second text, saved', started_at = started_at - interval '1 hour' where workspace_id = ${workspace.id} and ended_at is null`;
+
+  await page.goBack();
+  await expect(description(page)).toHaveValue("Second text, saved");
+  await expect(stopButton(page)).toBeVisible();
+  await expectElapsedFromServerStart(page, db, workspace.userId);
+});
+
 test("editing the description while running saves it, debounced and on blur", async ({ page, db, workspace }) => {
   const savedDescription = async () => {
     const [row] = await db<{ description: string }[]>`select description from time_entries where user_id = ${workspace.userId} and ended_at is null`;
