@@ -68,7 +68,7 @@ Accepted: a browser clock moved forward while the page is open can let a late St
 
 ## Email (CLK-452)
 
-Rule: a message holds an address and often a link that opens an account, so nobody reads either from a log, an error, the database or a backup. `src/server/email/` builds, seals and sends; the rest of the app imports only its index.
+Rule: a message holds an address and often a link that opens an account, so nobody reads either from a log, an error, the database or a backup. `src/server/email/` builds, seals and sends; the rest of the app imports only its index. No message is stored or sent yet: the table and the worker come in the next part.
 
 | area | threat | control | test (`src/server/email/`) |
 |---|---|---|---|

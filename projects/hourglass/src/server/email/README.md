@@ -2,6 +2,8 @@
 
 Builds a message, keeps it encrypted in the database until it is sent, and sends it from a worker. It knows nothing about the product it runs in: `boundary.test.ts` fails when it does.
 
+Here so far: building a message, the settings and the sealing. The table and the worker come next (CLK-452).
+
 | file | what it does |
 |---|---|
 | `message.ts` | `renderEmail`: both parts of a message from plain text, in one layout |
