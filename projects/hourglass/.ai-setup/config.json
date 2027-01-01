@@ -29,6 +29,7 @@
     "src/db/target-guard.ts",
     "scripts/lib/db-targets.ts",
     "src/config/ports.ts",
+    "src/config/workspace-contents.ts",
     "scripts/mcp-postgres.sh",
     "scripts/hg/policy.ts",
     "scripts/hg/proxy.ts",
