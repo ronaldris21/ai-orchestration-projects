@@ -257,6 +257,14 @@ describe("consoleLine", () => {
 describe("createReportedSet", () => {
   afterEach(() => vi.useRealTimers());
 
+  it("does not take two errors for one by a digest that many share", () => {
+    const set = createReportedSet({ distinct: ["SHARED"] });
+    const first = Object.assign(new Error("first"), { digest: "SHARED" });
+    set.add(first);
+    expect(set.has(first)).toBe(true);
+    expect(set.has(Object.assign(new Error("second"), { digest: "SHARED" }))).toBe(false);
+  });
+
   it("remembers an error object, and its cause", () => {
     const set = createReportedSet();
     const inner = new Error("inner");

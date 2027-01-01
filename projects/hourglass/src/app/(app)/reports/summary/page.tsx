@@ -18,7 +18,7 @@ import { openReport, type ReportSearchParams } from "../open-report";
 export const metadata: Metadata = { title: "Summary report" };
 
 export default async function Page({ searchParams }: { searchParams: ReportSearchParams }) {
-  const { fmt, zone, asked } = await openReport(searchParams);
+  const { ctx, fmt, zone, asked } = await openReport(searchParams);
   const [options, result, chart] = await Promise.all([getReportFilterOptions(), getSummaryReport(asked), getSummaryChart(asked)]);
   // The controls show what the report applied, so ids the server dropped are left out of them.
   const params = { ...asked, filters: knownFilters(asked.filters, options) };
@@ -34,7 +34,7 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
     <SummaryUpdatingProvider>
       <SummaryNav served={params}>
         <div className="flex flex-col gap-3">
-          <SummaryFilters options={options} presets={summaryPresets(zone)} today={localDate(zone.now, fmt.timeZone)} action={<ExportLink report="summary" query={serializeSummaryParams(params)} />} />
+          <SummaryFilters options={options} presets={summaryPresets(zone)} today={localDate(zone.now, fmt.timeZone)} action={<ExportLink report="summary" query={serializeSummaryParams(params)} workspaceId={ctx.workspace.id} />} />
           <SummaryResults>
             {report.groups.length === 0 ? (
               <>

@@ -7,6 +7,9 @@ import "server-only";
 //   duration yet and is left out.
 // - Durations are integer seconds, so groups add up to the total exactly. Tag rows are the exception: an entry counts in
 //   each of its tags, so totals and the groups above a tag level are summed without the tag join.
+// - Amounts (CLK-25) are for owners and admins. A member's query has no amount columns and their report no amount keys,
+//   because readCurrency gives them no currency. Everybody else's carries, beside each amount, the billable time without
+//   a rate, so a total that is too low says so. Rules: docs/schema-contract.md, "Money".
 // - A Summary group names its largest descriptions and Postgres sums the others into one row (lib/reports/summary-cap.ts).
 import { and, eq, exists, gte, inArray, isNotNull, isNull, lt, notExists, or, sql, type SQL } from "drizzle-orm";
 import { cache } from "react";
@@ -16,6 +19,7 @@ import { getDb } from "@/db/client";
 import { clients, projects, tags, timeEntries, timeEntryTags, user, workspaceMembers } from "@/db/schema";
 import { weekStartsOn } from "@/lib/format";
 import { line } from "@/lib/input";
+import type { Amount } from "@/lib/money";
 import { chartBuckets, type ChartBucket, type ChartUnit } from "@/lib/reports/chart";
 import { MAX_EXPORT_ENTRIES } from "@/lib/reports/csv";
 import {
@@ -35,21 +39,29 @@ import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
 import { addDays, startOfLocalDay, startOfWeekDate } from "@/lib/time";
 import { listClients } from "./clients";
 import { getContext, type Context } from "./context";
-import { eachEntryPage, loadEntryViews, NEWEST_FIRST } from "./entry-refs";
+import { AMOUNT_SUM, entryAmountMinor, entryRateMinor, rateJoins, UNPRICED_SECONDS_SUM } from "./entry-amounts";
+import { eachEntryPage, loadEntryViews, NEWEST_FIRST, type Tx } from "./entry-refs";
 import { finishedRow } from "./entry-row";
 import { listProjects } from "./projects";
+import { readCurrency } from "./rates";
 import { canManageTeam } from "./roles";
 import { listTags } from "./tags";
 
+/** What a row adds up. `amount` is absent, not empty, in a member's report. */
+type Sums = { seconds: number; billableSeconds: number; amount?: Amount };
+/** The whole report's amount and the currency of every amount in it. Absent in a member's report. */
+type ReportAmounts = { currency: string; total: Amount };
 /** `folded` marks the "Other" row of a capped group: how many entries it sums. */
-export type SummaryChild = { key: string | null; label: string; color: string | null; secondary: string | null; seconds: number; billableSeconds: number; folded?: number };
+export type SummaryChild = { key: string | null; label: string; color: string | null; secondary: string | null; folded?: number } & Sums;
 export type SummaryGroup = SummaryChild & { children: SummaryChild[] };
-export type SummaryReport = { totalSeconds: number; billableSeconds: number; groups: SummaryGroup[] };
+export type SummaryReport = { totalSeconds: number; billableSeconds: number; groups: SummaryGroup[]; amounts?: ReportAmounts };
 export type SummaryBucket = ChartBucket & { seconds: number; billableSeconds: number };
 export type SummaryChart = { unit: ChartUnit; buckets: SummaryBucket[] };
 export type ReportResult<T> = { ok: true; value: T } | { ok: false; error: string };
-/** A row of the detailed report. `userName` is null for a member, who only ever sees their own time. */
-export type DetailedEntry = EntryView & { userName: string | null };
+/** One entry's rate and amount. Both null: billable without a rate. Not billable: no rate, and an amount of 0. */
+export type EntryWorth = { rateMinor: number | null; amountMinor: number | null };
+/** A row of the detailed report. A member only ever sees their own time: `userName` is null and `worth` absent. */
+export type DetailedEntry = EntryView & { userName: string | null; worth?: EntryWorth };
 /** One page of entries; `totalSeconds`, `billableSeconds` and `count` cover the whole filtered set. */
 export type DetailedReport = {
   totalSeconds: number;
@@ -59,6 +71,7 @@ export type DetailedReport = {
   pageCount: number;
   pageSize: number;
   entries: DetailedEntry[];
+  amounts?: ReportAmounts;
 };
 export const DETAIL_PAGE_SIZE = 50;
 export type ExportEntry = EntryView & { userName: string; email: string | null };
@@ -123,7 +136,25 @@ type EntryQuery = { from: string; to: string; filters?: ReportFilterState };
 export type SummaryInput = EntryQuery & { group: Group; sub: SubGroup | null };
 
 type Level = { key: string | null; label: string | null; color: string | null; secondary: string | null };
-type Row = { g: Level; s: Level; seconds: string; billable: string; folded?: number };
+type Row = { g: Level; s: Level; sums: Sums; folded?: number };
+
+/** Throws where a number would round, so an amount is exact or not shown. The message holds no amount: it is logged. */
+function toMinor(sum: string | number): number {
+  const minor = Number(sum);
+  if (!Number.isSafeInteger(minor)) throw new Error("An amount is too large to show.");
+  return minor;
+}
+
+const noTime = (currency: string | null): Sums => ({ seconds: 0, billableSeconds: 0, ...(currency === null ? {} : { amount: { minor: 0, unpricedSeconds: 0 } }) });
+
+/** `b` has an amount whenever `a` has: both come from one report, which has a currency or has none. */
+const addSums = (a: Sums, b: Sums): Sums => ({
+  seconds: a.seconds + b.seconds,
+  billableSeconds: a.billableSeconds + b.billableSeconds,
+  ...(a.amount && b.amount ? { amount: { minor: toMinor(a.amount.minor + b.amount.minor), unpricedSeconds: a.amount.unpricedSeconds + b.amount.unpricedSeconds } } : {}),
+});
+
+const amountsOf = (currency: string | null, { amount }: Sums): { amounts?: ReportAmounts } => (currency !== null && amount ? { amounts: { currency, total: amount } } : {});
 
 function byDuration(a: SummaryChild, b: SummaryChild): number {
   return (
@@ -134,43 +165,37 @@ function byDuration(a: SummaryChild, b: SummaryChild): number {
   );
 }
 
-function toChild({ key, label, color, secondary }: Level, dimension: SubGroup, seconds: number, billableSeconds: number): SummaryChild {
+function toChild({ key, label, color, secondary }: Level, dimension: SubGroup, sums: Sums): SummaryChild {
   const clientLine = dimension === "project" && key !== null ? (secondary ?? MISSING_LABELS.client) : null;
-  return { key, label: label ?? MISSING_LABELS[dimension], color, secondary: clientLine, seconds, billableSeconds };
+  return { key, label: label ?? MISSING_LABELS[dimension], color, secondary: clientLine, ...sums };
 }
 
 /** A row's line under its group. Under a client the client line is left out, and "Other" says what it holds. */
 function childOf(r: Row, group: Group, sub: SubGroup): SummaryChild {
-  const child = toChild(r.s, sub, Number(r.seconds), Number(r.billable));
+  const child = toChild(r.s, sub, r.sums);
   if (r.folded !== undefined) return { ...child, label: otherLabel(r.folded), folded: r.folded };
   return group === "client" ? { ...child, secondary: null } : child;
 }
 
 /** `exact` holds rows summed without a tag join at or above the group level: the real totals, and the real group sums. */
-function assemble(rows: Row[], exact: Row[], group: Group, sub: SubGroup | null): SummaryReport {
+function assemble(rows: Row[], exact: Row[], { group, sub }: Pick<SummaryInput, "group" | "sub">, currency: string | null): SummaryReport {
   const groups = new Map<string, SummaryGroup>();
   for (const r of rows) {
-    const seconds = Number(r.seconds);
-    const billableSeconds = Number(r.billable);
     const id = r.g.key ?? "";
-    const grp = groups.get(id) ?? { ...toChild(r.g, group, 0, 0), children: [] };
+    const grp = groups.get(id) ?? { ...toChild(r.g, group, noTime(currency)), children: [] };
     groups.set(id, grp);
-    grp.seconds += seconds;
-    grp.billableSeconds += billableSeconds;
+    Object.assign(grp, addSums(grp, r.sums));
     if (sub) {
       grp.children.push(childOf(r, group, sub));
     }
   }
   if (sub === "tag") {
-    for (const r of exact) Object.assign(groups.get(r.g.key ?? "")!, { seconds: Number(r.seconds), billableSeconds: Number(r.billable) });
+    for (const r of exact) Object.assign(groups.get(r.g.key ?? "")!, r.sums);
   }
   const sorted = [...groups.values()].sort(byDuration);
   for (const grp of sorted) grp.children.sort((a, b) => foldedLast(a, b) || byDuration(a, b));
-  return {
-    totalSeconds: exact.reduce((n, r) => n + Number(r.seconds), 0),
-    billableSeconds: exact.reduce((n, r) => n + Number(r.billable), 0),
-    groups: sorted,
-  };
+  const total = exact.reduce((sums, r) => addSums(sums, r.sums), noTime(currency));
+  return { totalSeconds: total.seconds, billableSeconds: total.billableSeconds, groups: sorted, ...amountsOf(currency, total) };
 }
 
 /** Everyone with a membership or with time in the workspace, so a former member's time can still be picked out. */
@@ -266,6 +291,17 @@ async function buildEntryFilter(me: Context, { from, to, filters = NO_FILTERS }:
 const SECONDS = sql<string>`coalesce(sum(${timeEntries.durationSeconds}), 0)::bigint`;
 const BILLABLE = sql<string>`coalesce(sum(${timeEntries.durationSeconds}) filter (where ${timeEntries.billable}), 0)::bigint`;
 
+type SumRow = { seconds: string; billable: string; amount?: string; unpriced?: string };
+const toSums = ({ seconds, billable, amount, unpriced }: SumRow): Sums => ({
+  seconds: Number(seconds),
+  billableSeconds: Number(billable),
+  ...(amount === undefined ? {} : { amount: { minor: toMinor(amount), unpricedSeconds: Number(unpriced) } }),
+});
+
+/** Columns only an owner's or admin's query has. The type says they are there; `SumRow` is where a member's are not. */
+const forCurrency = <T extends object>(currency: string | null, columns: T): T => (currency === null ? ({} as T) : columns);
+const AMOUNT_COLUMNS = { amount: AMOUNT_SUM.as("amount"), unpriced: UNPRICED_SECONDS_SUM.as("unpriced") };
+
 type Reader = Pick<ReturnType<typeof getDb>, "select">;
 
 /** How a report joins an entry to the names it groups by. */
@@ -280,10 +316,10 @@ const startBucket = (starts: string[]) => sql<number>`width_bucket(${timeEntries
 type Rank = { entries: SQL<string | null>; place: SQL<string | null> };
 const UNRANKED: Rank = { entries: sql<string | null>`null::bigint`, place: sql<string | null>`null::bigint` };
 
-type Pair = { group: SubGroup | null; sub: SubGroup | null; rank?: Rank };
+type Pair = { group: SubGroup | null; sub: SubGroup | null; currency: string | null; rank?: Rank };
 
 /** One row for each group and sub-group, with the names both go by. */
-function pairRows(db: Reader, where: SQL | undefined, { group, sub, rank = UNRANKED }: Pair) {
+function pairRows(db: Reader, where: SQL | undefined, { group, sub, currency, rank = UNRANKED }: Pair) {
   const g = group ? DIMENSIONS[group] : NO_DIMENSION;
   const s = sub ? DIMENSIONS[sub] : NO_DIMENSION;
   let query = db
@@ -300,12 +336,14 @@ function pairRows(db: Reader, where: SQL | undefined, { group, sub, rank = UNRAN
       billable: BILLABLE.as("billable"),
       entries: rank.entries.as("entries"),
       place: rank.place.as("place"),
+      ...forCurrency(currency, AMOUNT_COLUMNS),
     })
     .from(timeEntries)
     .leftJoin(projects, ENTRY_PROJECT)
     .leftJoin(clients, PROJECT_CLIENT)
     .innerJoin(user, ENTRY_USER)
     .$dynamic();
+  for (const { rates, on } of rateJoins(currency)) query = query.leftJoin(rates, on);
   if (group === "tag" || sub === "tag") {
     query = query
       .leftJoin(timeEntryTags, and(eq(timeEntryTags.workspaceId, timeEntries.workspaceId), eq(timeEntryTags.timeEntryId, timeEntries.id)))
@@ -314,24 +352,23 @@ function pairRows(db: Reader, where: SQL | undefined, { group, sub, rank = UNRAN
   return query.where(where).groupBy(sql.raw(sub ? "1, 2, 3, 4, 5, 6, 7, 8" : "1, 2, 3, 4"));
 }
 
-type Flat = Record<"gKey" | "gLabel" | "gColor" | "gSecondary" | "sKey" | "sLabel" | "sColor" | "sSecondary", string | null> & { seconds: string; billable: string };
+type Flat = Record<"gKey" | "gLabel" | "gColor" | "gSecondary" | "sKey" | "sLabel" | "sColor" | "sSecondary", string | null> & SumRow;
 
 const toRow = (r: Flat): Row => ({
   g: { key: r.gKey, label: r.gLabel, color: r.gColor, secondary: r.gSecondary },
   s: { key: r.sKey, label: r.sLabel, color: r.sColor, secondary: r.sSecondary },
-  seconds: r.seconds,
-  billable: r.billable,
+  sums: toSums(r),
 });
 
-async function sumRows(db: Reader, where: SQL | undefined, group: SubGroup | null, sub: SubGroup | null): Promise<Row[]> {
-  return (await pairRows(db, where, { group, sub })).map(toRow);
+async function sumRows(db: Reader, where: SQL | undefined, pair: Pair): Promise<Row[]> {
+  return (await pairRows(db, where, pair)).map(toRow);
 }
 
 /** The same rows, but past each group's largest descriptions the others are summed into one, before they leave Postgres. */
-async function cappedRows(db: Reader, where: SQL | undefined, group: Group): Promise<Row[]> {
+async function cappedRows(db: Reader, where: SQL | undefined, { group, currency }: { group: Group; currency: string | null }): Promise<Row[]> {
   const inGroup = sql`partition by ${DIMENSIONS[group].key} order by sum(${timeEntries.durationSeconds}) desc, ${DIMENSIONS.description.key} nulls first`;
   const rank = { entries: sql<string>`count(*)`, place: sql<string>`row_number() over (${inGroup})` };
-  const pair = pairRows(db, where, { group, sub: "description", rank }).as("pair");
+  const pair = pairRows(db, where, { group, sub: "description", currency, rank }).as("pair");
   const named = sql`${pair.place} <= ${MAX_DESCRIPTION_ROWS}`;
   const rows = await db
     .select({
@@ -348,6 +385,7 @@ async function cappedRows(db: Reader, where: SQL | undefined, group: Group): Pro
       seconds: sql<string>`sum(${pair.seconds})::bigint`,
       billable: sql<string>`sum(${pair.billable})::bigint`,
       entries: sql<string>`sum(${pair.entries})::bigint`,
+      ...forCurrency(currency, { amount: sql<string>`sum(${pair.amount})`, unpriced: sql<string>`sum(${pair.unpriced})::bigint` }),
     })
     .from(pair)
     .groupBy(sql.raw("1, 2, 3, 4, 5, 6, 7, 8, 9"));
@@ -359,17 +397,19 @@ export async function getSummaryReport(input: SummaryInput, { everyDescription =
   const parsed = summaryInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
   const { group, sub } = parsed.data;
-  const where = await buildEntryFilter(await getContext(), parsed.data);
+  const me = await getContext();
+  const where = await buildEntryFilter(me, parsed.data);
 
-  // One snapshot, so an entry saved between the two reads can't make the rows disagree with the total.
+  // One snapshot, so an entry, a rate or the currency saved between the reads can't make the rows disagree with the total.
   const report = await getDb().transaction(
     async (tx) => {
+      const currency = await readCurrency(tx, me);
       const capped = sub === "description" && !everyDescription;
-      const rows = capped ? await cappedRows(tx, where, group) : await sumRows(tx, where, group, sub);
+      const rows = capped ? await cappedRows(tx, where, { group, currency }) : await sumRows(tx, where, { group, sub, currency });
       let exact = rows;
-      if (sub === "tag") exact = await sumRows(tx, where, group, null);
-      else if (group === "tag") exact = await sumRows(tx, where, null, null);
-      return assemble(rows, exact, group, sub);
+      if (sub === "tag") exact = await sumRows(tx, where, { group, sub: null, currency });
+      else if (group === "tag") exact = await sumRows(tx, where, { group: null, sub: null, currency });
+      return assemble(rows, exact, { group, sub }, currency);
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -418,7 +458,7 @@ function toGrid(days: string[], group: WeeklyGroup, cells: WeeklyCell[], listed:
   const rows = new Map<string, WeeklyRow>();
   const rowFor = (level: Level) => {
     const id = level.key ?? "";
-    const { key, label, color, secondary } = toChild(level, group, 0, 0);
+    const { key, label, color, secondary } = toChild(level, group, noTime(null));
     const row = rows.get(id) ?? { key, label, color, secondary, days: days.map(() => 0), totalSeconds: 0 };
     rows.set(id, row);
     return row;
@@ -480,6 +520,26 @@ export async function getSummaryChart(input: EntryQuery): Promise<ReportResult<S
   };
 }
 
+/** The count and the sums of every entry a filter matches. */
+async function countAndSums(tx: Tx, where: SQL | undefined, currency: string | null): Promise<Sums & { count: number }> {
+  let query = tx
+    .select({ count: sql<string>`count(*)`, seconds: SECONDS, billable: BILLABLE, ...forCurrency(currency, AMOUNT_COLUMNS) })
+    .from(timeEntries)
+    .$dynamic();
+  for (const { rates, on } of rateJoins(currency)) query = query.leftJoin(rates, on);
+  const [row] = await query.where(where);
+  return { count: Number(row!.count), ...toSums(row!) };
+}
+
+/** What each of the entries is worth. Its own query, because loadEntryViews also feeds the tracker and the calendar. */
+async function worthOf(tx: Tx, me: Context, currency: string, ids: string[]): Promise<Map<string, EntryWorth>> {
+  const rows = await tx
+    .select({ id: timeEntries.id, billable: timeEntries.billable, rate: entryRateMinor(currency), amount: entryAmountMinor(currency) })
+    .from(timeEntries)
+    .where(and(eq(timeEntries.workspaceId, me.workspace.id), inArray(timeEntries.id, ids)));
+  return new Map(rows.map(({ id, billable, rate, amount }) => [id, { rateMinor: billable ? rate : null, amountMinor: amount === null ? null : toMinor(amount) }]));
+}
+
 /** One page of the entries behind a report. A page past the end answers the last one. */
 export async function getDetailedReport(input: EntryQuery & { page: number }): Promise<ReportResult<DetailedReport>> {
   const parsed = detailedInput.safeParse(input);
@@ -490,19 +550,20 @@ export async function getDetailedReport(input: EntryQuery & { page: number }): P
   const names = people && new Map(people.map((p) => [p.id, p.name]));
   const userName = (userId: string) => (names ? (names.get(userId) ?? MISSING_LABELS.user) : null);
 
-  // One snapshot, so the count and the totals are the ones of the rows.
+  // One snapshot, so the count, the totals, the rates and the currency are the ones of the rows.
   const report = await getDb().transaction(
     async (tx) => {
-      const [sums] = await tx.select({ count: sql<string>`count(*)`, seconds: SECONDS, billable: BILLABLE }).from(timeEntries).where(where);
-      const count = Number(sums?.count ?? 0);
+      const currency = await readCurrency(tx, me);
+      const { count, ...sums } = await countAndSums(tx, where, currency);
       const pageCount = Math.max(1, Math.ceil(count / DETAIL_PAGE_SIZE));
       const page = Math.min(parsed.data.page, pageCount);
       const rows = await loadEntryViews(tx, where, NEWEST_FIRST, { limit: DETAIL_PAGE_SIZE, offset: (page - 1) * DETAIL_PAGE_SIZE });
+      const worth = currency === null ? null : await worthOf(tx, me, currency, rows.map((row) => row.id));
       const entries = rows.flatMap((row) => {
         const view = finishedRow(row);
-        return view ? [{ ...view, userName: userName(row.userId) }] : [];
+        return view ? [{ ...view, userName: userName(row.userId), ...(worth && { worth: worth.get(row.id) }) }] : [];
       });
-      return { totalSeconds: Number(sums?.seconds ?? 0), billableSeconds: Number(sums?.billable ?? 0), count, page, pageCount, pageSize: DETAIL_PAGE_SIZE, entries };
+      return { totalSeconds: sums.seconds, billableSeconds: sums.billableSeconds, count, page, pageCount, pageSize: DETAIL_PAGE_SIZE, entries, ...amountsOf(currency, sums) };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );

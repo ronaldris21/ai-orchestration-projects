@@ -164,9 +164,13 @@ test("switching workspace and saving the profile work when pressed before the sc
   const [row] = await db<{ id: string }[]>`insert into workspaces (name) values (${other}) returning id`;
   await db`insert into workspace_members (workspace_id, user_id, role) values (${row!.id}, ${workspace.userId}, 'owner')`;
 
-  await openEarly(page, "/tracker");
+  // The switch is kept until the scripts arrive: this tab then holds the page still while it moves (CLK-379).
+  const loadSwitch = await openEarly(page, "/tracker");
   await page.getByTestId("workspace-switcher").locator("summary").click();
-  expect(await postedByTheBrowser(page, page.getByRole("menuitem", { name: other }))).toBe(303);
+  await submitted(page, async () => {
+    await page.getByRole("menuitem", { name: other }).click();
+    loadSwitch();
+  });
   await expect(page.getByTestId("workspace-name")).toHaveText(other);
 
   // Valid whether the profile form passes its action directly (posted at once) or wraps it (kept until the scripts arrive).

@@ -42,7 +42,7 @@ export function useHeaderStop({ resume, drop, read, clock, shown, drawn }: Optio
     if (r.ok || r.code === "not_found") {
       stopIntent.clear(press);
       drop(press.id);
-      router.refresh();
+      if (!r.stale) router.refresh();
       setNotice(stopNotice(r, again));
       setPending(false);
       return;
