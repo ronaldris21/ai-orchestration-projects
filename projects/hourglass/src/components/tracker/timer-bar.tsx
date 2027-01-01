@@ -336,8 +336,8 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     const refused = r.code === "other_workspace";
     pressedOn.current = null; // that Stop is over, so an edit from now on that finds the timer stopped has to say so
     if (hasTyped(barRef.current)) {
-      const typed = text ?? lost?.text;
-      if (typed !== undefined) unsaved.drop({ text: typed, sure: false });
+      const gone = lost ?? (text === undefined ? null : { text, sure: false });
+      if (gone) unsaved.drop(gone);
       return setOldStillRuns(refused ? null : "maybe"); // what was typed since stays, and Start replaces the old timer
     }
     unconfirmedStop.current = null;

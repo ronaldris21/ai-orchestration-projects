@@ -583,6 +583,19 @@ describe("a description whose save failed (CLK-483)", () => {
     expect(description().value).toBe("Theirs");
   });
 
+  it("says why when a Stop fails over something typed since and the text was refused", async () => {
+    await cut();
+    server("Theirs");
+    let answer = () => {};
+    vi.mocked(sendStop).mockReturnValue(new Promise((resolve) => (answer = () => resolve(NO_ANSWER))));
+    await press("Stop");
+    type("Next thing");
+    answer();
+    await pass(3_000);
+    expect(dropped()).toContain("changed elsewhere");
+    expect(dropped()).toContain(TYPED);
+  });
+
   it("can be copied when a Stop that carried it got no answer and something else was typed since", async () => {
     await cut();
     let answer = () => {};
