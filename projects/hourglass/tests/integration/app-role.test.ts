@@ -1,5 +1,6 @@
 // CLK-85: the app's database role. Grants are checked against the migrated schema, denials with a real login as the run role.
 import { randomBytes } from "node:crypto";
+import { inspect } from "node:util";
 import { eq, sql as dsql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -8,8 +9,10 @@ import * as schema from "@/db/schema";
 import { DEFAULT_PREFERENCES } from "@/lib/format";
 import type { Context } from "@/server/context";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
-import { APP_GRANTS, APP_GRANT_LOCK_KEY, appGrantStatements, grantAppRole, probeAppRole } from "../../scripts/lib/app-role";
+import { APP_GRANTS, APP_GRANT_LOCK_KEY, appGrantStatements, appLoginProblem, createRunRole, grantAppRole, probeAppRole } from "../../scripts/lib/app-role";
 import { type ThrowawayDb, createThrowawayDb, migrateDatabase, runMigrations } from "../../scripts/lib/db";
+import { createRehearsalDb } from "../../scripts/lib/deploy/database";
+import { rehearsalDbName } from "../../scripts/lib/deploy/history";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
 vi.mock("@/server/context", () => ({
@@ -22,6 +25,11 @@ const dbOverride = vi.hoisted(() => ({ db: undefined as unknown }));
 vi.mock("@/db/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/db/client")>();
   return { ...actual, getDb: () => (dbOverride.db ?? actual.getDb()) as ReturnType<typeof actual.getDb> };
+});
+const secrets = vi.hoisted(() => [] as string[]);
+vi.mock("../../scripts/lib/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../scripts/lib/env")>();
+  return { ...actual, registerSecret: (value: string) => (secrets.push(value), actual.registerSecret(value)) };
 });
 const te = await import("@/server/time-entries");
 const { purgeExpiredTombstones } = await import("@/server/tombstone-purge");
@@ -47,6 +55,7 @@ describe("the map on the migrated schema", () => {
     expect(rows).toHaveLength(all.length);
     const held = Object.fromEntries(rows.map((r) => [r.t, r.held]));
     expect(held.time_entry_tombstones).toBe("DELETE,INSERT,SELECT");
+    expect(held.workspace_currency_changes).toBe("INSERT,SELECT");
     expect(held.login_attempts).toBe("DELETE,INSERT,SELECT,UPDATE");
     const other = Object.entries(held).filter(([t, h]) => !(t in APP_GRANTS.narrowed) && h !== "DELETE,INSERT,SELECT,UPDATE");
     expect(other, "a table that needs less than the default gets an entry in APP_GRANTS.narrowed").toEqual([]);
@@ -56,7 +65,7 @@ describe("the map on the migrated schema", () => {
 describe("the app's narrowest paths under the map", () => {
   class Rollback extends Error {}
 
-  it("delete, undo, the purge, the login-attempt upsert and its sweep work; UPDATE on tombstones is refused", async () => {
+  it("delete, undo, the purge, the login-attempt upsert and its sweep work, and the currency history goes with its workspace; UPDATE on tombstones is refused", async () => {
     const pool = postgres(mainUrl, quiet);
     const db = drizzle(pool, { schema });
     const role = `map_probe_${hex()}`;
@@ -65,6 +74,7 @@ describe("the app's narrowest paths under the map", () => {
     const userId = crypto.randomUUID();
     await db.insert(schema.user).values({ id: userId, name: "map", email: `map-${userId.slice(0, 8)}@example.test` });
     const m = await resolveMembership(db, userId, await createWorkspace(db, userId, "Map"));
+    const doomed = await createWorkspace(db, userId, "Map 2");
     current.ctx = { user: { id: userId, name: "t", email: "t@example.test", timezone: "UTC", prefs: DEFAULT_PREFERENCES }, workspace: m!.workspace, role: m!.role, sessionId: "s" };
     try {
       await db.transaction(async (tx) => {
@@ -90,6 +100,12 @@ describe("the app's narrowest paths under the map", () => {
         seen.attempts = (await tx.select().from(schema.loginAttempts).where(eq(schema.loginAttempts.key, key)))[0]?.attempts;
         await sweepLoginAttempts(Date.now(), 10_000);
         seen.left = (await tx.select().from(schema.loginAttempts).where(eq(schema.loginAttempts.key, key))).length;
+
+        await tx.insert(schema.workspaceCurrencyChanges).values({ workspaceId: doomed, fromCurrency: "USD", toCurrency: "EUR", changedBy: userId });
+        const history = () => tx.$count(schema.workspaceCurrencyChanges, eq(schema.workspaceCurrencyChanges.workspaceId, doomed));
+        seen.history = await history();
+        await tx.delete(schema.workspaces).where(eq(schema.workspaces.id, doomed));
+        seen.historyLeft = await history();
         throw new Rollback();
       });
     } catch (err) {
@@ -98,7 +114,7 @@ describe("the app's narrowest paths under the map", () => {
       dbOverride.db = undefined;
       await pool.end();
     }
-    expect(seen).toEqual({ restored: true, deletedAgain: true, update: "42501", purge: null, attempts: 2, left: 0 });
+    expect(seen).toEqual({ restored: true, deletedAgain: true, update: "42501", purge: null, attempts: 2, left: 0, history: 1, historyLeft: 0 });
   });
 });
 
@@ -129,6 +145,8 @@ describe("what a login as the run role is refused", () => {
     ["CREATE DATABASE", "create database nope_db"],
     ["CREATE EXTENSION", "create extension file_fdw"],
     ["UPDATE on tombstones", "update time_entry_tombstones set description = 'x'"],
+    ["UPDATE on the currency history", "update workspace_currency_changes set to_currency = 'EUR'"],
+    ["DELETE on the currency history", "delete from workspace_currency_changes"],
   ])("%s", async (_what, statement) => {
     expect(await codeFrom(app.unsafe(statement))).toBe("42501");
   });
@@ -200,6 +218,33 @@ describe("granting a database of its own", () => {
     await expect(migrateDatabase(db.url, { role })).rejects.toThrow(/has TRUNCATE on tags, which its map does not give/);
   });
 
+  it("says which login an app server uses: the run role's, the owner's, or none yet", async () => {
+    const asServer = { ...quiet, connection: { application_name: "hourglass-app" } };
+    const { role: login, url } = await createRunRole(db.url, db.name);
+    expect(await appLoginProblem(db.url, login)).toBe(`no app server is connected as ${login}`);
+    const app = postgres(url, asServer);
+    const asOwner = postgres(db.url, asServer);
+    try {
+      await app`select 1`;
+      expect(await appLoginProblem(db.url, login)).toBeNull();
+      const [{ me }] = (await asOwner`select current_user::text as me`) as unknown as [{ me: string }];
+      expect(await appLoginProblem(db.url, login)).toBe(`an app server is connected as ${me}, not as ${login}`);
+    } finally {
+      await app.end();
+      await asOwner.end();
+    }
+  });
+
+  it("a login that cannot be made has its password in no part of the error, not even in the statement", async () => {
+    await sql.unsafe(`drop role if exists "${db.name}_app"; create role "${db.name}_app" nologin`);
+    const err = await createRunRole(db.url, db.name).then(() => null, (e: unknown) => e as Error & { query?: string });
+    const password = secrets.at(-1)!;
+    expect(password).toMatch(/^[0-9a-f]{64}$/);
+    expect(codeOf(err)).toBe("42710");
+    expect(err!.query).toContain("CREATE ROLE");
+    expect(inspect(err, { showHidden: true, depth: null })).not.toContain(password);
+  });
+
   it("keeps LOGIN on a role that has it, so an older deploy cannot lock the app out later", async () => {
     await sql.unsafe(`create role ${role} login`);
     await grantAppRole(sql, role);
@@ -265,4 +310,32 @@ describe("granting a database of its own", () => {
       expect(await sql`select 1 from pg_roles where rolname = ${role}`).toHaveLength(0);
     });
   });
+});
+
+describe("the login of a rehearsal copy (CLK-104)", () => {
+  it("is made like CI's: it reads and writes rows, changes no table, and goes with the copy", async () => {
+    const copy = await createRehearsalDb(rehearsalDbName("0123456789ab"));
+    let login = "";
+    try {
+      await runMigrations(copy.url);
+      const made = await createRunRole(copy.url, copy.name);
+      login = made.role;
+      expect(login).toBe(`${copy.name}_app`);
+      const app = postgres(made.url, quiet);
+      const ownerOfCopy = postgres(copy.url, quiet);
+      try {
+        expect(await probeAppRole(ownerOfCopy, login)).toEqual([]);
+        await app`insert into app_meta (key, value) values ('probe', '1')`;
+        expect((await app`delete from app_meta where key = 'probe' returning value`)[0]!.value).toBe("1");
+        expect(await codeFrom(app`create table nope (id int)`)).toBe("42501");
+        expect(await codeFrom(app`drop table tags`)).toBe("42501");
+      } finally {
+        await app.end();
+        await ownerOfCopy.end();
+      }
+    } finally {
+      await copy.drop();
+    }
+    expect(await owner`select 1 from pg_roles where rolname = ${login}`).toHaveLength(0);
+  }, 225_000);
 });
