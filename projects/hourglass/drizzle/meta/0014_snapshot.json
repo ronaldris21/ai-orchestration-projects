@@ -1,5 +1,5 @@
 {
-  "id": "a5a268eb-df71-413d-aaac-77d4b8dbf3e3",
+  "id": "c9753e1d-39ac-471c-9bb2-c78cac960e13",
   "prevId": "49fd9806-e0ce-4641-8463-d9070a2b4436",
   "version": "7",
   "dialect": "postgresql",
@@ -283,6 +283,13 @@
         },
         "email_verified": {
           "name": "email_verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "must_confirm_email": {
+          "name": "must_confirm_email",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -675,12 +682,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "purge_at": {
-          "name": "purge_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
