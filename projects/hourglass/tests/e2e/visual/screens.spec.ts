@@ -169,6 +169,12 @@ async function seedReportEntries(db: Sql, workspace: Workspace, monday = "2026-0
   ])}`;
 }
 
+/** CLK-25: a rate for one of the two billable projects, so the amounts show a sum, a row without a rate and the sentence about it. */
+async function seedProjectRate(db: Sql, workspace: Workspace) {
+  await db`insert into billable_rates (workspace_id, project_id, currency, rate_minor, effective_from)
+    select ${workspace.id}, id, 'USD', 9500, '2025-01-01Z' from projects where workspace_id = ${workspace.id} and name = 'Website redesign'`;
+}
+
 async function seedTeam(db: Sql, workspace: Workspace) {
   const memberId = crypto.randomUUID();
   await freeEmail(db, MEMBER_EMAIL, memberId);
@@ -836,6 +842,27 @@ for (const theme of THEMES) {
       await page.goto(DETAILED_WEEK);
       await expect(page.getByTestId("detailed-row")).toHaveCount(5);
       await snap(page, "reports-detailed-375", theme);
+    });
+
+    test(`reports with amounts, to an owner and a member (${theme})`, async ({ page, db, workspace }) => {
+      await seedCatalog(db, workspace);
+      await seedTeam(db, workspace);
+      await seedReportEntries(db, workspace, SUMMARY_MONDAY);
+      await seedProjectRate(db, workspace);
+      for (const role of ["owner", "member"]) {
+        await db`update workspace_members set role = ${role} where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
+        for (const width of [1280, 375]) {
+          await page.setViewportSize({ width, height: 812 });
+          for (const [report, path, rows] of [
+            ["summary", REPORT_WEEK, "summary-group-row"],
+            ["detailed", DETAILED_WEEK, "detailed-row"],
+          ] as const) {
+            await page.goto(path);
+            await expect(page.getByTestId(rows).first()).toBeVisible();
+            await snap(page, `reports-${report}-${role}-${width}`, theme);
+          }
+        }
+      }
     });
 
     // CLK-22: the weekly grid over the same fixed past week as the summary shots.

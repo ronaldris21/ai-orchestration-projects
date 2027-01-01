@@ -6,6 +6,7 @@ import { useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { amountText } from "@/lib/money";
 import { formatPercent } from "@/lib/reports/percent";
 import { rowKey } from "@/lib/reports/summary-cap";
 import { useFormat } from "@/lib/format/provider";
@@ -21,8 +22,13 @@ type Props = {
   grouping: React.ReactNode;
 };
 
+/** In a narrower table, a phone's or beside the donut on a small laptop, these numbers stand under the duration. */
+const WIDE_ONLY = "hidden @[44rem]:table-cell";
+const NARROW_ONLY = "block text-xs font-normal text-muted-foreground @[44rem]:hidden";
+const NUMBER_HEAD = "px-3 text-right whitespace-nowrap sm:px-4";
+
 export function SummaryTable({ report, groupLabel, subLabel, filtered, grouping }: Props) {
-  const fmt = useFormat();
+  const currency = report.amounts?.currency;
   if (report.groups.length === 0) {
     return (
       <div className="flex flex-col gap-3">
@@ -42,28 +48,32 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered, grouping 
     );
   }
   return (
-    <div data-testid="summary-table" className="overflow-hidden rounded-lg border bg-card shadow-xs">
+    <div data-testid="summary-table" className="@container overflow-hidden rounded-lg border bg-card shadow-xs">
       <div className="border-b px-3 py-2 sm:px-4">{grouping}</div>
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="px-3 sm:px-4">{subLabel ? `${groupLabel} / ${subLabel}` : groupLabel}</TableHead>
-            <TableHead className="px-3 text-right whitespace-nowrap sm:w-36 sm:min-w-36 sm:px-4">Duration</TableHead>
-            <TableHead className="px-3 text-right whitespace-nowrap sm:w-28 sm:min-w-28 sm:px-4">% of total</TableHead>
+            <TableHead className="px-3 whitespace-normal sm:px-4">{subLabel ? `${groupLabel} / ${subLabel}` : groupLabel}</TableHead>
+            <TableHead className={cn(NUMBER_HEAD, "sm:w-36 sm:min-w-36")}>Duration</TableHead>
+            <TableHead className={cn(NUMBER_HEAD, WIDE_ONLY, "w-28 min-w-28")}>Billable</TableHead>
+            {currency && <TableHead className={cn(NUMBER_HEAD, WIDE_ONLY, "w-28 min-w-28")}>Amount</TableHead>}
+            <TableHead className={cn(NUMBER_HEAD, "sm:w-28 sm:min-w-28")}>% of total</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {report.groups.map((group) => (
-            <GroupRows key={rowKey(group)} group={group} totalSeconds={report.totalSeconds} />
+            <GroupRows key={rowKey(group)} group={group} totalSeconds={report.totalSeconds} currency={currency} />
           ))}
         </TableBody>
         <TableFooter>
           <TableRow data-testid="summary-total-row" className="hover:bg-transparent">
             <TableCell className="px-3 sm:px-4">Total</TableCell>
-            <TableCell className="px-3 text-right whitespace-nowrap tabular-nums sm:px-4" data-testid="summary-total-row-duration">
-              {fmt.duration(report.totalSeconds)}
-            </TableCell>
-            <TableCell className="px-3 text-right whitespace-nowrap tabular-nums sm:px-4">{formatPercent(report.totalSeconds, report.totalSeconds)}</TableCell>
+            <Numbers
+              row={{ seconds: report.totalSeconds, billableSeconds: report.billableSeconds, amount: report.amounts?.total }}
+              totalSeconds={report.totalSeconds}
+              currency={currency}
+              durationId="summary-total-row-duration"
+            />
           </TableRow>
         </TableFooter>
       </Table>
@@ -71,7 +81,7 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered, grouping 
   );
 }
 
-function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds: number }) {
+function GroupRows({ group, totalSeconds, currency }: { group: SummaryGroup; totalSeconds: number; currency: string | undefined }) {
   const [open, setOpen] = useState(false);
   const expandable = group.children.length > 0;
   return (
@@ -94,7 +104,7 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
             </span>
           )}
         </TableCell>
-        <Numbers child={group} totalSeconds={totalSeconds} className="font-medium" />
+        <Numbers row={group} totalSeconds={totalSeconds} currency={currency} className="font-medium" />
       </TableRow>
       {open &&
         group.children.map((child) => (
@@ -104,7 +114,7 @@ function GroupRows({ group, totalSeconds }: { group: SummaryGroup; totalSeconds:
                 <Name child={child} />
               </span>
             </TableCell>
-            <Numbers child={child} totalSeconds={totalSeconds} className="text-muted-foreground" />
+            <Numbers row={child} totalSeconds={totalSeconds} currency={currency} className="text-muted-foreground" />
           </TableRow>
         ))}
     </>
@@ -137,14 +147,36 @@ export function Name({ child }: { child: Pick<SummaryChild, "key" | "label" | "c
   );
 }
 
-function Numbers({ child, totalSeconds, className }: { child: SummaryChild; totalSeconds: number; className?: string }) {
+type NumbersProps = {
+  row: Pick<SummaryChild, "seconds" | "billableSeconds" | "amount">;
+  totalSeconds: number;
+  /** Absent for a member, whose rows have no amount. */
+  currency: string | undefined;
+  className?: string;
+  durationId?: string;
+};
+
+function Numbers({ row, totalSeconds, currency, className, durationId = "summary-duration" }: NumbersProps) {
   const fmt = useFormat();
+  const cell = cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className);
+  const billable = fmt.duration(row.billableSeconds);
+  const amount = currency && row.amount && amountText({ billableSeconds: row.billableSeconds, amount: row.amount }, currency);
   return (
     <>
-      <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)} data-testid="summary-duration">
-        {fmt.duration(child.seconds)}
+      <TableCell className={cell}>
+        <span data-testid={durationId}>{fmt.duration(row.seconds)}</span>
+        <span className={NARROW_ONLY}>{billable} billable</span>
+        {amount && <span className={NARROW_ONLY}>{amount}</span>}
       </TableCell>
-      <TableCell className={cn("px-3 text-right whitespace-nowrap tabular-nums sm:px-4", className)}>{formatPercent(child.seconds, totalSeconds)}</TableCell>
+      <TableCell className={cn(cell, WIDE_ONLY)} data-testid="summary-row-billable">
+        {billable}
+      </TableCell>
+      {amount && (
+        <TableCell className={cn(cell, WIDE_ONLY)} data-testid="summary-row-amount">
+          {amount}
+        </TableCell>
+      )}
+      <TableCell className={cell}>{formatPercent(row.seconds, totalSeconds)}</TableCell>
     </>
   );
 }

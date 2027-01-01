@@ -27,7 +27,7 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
   const report = result.value;
   const tagged = params.group === "tag" || params.sub === "tag";
   const subLabel = params.sub ? DIMENSION_LABELS[params.sub] : null;
-  const totals = <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} fmt={fmt} />;
+  const totals = <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} amounts={report.amounts} stacked fmt={fmt} />;
   const table = <SummaryTable report={report} groupLabel={DIMENSION_LABELS[params.group]} subLabel={subLabel} filtered={isFiltered(params.filters)} grouping={<Grouping />} />;
 
   return (

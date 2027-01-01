@@ -6,6 +6,8 @@ import { shownBox } from "./helpers";
 
 test.use({ timezoneId: "UTC" });
 
+type Box = Awaited<ReturnType<typeof shownBox>>;
+
 const WEEK = "from=2026-03-09&to=2026-03-15";
 const SUMMARY = `/reports/summary?${WEEK}&group=project&sub=description`;
 const DETAILED = `/reports/detailed?${WEEK}`;
@@ -113,8 +115,8 @@ async function holdSave(page: Page) {
   await page.route(DETAILED, (route) => (route.request().method() === "POST" ? held(route) : route.fallback()));
   return async (refuse = false) => {
     const route = await save;
-    await page.unroute(DETAILED);
     await (refuse ? route.abort() : route.continue());
+    await page.unroute(DETAILED);
   };
 }
 
@@ -147,6 +149,8 @@ test("amounts: after an edit the row has no amount until the server's is there, 
   await expect(total(page)).toHaveText("$199.99");
 });
 
+const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
 /** The largest amounts of a currency with three decimals, beside a small one and the longest project name. */
 async function seedWide(db: postgres.Sql, workspace: Workspace) {
   await db`update workspaces set currency = 'KWD' where id = ${workspace.id}`;
@@ -174,7 +178,24 @@ for (const width of [375, 1024, 1280]) {
         expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
       }
       expect(await page.getByTestId(card).locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      if (path === DETAILED) {
+        for (const entry of await page.getByTestId("detailed-row").all()) {
+          const money = await shownBox(amount(entry));
+          for (const other of [entry.getByRole("button", { name: /[AP]M – / }), entry.getByTestId("entry-duration")]) expect(overlap(money, await shownBox(other))).toBe(false);
+        }
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     }
   });
 }
+
+test("amounts: at 1440 an owner's Detailed is a table whose columns fit, with the user and the amount", async ({ page, db, workspace, addMember }) => {
+  await seedWeek(db, workspace);
+  await addMember("Alexandria Montgomery");
+  await db`update time_entries set duration_seconds = 360000, ended_at = started_at + interval '100 hours' where workspace_id = ${workspace.id} and description = 'Release'`;
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await open(page, DETAILED);
+  await expect(amount(row(page, "Release"))).toHaveText("$5,000.00$50.00/h");
+  await expect(row(page, "Release").getByTestId("detailed-user")).toBeVisible();
+  expect(await page.getByTestId("detailed-table").locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
