@@ -530,7 +530,7 @@ sets the date yet.
 - **Schedule**: `src/server/workspace-purge.ts` runs after the tombstone purge in the same 60 s tick and can't fail it. One
   workspace per tick, the longest due first, for at most 10 s (a batch that has started finishes). A large workspace takes
   several ticks, with a line for each; the last has `"done":true`. `deleted` counts the workspace's row and leaves out rows
-  that went by a cascade.
+  that went by a cascade. The tick's `tombstone_purge` line is written after it, so that line's `ms` includes both.
 - **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
   own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.
 - **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
