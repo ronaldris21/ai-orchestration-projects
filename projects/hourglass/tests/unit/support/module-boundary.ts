@@ -34,3 +34,15 @@ export function importTarget(spec: string, file: string): string {
 export const deepImports = (code: string, file: string, folder: string): string[] => importsOf(code).filter((spec) => importTarget(spec, file).startsWith(folder));
 
 export const READS_ENV = /\bprocess\s*\??\.\s*env\b|\bprocess\s*(\?\.)?\s*\[|=\s*process\b/;
+
+/** The clause of every `import … from` and `export … from`, with the path it names. */
+export const clausesFrom = (code: string): { clause: string; spec: string }[] =>
+  [...code.matchAll(/\b(?:import|export)\s+([^"'`;]*?)\s*\bfrom\s*["']([^"'\n]+)["']/g)].map((m) => ({ clause: m[1] ?? "", spec: m[2] ?? "" }));
+
+/** The file of `files` that an import in `file` leads to; null for a package or an asset. An unknown path stays as it is. */
+export function resolveImport(spec: string, file: string, files: ReadonlySet<string>): string | null {
+  if (spec !== "<computed>" && !spec.startsWith(".") && !spec.startsWith("@/")) return null;
+  const target = importTarget(spec, file);
+  const found = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"].map((end) => target + end).find((path) => files.has(path));
+  return found ?? (/\.(css|webp|png|jpg|svg)$/.test(target) ? null : target);
+}
