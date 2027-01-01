@@ -12,11 +12,11 @@ import { msSincePress, type StopIntent, stopIntent } from "@/lib/stop-intent";
 import { cn } from "@/lib/utils";
 import { BarPickers } from "./bar-pickers";
 import { BillableToggle } from "./billable-toggle";
-import { call, NOTHING_SAVED, STOPPED_ELSEWHERE, TIMER_CHANGED } from "./call-action";
+import { announceTimerChange, call, NOTHING_SAVED, STOPPED_ELSEWHERE, TIMER_CHANGED } from "./call-action";
 import { ManualEntryForm } from "./manual-entry-form";
 import { ManualRunningStrip } from "./manual-running-strip";
 import { ModeSwitch } from "./mode-switch";
-import { applyPick, type PickChange } from "./picker-options";
+import { applyPick, tagChange, type PickChange } from "./picker-options";
 import type { ProjectRef, TagRef } from "./picker-types";
 import { NO_ANSWER, noteServerClock, timerEdit } from "./send-stop";
 import { StartEditor, type StartAnswer } from "./start-editor";
@@ -77,6 +77,8 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
   }, [bar]);
   const inflight = useRef(0);
   const mutationGeneration = useRef(0);
+  /** A read was answered while an edit was on its way, so its answer was not taken: it may be from before the edit. */
+  const missedRead = useRef(false);
   const descriptionUnsaved = useRef(false);
   const descriptionsOnTheirWay = useRef(0);
   const billableTouched = useRef(false);
@@ -97,6 +99,13 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
 
   const notify = useCallback((kind: Toast["kind"], text: string, about?: string) => setToast({ kind, text, key: Date.now(), about }), []);
 
+  /** Reads again what was missed once no edit is on its way, for what else shows the timer: the next poll is up to 5 s off. */
+  const readMissed = useCallback(() => {
+    if (!missedRead.current || inflight.current > 0) return;
+    missedRead.current = false;
+    announceTimerChange();
+  }, []);
+
   const track = useCallback(async <R,>(fn: () => Promise<R>): Promise<R> => {
     inflight.current++;
     mutationGeneration.current++;
@@ -105,8 +114,9 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     } finally {
       inflight.current--;
       mutationGeneration.current++;
+      readMissed();
     }
-  }, []);
+  }, [readMissed]);
   const mutate = useCallback(<T,>(fn: () => Promise<TimerActionResult<T>>) => track(() => timerEdit(call(fn))), [track]);
   const mutateAsking = useCallback(<T,>(fn: () => Promise<Confirmable<T>>) => track(() => timerEdit(call(fn))), [track]);
 
@@ -150,10 +160,15 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     } catch {
       return null;
     }
-    if (!snap || inflight.current > 0 || seen !== mutationGeneration.current) return null;
+    if (!snap) return null;
+    if (inflight.current > 0 || seen !== mutationGeneration.current) {
+      missedRead.current = true;
+      readMissed();
+      return null;
+    }
     adopt(snap);
     return snap;
-  }, [adopt]);
+  }, [adopt, readMissed]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -262,7 +277,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     }
     const refsChanged = !sameRefs(confirmed, server);
     if (refsChanged || confirmed.billable !== server.billable) {
-      const refs = refsChanged ? { projectId: confirmed.project?.id ?? null, tagIds: confirmed.tags.map((t) => t.id) } : {};
+      const refs = refsChanged ? { projectId: confirmed.project?.id ?? null, tags: tagChange(server.tags, confirmed.tags) } : {};
       void updateTimer(serverId, { ...refs, billable: confirmed.billable }).then((u) => !u.ok && reportAndResync(u, serverId));
     }
   };

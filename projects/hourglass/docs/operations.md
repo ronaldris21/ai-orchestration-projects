@@ -59,7 +59,7 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
      `HOURGLASS_DEPLOY_REGRESSION_SPEC=tests/e2e/<name>.spec.ts` runs one spec (the `✔` line and the deploy record end with
      ` (only <spec>)`). Both are refused for production, rollback and CD.
 2. **test**: apply db-test's memory limit live (`docker update`; never a restart, the locks and CI databases live on
-   db-test), migrate the testing DB, swap `app-test`, wait until `/api/health` reports the new version, run the
+   db-test), migrate the testing DB and grant the app role ("App database role" below), swap `app-test`, wait until `/api/health` reports the new version, run the
    smoke suite (`tests/smoke` from the pinned commit: signed out, read-only) against :3100. On failure `app-test`
    goes back to its previous image (migrations stay: expand-only).
 3. **backup**: `pg_dump` production to `.ai-setup/backups/prod-<UTC time>-<sha12>.dump` (gitignored, mode 600,
@@ -67,7 +67,7 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
 4. **rehearsal**: restore *that backup file* into `rehearsal_<sha12>_<ms>_<hex>` on the testing server, and require
    its row counts to equal production's (so every backup is proven restorable) → migrate the copy (a second run must
    be a no-op) → no table or row lost → boot the new image on the copy → drop it. Production is untouched so far.
-5. **prod**: refuse unless `[::1]:3200` is free or app-prod's own binding, migrate production (`pnpm db:migrate` refuses it), swap `app-prod` (`up --no-deps --force-recreate`), wait for health on `127.0.0.1` and `[::1]`, smoke-test `http://hourglass.localhost:3200` (CLK-181, "Production URL and sessions").
+5. **prod**: refuse unless `[::1]:3200` is free or app-prod's own binding, migrate production (`pnpm db:migrate` refuses it), grant the app role and check it (a failure ends the deploy before the swap), swap `app-prod` (`up --no-deps --force-recreate`), wait for health on `127.0.0.1` and `[::1]`, smoke-test `http://hourglass.localhost:3200` (CLK-181, "Production URL and sessions").
 6. **on failure or stop in step 5**: swap `app-prod` back to the previous image and print the restore command. The
    database is **never** restored automatically: expand → migrate → contract keeps the old version working.
 7. Every run appends a line to `.ai-setup/deploys.tsv` (time, action, sha, result, duration, previous sha, failed step).
@@ -140,6 +140,27 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
   deploys, Drizzle's `migrate()` fails on every fresh database (CI throwaway DBs, previews, e2e) with "cannot run inside a
   transaction block", and deleting the migration is refused (`deployed-edit`). So a runner bug is fixed forward with a
   PR that corrects `scripts/lib/migrate.ts`. `pnpm run pipeline rollback --env production` (app image only) keeps working throughout.
+
+## App database role (CLK-85)
+`hourglass_app` is the restricted role the app will connect as. **Today it cannot log in and the app still connects as the
+owner**; CLK-104 switches. `scripts/lib/app-role.ts` holds the map (`APP_GRANTS`), the grants and the check.
+
+- **What it may do**: SELECT, INSERT, UPDATE and DELETE on every table in `public`, except the tables in
+  `APP_GRANTS.narrowed` (`time_entry_tombstones`: no UPDATE), and USAGE, SELECT on sequences. Never TRUNCATE, DDL, the
+  `drizzle` schema, or anything on the server as a whole.
+- **A new table gets the default without an edit.** One that needs less (a log the app only writes) adds an entry to
+  `APP_GRANTS.narrowed`. One that needs more is a design change, not an entry.
+- **When**: after the migrations on every `pnpm db:migrate`, in the deploy's test step and in its prod step before the
+  swap (`migrateDatabase`). One transaction: a failure changes nothing and the old app keeps serving. It blocks no read or
+  write of the app, waits at most 5 s for a lock, and writes nothing when the database already matches.
+- **"the app role does not match its grant map"**: the message names each table and privilege. A missing privilege is put
+  back by the next run. An extra one was granted by hand and stays until it is revoked; on production that is a pipeline
+  change, never a manual statement.
+- **CI and previews** log in as `<database>_app`, a role of their own with the same grants and a random password, dropped
+  with the database (the sweep drops one whose database is gone). `pnpm test:e2e` fails when its server is connected as
+  anyone else. The deploy's regression, its rehearsal and `pnpm prove:error-log` still use the owner (CLK-104).
+- **Removing it** (only while nothing connects as it): in every database that has grants, `DROP OWNED BY hourglass_app`,
+  then once per server `DROP ROLE hourglass_app`. On production only as a pipeline step in a ticket of its own.
 
 ## Rollback: `pnpm run pipeline rollback --env production`
 Swaps `app-prod` to the newest successful `origin/main` deploy older than the running one (from `deploys.tsv`,
@@ -370,7 +391,8 @@ the Docker VM (6-8 parallel runs once drove host load to about 20 and exhausted 
   `~/.local/state/ai-setup/load-gate/disabled` (turns the load limit off too).
 
 ### Connection budget at `max_connections` 100
-Every db-test session is the one superuser, so nothing is reserved: 100 is the whole pool.
+The owner is a superuser, so its sessions can use all 100. CI and preview servers connect as a run role (CLK-85), which cannot
+take the 3 connections Postgres reserves for superusers: they are refused at 97.
 `ciSlots` must satisfy `ciSlots <= max(1, floor((100 - fixedOthers) / runPeak))` (`scripts/lib/ci-slots.test.ts`, name carries the margin).
 `fixedOthers` = app-test pool 10 + cd loop 1 + idle MCP sessions 9 + the slot lock 1 = 21.
 
@@ -461,7 +483,8 @@ Only for data loss or corruption. Stop writes first (`docker compose -f infra/do
       sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
       < .ai-setup/backups/prod-<time>-<sha>.dump
 
-Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
+The dump carries the app role's grants, so on a server that has no `hourglass_app` add `--no-privileges`; the next deploy
+grants them again. Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
 
 ## Logs
 
@@ -481,6 +504,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"warn","evt":"console","time":"…","msg":"<redacted text|null>","error":{…}|null,"app":{…}}
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
 {"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
+{"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
 ```
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
@@ -494,6 +518,8 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   `batches`, `more`, `skipped`, `ms`) plus a sanitized `error`. It is written at boot (one line per process), when a tick
   deleted rows or left more behind, and on every failure (`warn` for a lock timeout, `error` otherwise). Ticks that find
   nothing are silent. See "Tombstone purge" below.
+- `workspace_purge` (CLK-444): one line per run of the workspace purge that removed rows or failed (`warn` for a lock timeout,
+  `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
 
@@ -517,6 +543,32 @@ processes on one database take turns and a locked row is retried on the next tic
   The log line is `tombstone_purge` (see "Logs").
 - **Not covered**: nothing alerts on `purge=STALE` yet, and a future row-level-security policy (CLK-105) must let this DELETE
   see every workspace's rows.
+
+## Workspace purge (CLK-444)
+
+A workspace with a `purge_at` is deleted: nobody sees it from that moment, and once the date has passed the app removes its
+rows and then the workspace itself. **This can't be undone.** After it, only the backups hold the rows. Nothing in the app
+sets the date yet.
+
+- **Schedule**: `src/server/workspace-purge.ts` runs after the tombstone purge in the same 60 s tick and can't fail it. One
+  workspace per tick, the longest due first, for at most 10 s (a batch that has started finishes). When one fails, the run
+  goes on with the next due workspace in the time that is left. A large workspace takes several ticks, with a line for each;
+  the last has `"done":true`. `deleted` counts the workspace's row and leaves out rows that went by a cascade. The tick's
+  `tombstone_purge` line is written after it, so that line's `ms` includes both.
+- **Order**: the members and invites go first, then the data, children before parents. So a version that does not know
+  `purge_at` can't open a workspace that is partly removed.
+- **What stays**: people and their logins, who belong to no one workspace, and `email_outbox`. A message there has no
+  workspace, its text is deleted once it is sent or given up, and its row goes after 30 days.
+- **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
+  own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.
+- **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
+  removed, and its members are the first to go.
+- **If it fails**: the line is an `error` with the workspace's id, the SQLSTATE and the table or constraint, and the next tick
+  tries the same workspace again. Workspaces due after it are not held up.
+- **After a rollback** to a version that does not know `purge_at`, a hidden workspace is visible again until the next deploy,
+  and nothing is purged. One whose removal had started stays out of reach: its members are gone.
+- **Not covered**: nothing alerts on a purge that keeps failing yet (owed by CLK-445), and a future row-level-security
+  policy (CLK-105) must let the purge work on the workspace it removes.
 
 ## Bidi control cleanup (CLK-155)
 

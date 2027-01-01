@@ -6,10 +6,10 @@ import type { SiteLink } from "./types";
 const TEXT_LINK =
   "inline-flex h-9 items-center rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-type FrameProps = { brand: React.ReactNode; sections: SiteLink[]; logIn: SiteLink; signUp: SiteLink; tagline: string; children: React.ReactNode };
+type FrameProps = { brand: React.ReactNode; sections: SiteLink[]; logIn: SiteLink; signUp: SiteLink; legal: SiteLink[]; tagline: string; children: React.ReactNode };
 
 /** Header, main and footer of a public page. The brand, links and words come from the caller. */
-export function SiteFrame({ brand, sections, logIn, signUp, tagline, children }: FrameProps) {
+export function SiteFrame({ brand, sections, logIn, signUp, legal, tagline, children }: FrameProps) {
   return (
     <div className="flex min-h-dvh flex-col bg-background">
       <header className="border-b bg-card">
@@ -36,7 +36,7 @@ export function SiteFrame({ brand, sections, logIn, signUp, tagline, children }:
             <p className="text-sm text-muted-foreground">{tagline}</p>
           </div>
           <nav aria-label="Footer" className="-ml-3 sm:ml-0">
-            <SectionLinks links={[...sections, logIn, signUp]} />
+            <SectionLinks links={[...sections, logIn, signUp, ...legal]} />
           </nav>
         </div>
       </footer>
@@ -49,7 +49,8 @@ function SectionLinks({ links }: { links: SiteLink[] }) {
     <ul className="flex flex-wrap items-center">
       {links.map(({ label, href }) => (
         <li key={href}>
-          {href.startsWith("#") ? (
+          {/* A link to a section is a plain one: it works from this page and from any other. */}
+          {href.includes("#") ? (
             <a href={href} className={TEXT_LINK}>
               {label}
             </a>

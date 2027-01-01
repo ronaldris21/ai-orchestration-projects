@@ -7,6 +7,7 @@ import "server-only";
 //   duration yet and is left out.
 // - Durations are integer seconds, so groups add up to the total exactly. Tag rows are the exception: an entry counts in
 //   each of its tags, so totals and the groups above a tag level are summed without the tag join.
+// - A Summary group names its largest descriptions and Postgres sums the others into one row (lib/reports/summary-cap.ts).
 import { and, eq, exists, gte, inArray, isNotNull, isNull, lt, notExists, or, sql, type SQL } from "drizzle-orm";
 import { cache } from "react";
 import { z } from "zod";
@@ -27,6 +28,7 @@ import {
   type ReportFilterOptions,
   type ReportFilterState,
 } from "@/lib/reports/filters";
+import { foldedLast, MAX_DESCRIPTION_ROWS, otherLabel } from "@/lib/reports/summary-cap";
 import { GROUPS, isCivilDate, MAX_PAGE, SUB_GROUPS, type Group, type SubGroup } from "@/lib/reports/summary-url";
 import { WEEKLY_GROUPS, type WeeklyGroup } from "@/lib/reports/weekly-url";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/text";
@@ -39,7 +41,8 @@ import { listProjects } from "./projects";
 import { canManageTeam } from "./roles";
 import { listTags } from "./tags";
 
-export type SummaryChild = { key: string | null; label: string; color: string | null; secondary: string | null; seconds: number; billableSeconds: number };
+/** `folded` marks the "Other" row of a capped group: how many entries it sums. */
+export type SummaryChild = { key: string | null; label: string; color: string | null; secondary: string | null; seconds: number; billableSeconds: number; folded?: number };
 export type SummaryGroup = SummaryChild & { children: SummaryChild[] };
 export type SummaryReport = { totalSeconds: number; billableSeconds: number; groups: SummaryGroup[] };
 export type SummaryBucket = ChartBucket & { seconds: number; billableSeconds: number };
@@ -120,7 +123,7 @@ type EntryQuery = { from: string; to: string; filters?: ReportFilterState };
 export type SummaryInput = EntryQuery & { group: Group; sub: SubGroup | null };
 
 type Level = { key: string | null; label: string | null; color: string | null; secondary: string | null };
-type Row = { g: Level; s: Level; seconds: string; billable: string };
+type Row = { g: Level; s: Level; seconds: string; billable: string; folded?: number };
 
 function byDuration(a: SummaryChild, b: SummaryChild): number {
   return (
@@ -136,6 +139,13 @@ function toChild({ key, label, color, secondary }: Level, dimension: SubGroup, s
   return { key, label: label ?? MISSING_LABELS[dimension], color, secondary: clientLine, seconds, billableSeconds };
 }
 
+/** A row's line under its group. Under a client the client line is left out, and "Other" says what it holds. */
+function childOf(r: Row, group: Group, sub: SubGroup): SummaryChild {
+  const child = toChild(r.s, sub, Number(r.seconds), Number(r.billable));
+  if (r.folded !== undefined) return { ...child, label: otherLabel(r.folded), folded: r.folded };
+  return group === "client" ? { ...child, secondary: null } : child;
+}
+
 /** `exact` holds rows summed without a tag join at or above the group level: the real totals, and the real group sums. */
 function assemble(rows: Row[], exact: Row[], group: Group, sub: SubGroup | null): SummaryReport {
   const groups = new Map<string, SummaryGroup>();
@@ -148,15 +158,14 @@ function assemble(rows: Row[], exact: Row[], group: Group, sub: SubGroup | null)
     grp.seconds += seconds;
     grp.billableSeconds += billableSeconds;
     if (sub) {
-      const child = toChild(r.s, sub, seconds, billableSeconds);
-      grp.children.push(group === "client" ? { ...child, secondary: null } : child);
+      grp.children.push(childOf(r, group, sub));
     }
   }
   if (sub === "tag") {
     for (const r of exact) Object.assign(groups.get(r.g.key ?? "")!, { seconds: Number(r.seconds), billableSeconds: Number(r.billable) });
   }
   const sorted = [...groups.values()].sort(byDuration);
-  for (const grp of sorted) grp.children.sort(byDuration);
+  for (const grp of sorted) grp.children.sort((a, b) => foldedLast(a, b) || byDuration(a, b));
   return {
     totalSeconds: exact.reduce((n, r) => n + Number(r.seconds), 0),
     billableSeconds: exact.reduce((n, r) => n + Number(r.billable), 0),
@@ -267,21 +276,30 @@ const ENTRY_USER = eq(user.id, timeEntries.userId);
 /** The 1-based position, in `starts` (ascending instants), of the bucket an entry starts in. */
 const startBucket = (starts: string[]) => sql<number>`width_bucket(${timeEntries.startedAt}, ${`{${starts.join(",")}}`}::timestamptz[])`;
 
-async function sumRows(db: Reader, where: SQL | undefined, group: SubGroup | null, sub: SubGroup | null): Promise<Row[]> {
+/** How many entries a row holds, and its place among its group's rows. Only a capped report asks for them. */
+type Rank = { entries: SQL<string | null>; place: SQL<string | null> };
+const UNRANKED: Rank = { entries: sql<string | null>`null::bigint`, place: sql<string | null>`null::bigint` };
+
+type Pair = { group: SubGroup | null; sub: SubGroup | null; rank?: Rank };
+
+/** One row for each group and sub-group, with the names both go by. */
+function pairRows(db: Reader, where: SQL | undefined, { group, sub, rank = UNRANKED }: Pair) {
   const g = group ? DIMENSIONS[group] : NO_DIMENSION;
   const s = sub ? DIMENSIONS[sub] : NO_DIMENSION;
   let query = db
     .select({
-      gKey: g.key,
-      gLabel: g.label,
-      gColor: g.color,
-      gSecondary: g.secondary,
-      sKey: s.key,
-      sLabel: s.label,
-      sColor: s.color,
-      sSecondary: s.secondary,
-      seconds: SECONDS,
-      billable: BILLABLE,
+      gKey: g.key.as("g_key"),
+      gLabel: g.label.as("g_label"),
+      gColor: g.color.as("g_color"),
+      gSecondary: g.secondary.as("g_secondary"),
+      sKey: s.key.as("s_key"),
+      sLabel: s.label.as("s_label"),
+      sColor: s.color.as("s_color"),
+      sSecondary: s.secondary.as("s_secondary"),
+      seconds: SECONDS.as("seconds"),
+      billable: BILLABLE.as("billable"),
+      entries: rank.entries.as("entries"),
+      place: rank.place.as("place"),
     })
     .from(timeEntries)
     .leftJoin(projects, ENTRY_PROJECT)
@@ -293,16 +311,51 @@ async function sumRows(db: Reader, where: SQL | undefined, group: SubGroup | nul
       .leftJoin(timeEntryTags, and(eq(timeEntryTags.workspaceId, timeEntries.workspaceId), eq(timeEntryTags.timeEntryId, timeEntries.id)))
       .leftJoin(tags, and(eq(tags.workspaceId, timeEntryTags.workspaceId), eq(tags.id, timeEntryTags.tagId)));
   }
-  const flat = await query.where(where).groupBy(sql.raw(sub ? "1, 2, 3, 4, 5, 6, 7, 8" : "1, 2, 3, 4"));
-  return flat.map((r) => ({
-    g: { key: r.gKey, label: r.gLabel, color: r.gColor, secondary: r.gSecondary },
-    s: { key: r.sKey, label: r.sLabel, color: r.sColor, secondary: r.sSecondary },
-    seconds: r.seconds,
-    billable: r.billable,
-  }));
+  return query.where(where).groupBy(sql.raw(sub ? "1, 2, 3, 4, 5, 6, 7, 8" : "1, 2, 3, 4"));
 }
 
-export async function getSummaryReport(input: SummaryInput): Promise<ReportResult<SummaryReport>> {
+type Flat = Record<"gKey" | "gLabel" | "gColor" | "gSecondary" | "sKey" | "sLabel" | "sColor" | "sSecondary", string | null> & { seconds: string; billable: string };
+
+const toRow = (r: Flat): Row => ({
+  g: { key: r.gKey, label: r.gLabel, color: r.gColor, secondary: r.gSecondary },
+  s: { key: r.sKey, label: r.sLabel, color: r.sColor, secondary: r.sSecondary },
+  seconds: r.seconds,
+  billable: r.billable,
+});
+
+async function sumRows(db: Reader, where: SQL | undefined, group: SubGroup | null, sub: SubGroup | null): Promise<Row[]> {
+  return (await pairRows(db, where, { group, sub })).map(toRow);
+}
+
+/** The same rows, but past each group's largest descriptions the others are summed into one, before they leave Postgres. */
+async function cappedRows(db: Reader, where: SQL | undefined, group: Group): Promise<Row[]> {
+  const inGroup = sql`partition by ${DIMENSIONS[group].key} order by sum(${timeEntries.durationSeconds}) desc, ${DIMENSIONS.description.key} nulls first`;
+  const rank = { entries: sql<string>`count(*)`, place: sql<string>`row_number() over (${inGroup})` };
+  const pair = pairRows(db, where, { group, sub: "description", rank }).as("pair");
+  const named = sql`${pair.place} <= ${MAX_DESCRIPTION_ROWS}`;
+  const rows = await db
+    .select({
+      gKey: pair.gKey,
+      gLabel: pair.gLabel,
+      gColor: pair.gColor,
+      gSecondary: pair.gSecondary,
+      sKey: sql<string | null>`case when ${named} then ${pair.sKey} end`,
+      sLabel: sql<string | null>`case when ${named} then ${pair.sLabel} end`,
+      sColor: NO_COLOR,
+      sSecondary: NO_COLOR,
+      // Apart from "(No description)", which has no key either.
+      other: sql<boolean>`not (${named})`,
+      seconds: sql<string>`sum(${pair.seconds})::bigint`,
+      billable: sql<string>`sum(${pair.billable})::bigint`,
+      entries: sql<string>`sum(${pair.entries})::bigint`,
+    })
+    .from(pair)
+    .groupBy(sql.raw("1, 2, 3, 4, 5, 6, 7, 8, 9"));
+  return rows.map((r) => (r.other ? { ...toRow(r), folded: Number(r.entries) } : toRow(r)));
+}
+
+/** `everyDescription` is for the file (CLK-23), which lists them all. It is no part of the input a URL can fill. */
+export async function getSummaryReport(input: SummaryInput, { everyDescription = false } = {}): Promise<ReportResult<SummaryReport>> {
   const parsed = summaryInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid report options." };
   const { group, sub } = parsed.data;
@@ -311,7 +364,8 @@ export async function getSummaryReport(input: SummaryInput): Promise<ReportResul
   // One snapshot, so an entry saved between the two reads can't make the rows disagree with the total.
   const report = await getDb().transaction(
     async (tx) => {
-      const rows = await sumRows(tx, where, group, sub);
+      const capped = sub === "description" && !everyDescription;
+      const rows = capped ? await cappedRows(tx, where, group) : await sumRows(tx, where, group, sub);
       let exact = rows;
       if (sub === "tag") exact = await sumRows(tx, where, group, null);
       else if (group === "tag") exact = await sumRows(tx, where, null, null);

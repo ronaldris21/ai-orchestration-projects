@@ -121,6 +121,7 @@ const server = await startStandalone({ databaseUrl, ...CI_E2E_SERVER, quiet: tru
     ["CI_E2E_SERVER plus its own appEnv", "tests/e2e/mixed.spec.ts", compliant.replace("quiet", 'appEnv: "x", quiet'), /mixed\.spec\.ts.*appEnv/],
     ["options built outside the call", "scripts/lib/indirect.ts", "const o = { databaseUrl };\nawait startStandalone(o);", /indirect\.ts.*inline/],
     ["no import of ./e2e-server", "tests/e2e/noimport.spec.ts", "await startStandalone({ databaseUrl, ...CI_E2E_SERVER });", /noimport\.spec\.ts.*import/],
+    ["the owner's database URL (CLK-85)", "tests/e2e/owner.spec.ts", `${compliant.replace("databaseUrl,", "databaseUrl: db.url,")}`, /owner\.spec\.ts.*database owner/],
     ["launchStandalone, which skips the port claim", "scripts/lib/launcher.ts", "launchStandalone({ databaseUrl }, 3300);", /launcher\.ts.*launchStandalone/],
     ["the standalone script spawned directly", "tests/e2e/raw.spec.ts", 'spawn("node", [STANDALONE_SERVER]);', /raw\.spec\.ts.*without startStandalone/],
     ["the standalone path spawned directly", "tests/e2e/path.spec.ts", 'spawn("node", [join(root, ".next", "standalone", "server.js")]);', /path\.spec\.ts.*without startStandalone/],
