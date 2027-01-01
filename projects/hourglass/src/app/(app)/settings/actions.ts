@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getContext } from "@/server/context";
 import { currencyChangeInput, type CurrencyResult, rateIdInput, rateInput, type RateResult, removeRate, setCurrency, setRate } from "@/server/rates";
+import { deleteCurrentWorkspace, type DeleteWorkspaceResult } from "@/server/workspace-deletion";
 
 const INVALID = { from: "Pick a date from 2000 on.", rate: "Enter a number like 50." };
 
@@ -40,4 +41,10 @@ export async function setCurrencyAction(input: unknown): Promise<CurrencyResult>
   const result = await setCurrency(ctx, parsed.data);
   if (result.ok) revalidatePath("/settings");
   return result;
+}
+
+/** The page leaves with a full load after this, so nothing is revalidated. */
+export async function deleteWorkspaceAction(input: unknown): Promise<DeleteWorkspaceResult> {
+  const ctx = await getContext();
+  return deleteCurrentWorkspace(ctx, input);
 }

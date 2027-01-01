@@ -746,6 +746,19 @@ for (const theme of THEMES) {
         await expect(page.getByText("Rates in USD are kept")).toBeVisible();
         await snap(page, `${name}-currency-kept`, theme);
       });
+
+      // CLK-445. The browser's clock is fixed, because the question names the day 14 days from now.
+      test(`${name} asking before the workspace is deleted (${theme})`, async ({ page, db, workspace }) => {
+        await seedCatalog(db, workspace);
+        await seedEntries(db, workspace);
+        await page.clock.setFixedTime(new Date("2026-06-01T10:00:00Z"));
+        await page.setViewportSize({ width, height: width === 375 ? 1100 : 800 });
+        await page.goto("/settings");
+        await page.locator("main").getByRole("button", { name: "Delete workspace" }).click();
+        await page.getByLabel("Type the workspace's name to confirm").fill(workspace.name);
+        await expect(page.getByRole("dialog").getByRole("button", { name: "Delete workspace" })).toBeEnabled();
+        await snap(page, `${name}-delete-confirm`, theme, [page.getByLabel("Start date")]);
+      });
     }
 
     // Desktop at the config's size, and a phone: the toolbar wraps, the rows stack and the dialog is a sheet.

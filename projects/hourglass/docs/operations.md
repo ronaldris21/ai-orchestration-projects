@@ -484,7 +484,14 @@ Only for data loss or corruption. Stop writes first (`docker compose -f infra/do
       < .ai-setup/backups/prod-<time>-<sha>.dump
 
 The dump carries the app role's grants, so on a server that has no `hourglass_app` add `--no-privileges`; the next deploy
-grants them again. Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
+grants them again.
+
+**A backup brings deleted workspaces back.** Before the restore, save the `id` and `purge_at` of every workspace in the running
+database. After it, and before `app-prod` starts, set the saved dates again. A restored workspace that is not on the saved list
+was removed since the backup, or lost in the accident you are restoring from: give it a date that has passed only when you know
+it was removed. The `workspace_deleted` and `workspace_purge` log lines say so, back to the last release only.
+
+Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
 
 ## Logs
 
@@ -504,7 +511,9 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"warn","evt":"console","time":"…","msg":"<redacted text|null>","error":{…}|null,"app":{…}}
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
 {"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
+{"level":"info","evt":"workspace_deleted","time":"…","workspaceId":"<id>","app":{…}}
 {"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
+{"level":"error","evt":"workspace_purge_overdue","time":"…","overdue":1,"workspaceId":"<id>","app":{…}}
 ```
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
@@ -520,6 +529,10 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   nothing are silent. See "Tombstone purge" below.
 - `workspace_purge` (CLK-444): one line per run of the workspace purge that removed rows or failed (`warn` for a lock timeout,
   `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
+- `workspace_deleted` (CLK-445): the owner deleted a workspace. Its id and the time, not who or its name. Its data goes 14
+  days after this line. After a restore from a backup these lines say what to delete again (see "Restore").
+- `workspace_purge_overdue` (CLK-445): **the alert**. `overdue` workspaces are still there more than 2 hours after their
+  date; `workspaceId` is the one that waits longest. Written when the count changes. See "Workspace purge" below.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
 
@@ -547,8 +560,8 @@ processes on one database take turns and a locked row is retried on the next tic
 ## Workspace purge (CLK-444)
 
 A workspace with a `purge_at` is deleted: nobody sees it from that moment, and once the date has passed the app removes its
-rows and then the workspace itself. **This can't be undone.** After it, only the backups hold the rows. Nothing in the app
-sets the date yet.
+rows and then the workspace itself. **This can't be undone.** After it, only the backups hold the rows. The owner sets the
+date in Settings, "Delete workspace": 14 days ahead (`WORKSPACE_GRACE_DAYS` in `src/server/workspace-deletion.ts`, CLK-445).
 
 - **Schedule**: `src/server/workspace-purge.ts` runs after the tombstone purge in the same 60 s tick and can't fail it. One
   workspace per tick, the longest due first, for at most 10 s (a batch that has started finishes). When one fails, the run
@@ -566,11 +579,20 @@ sets the date yet.
 - **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
   removed, and its members are the first to go.
 - **If it fails**: the line is an `error` with the workspace's id, the SQLSTATE and the table or constraint, and the next tick
-  tries the same workspace again. Workspaces due after it are not held up.
+  tries the same workspace again. Workspaces due after it are not held up, unless the failure itself takes the whole 10 s,
+  such as a statement cut off at 15 s: then they wait too, and the alert counts them.
+- **The alert**: after every run the app counts the workspaces that are still there more than 2 hours after their date. It
+  looks at what is left, not at how a run ended, so a purge that is cut off or held up counts as well. Above zero it writes
+  `workspace_purge_overdue`, `GET /api/health` has the count in `workspacePurge.overdue` (`null` when not known; the HTTP
+  status never changes), and `pnpm pipeline status` prints `workspace-purge=OVERDUE <n>`. The `pnpm pipeline cd` loop reads
+  it from all three environments on each pass and notifies the team once per environment. Without that loop nobody is
+  notified. To fix it, read the `workspace_purge` lines of that id: the SQLSTATE and the constraint name what is in the way.
 - **After a rollback** to a version that does not know `purge_at`, a hidden workspace is visible again until the next deploy,
   and nothing is purged. One whose removal had started stays out of reach: its members are gone.
-- **Not covered**: nothing alerts on a purge that keeps failing yet (owed by CLK-445), and a future row-level-security
-  policy (CLK-105) must let the purge work on the workspace it removes.
+- **Queued email**: a message about a workspace that was queued before its deletion is still sent, at most 24 hours later.
+  Nothing in the app queues one today. It gives no access, because its invite link no longer works. The first feature that
+  emails about a workspace decides whether to drop such messages: that needs the workspace's id on the message.
+- **Not covered**: a future row-level-security policy (CLK-105) must let the purge work on the workspace it removes.
 
 ## Email (CLK-452)
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // CLK-445: the question before a workspace is deleted, and what each answer does to what was typed.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PREFERENCES } from "@/lib/format";
 import { FormatProvider } from "@/lib/format/provider";
@@ -16,8 +16,7 @@ const assign = vi.fn();
 
 function show({ name = "Acme", timeZone = "UTC", ...contents }: Partial<Contents> & { name?: string; timeZone?: string } = {}) {
   const props = { workspaceId: "w1", name, graceDays: 14, contents: { members: 5, entries: 1200, projects: 8, clients: 3, ...contents } };
-  const children: ReactNode = createElement(DeleteWorkspace, { ...props, leave: assign });
-  render(createElement(FormatProvider, { prefs: { ...DEFAULT_PREFERENCES, timeZone }, children }));
+  render(createElement(FormatProvider, { prefs: { ...DEFAULT_PREFERENCES, timeZone } }, createElement(DeleteWorkspace, { ...props, leave: assign })));
 }
 
 const opener = () => screen.getAllByRole("button", { name: "Delete workspace", hidden: true })[0]!;

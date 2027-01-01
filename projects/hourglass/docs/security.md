@@ -144,20 +144,27 @@ Rule: an event counts only when Stripe signed its exact bytes with our secret in
 
 ## Deleting a workspace (CLK-444)
 
-Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Nothing in the app sets the date yet.
+Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Only the owner sets the date, in Settings, and it is 14 days ahead (`src/server/workspace-deletion.ts`, CLK-445).
 
 | area | threat | control | test (`tests/integration/workspace-purge.test.ts` unless named) |
 |---|---|---|---|
+| delete | An admin, a member or a former owner sends the request by hand | The role must be `owner`, read from the locked membership row after the workspace's row is locked | `tests/integration/workspace-deletion.test.ts` "a refusal changes nothing" |
+| delete | The owner is replaced while the request waits | The same: the role is read after both locks | the same file, "an owner who is replaced while the request waits" |
+| delete | A page left open on another workspace deletes the wrong one | `getContext()` compares the page's workspace; the request also names it and the server compares it again | the same file, "a page of another workspace"; `tests/e2e/delete-workspace.spec.ts` |
+| delete | One wrong click takes a team's records | The name has to be typed, the server compares it too, and nothing is removed for 14 days. The members get no email yet | the same file, "a wrong name" |
+| delete | It is sent twice | The second finds no live workspace, and the date stays | the same file, "asks twice" |
+| delete | Somebody learns how much a workspace holds | The counts are read through the caller's own membership as owner | the same file, "is told to nobody else" |
 | purge | It removes another workspace's rows | Every `DELETE` names the workspace, in the statement and in its subquery. The id comes only from a row whose date has passed | "leaves the other workspace as it was": digests of every table before and after |
 | purge | A workspace with no date, or a later one, is purged | Every batch reads the date again under the workspace's row lock, and every `DELETE` carries it too | "no date"; "a date in the future"; "a date … between two batches" |
 | access | A member still gets in through the active workspace, the switcher or an invite | `liveWorkspace` in every query that turns a membership or an invite into access | `tests/integration/workspace-hidden.test.ts`, one case per reader |
 | purge | A new table keeps the data of a deleted workspace | `PURGE_ORDER` and `LEFT_TO_CASCADE` together name every table with a `workspace_id` | "every table with a workspace_id is purged or left to a cascade" |
 | purge | It holds locks for long, or two processes purge at once | Batches, a 500 ms `lock_timeout`, an advisory lock, 10 s per run | "gives up on a held row"; "leaves a workspace whose row someone holds"; "while another process purges" |
 | purge | One workspace that keeps failing keeps the others from being removed | It is logged and skipped, and the run goes on with the next due one; the next run tries it again | "goes on with the next due workspace when one fails" |
+| purge | It fails every time and nobody notices | Each run counts the workspaces more than 2 hours past their date: an `error` line, `/api/health`, and a notification from the deploy loop (`docs/operations.md`, "Workspace purge") | "alerts once about a workspace that is hours past its date"; `scripts/lib/cd/purge-watch.test.ts` |
 | access | After a rollback, an older version opens a workspace that is partly removed | Members and invites are the first rows to go | "loses its people and invites before anything else" |
-| log | A customer's text reaches the log | The line has the workspace's id, counts, the time and a sanitized error | `src/lib/error-log.test.ts` "workspacePurgeLine" |
+| log | A customer's text reaches the log | The line has the workspace's id, counts, the time and a sanitized error | `src/lib/error-log.test.ts` "workspacePurgeLine", "the other lines about a deleted workspace" |
 
-Accepted: after a rollback to a version that does not know the column, a hidden workspace whose removal has not started is visible again until the next deploy, and nothing is purged meanwhile.
+Accepted: after a rollback to a version that does not know the column, a hidden workspace whose removal has not started is visible again until the next deploy, and nothing is purged meanwhile. An email about a workspace that was queued before its deletion is still sent, with its name and perhaps a link that no longer works; nothing in the app queues one today (`docs/operations.md`, "Workspace purge").
 
 ## Stop (CLK-354)
 
