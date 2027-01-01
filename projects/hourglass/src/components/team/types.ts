@@ -1,6 +1,6 @@
-import type { Role } from "@/server/catalog-common";
+import type { WorkspaceRole } from "@/server/roles";
 
-export type { Role };
+export type Role = WorkspaceRole;
 
 export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member" };
 

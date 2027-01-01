@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { TagChange } from "@/components/tracker/picker-types";
-import { findMyTimer } from "@/server/account";
+import { findMyTimer } from "@/server/my-timer";
 import { isUuid } from "@/server/catalog-common";
 import { getSession } from "@/server/context";
 import { displayRefs } from "@/server/entry-refs";

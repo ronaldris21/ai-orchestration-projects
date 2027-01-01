@@ -2,7 +2,7 @@
 
 Knows which plan a workspace is on, and keeps a copy of its subscriptions at a payment provider. It knows nothing about the product it runs in, and only an adapter knows its provider: `boundary.test.ts` fails when that changes.
 
-Here so far: the rules, the settings, the interface of a provider, our copy of the subscriptions, and the adapter for Stripe (CLK-462), which nothing uses yet. The events come next (CLK-457), then the test provider (CLK-458).
+Here so far: the rules, the settings, the interface of a provider, our copy of the subscriptions, the adapter for Stripe (CLK-462) and the inbox for its events (CLK-457), which no address reaches yet. The test provider comes next (CLK-458).
 
 | file | what it does |
 |---|---|
@@ -14,10 +14,13 @@ Here so far: the rules, the settings, the interface of a provider, our copy of t
 | `providers/stripe-http.ts` | One request to Stripe: host, version, time limit, error codes |
 | `providers/stripe-webhook.ts` | Whether an event is signed by Stripe, and which subscription it is about |
 | `store.ts` | `takeTicket`, `saveSubscription`, `subscriptionsOf`: our copy. Take a ticket **before** asking the provider, and keep no transaction open while it answers |
+| `sync.ts` | `syncSubscription`: asks about one subscription and keeps the answer. The only way our copy changes |
+| `inbox.ts` | `receiveWebhook` stores a signed event once. `handleDue` asks about it later, waits longer after each failure, and gives up after ten |
 | `index.ts` | What the rest of the app may use |
 
 ## Rules
 - The provider is the record. Our copy changes only to what the provider's API answers, never to what an event says.
+- A missing answer, "it doesn't exist" or a purchase we don't know never ends a plan. It is logged, and the provider can send that event again.
 - A workspace from before the catalog's `legacyBefore` keeps everything for good. While it is `null`, that is every workspace. If it also has a subscription that can be charged, `planState` still says so.
 - A plan limits what can be added. It never removes anything or anybody.
 - No column, log line or error holds a card, an address, a name, or the provider's own text.

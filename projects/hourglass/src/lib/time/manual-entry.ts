@@ -1,6 +1,6 @@
 import { formatDuration, parseDuration } from "./duration";
 import { type ClockText, missingTime, wallInstants } from "./wall-time";
-import { addDays, localClock, localDate } from "./zone";
+import { addDays, localClock, localDate } from "../dates/zone";
 
 /** The three linked fields of the manual-entry bar, as the user typed them. */
 export type ManualFields = { start: string; end: string; duration: string };
