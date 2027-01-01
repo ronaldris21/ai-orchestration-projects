@@ -5,6 +5,7 @@
 set -uo pipefail
 bin="$(cd "$(dirname "$0")/../bin" && pwd)/ai-slot"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+cd "$tmp" || exit 1   # git -C "" means the current folder: an empty slot path must never reach the caller's checkout
 repo=$tmp/repo
 G() { git -C "$repo" "$@"; }
 git init -q --bare "$tmp/origin.git"
@@ -26,7 +27,14 @@ cat > "$tmp/bin/treehouse" <<'EOS'
 #!/usr/bin/env bash
 echo "$*" >> "${FAKE_ARGV:-/dev/null}"
 if [ "$1" = status ]; then [ -f "${FAKE_STATUS:-}" ] || exit 1; cat "$FAKE_STATUS"; exit 0; fi
+if [ "$1" = return ]; then
+  eval "${FAKE_ON_RETURN:-:}"                                          # what somebody else does just before the return
+  [ -z "${FAKE_RETURN_FAIL:-}" ] || { echo "not returned" >&2; exit 1; }
+  [ -n "${FAKE_RETURN_STAYS:-}" ] || git -C "$2" switch -q --detach      # as the real one: the slot leaves its branch
+  exit
+fi
 [ "$1" = get ] || exit 1
+[ -z "${FAKE_ANSWER:-}" ] || { echo "$FAKE_ANSWER"; exit 0; }
 if [ -n "${FAKE_FAIL:-}" ]; then echo "$FAKE_FAIL" >&2; exit 1; fi
 if [ -n "${FAKE_FULL_UNTIL:-}" ] && [ "$(grep -c '^get' "$FAKE_ARGV")" -lt "$FAKE_FULL_UNTIL" ]; then
   echo "$FAKE_FULL_TEXT" >&2; exit 1
@@ -34,7 +42,9 @@ fi
 base=dev branch=""
 while [ $# -gt 0 ]; do case $1 in --base) base=$2; shift ;; -b) branch=$2; shift ;; esac; shift; done
 dir=$(mktemp -d "$FAKE_POOL/wt.XXXXXX")
-if [ -n "$branch" ]; then git worktree add -q -b "$branch" "$dir" "origin/$base"; else git worktree add -q --detach "$dir" origin/dev; fi
+from=origin/; [ -n "$(git remote)" ] || from=refs/heads/                # as the real one: no remote, so the local branch
+if [ -n "$branch" ]; then git worktree add -q -b "$branch" "$dir" "$from$base"; else git worktree add -q --detach "$dir" "${from}dev"; fi
+eval "${FAKE_ON_GET:-:}"                                                # what goes wrong right after the lease
 echo "$dir"
 EOS
 chmod +x "$tmp/bin/treehouse"; mkdir -p "$tmp/pool"
@@ -201,4 +211,67 @@ G push -q origin tooling:main; G switch -q dev
 slot=$(sub t/B-3 h); rc=$?
 if [ $rc -eq 0 ] && grep -q '^ai-slot: origin/dev lacks 1 ai-setup commit' "$tmp/err"; then
   ok "started in the project folder, it sees that dev lacks main's ai-setup commit"; else bad "lacking, from the project folder (rc=$rc err: $(said))"; fi
+
+# A lease that fails is undone: the slot goes back, and the branch too when this very call made it.
+export FAKE_ARGV="$tmp/argv-undo"
+has() { G show-ref --verify --quiet "refs/heads/$1"; }
+returned() { sed -n 's/^return //p' "$FAKE_ARGV"; }
+# The reset fails: the base is gone from origin's refs, and the next call's fetch brings it back.
+lost='git update-ref -d refs/remotes/origin/dev'
+# failed <branch> [base]: one lease that must fail with exit 1 and print nothing; $slot is the path it was given.
+failed() { : > "$FAKE_ARGV"; out=$(run "$1" holder ${2:+"$2"}); rc=$?; slot=$(ls -td "$tmp"/pool/wt.* | head -1); [ $rc -eq 1 ] && [ -z "$out" ]; }
+for try in first second; do
+  if FAKE_ON_GET=$lost failed t/U-1 && [ "$(returned)" = "$slot --if-lease-holder holder" ] && ! has t/U-1 && grep -q 'cannot reset t/U-1 to origin/dev' "$tmp/err"; then
+    ok "U1 a failed reset gives the slot back and removes the branch it made ($try try)"; else bad "U1 $try try (rc=$rc out='$out' argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+done
+if FAKE_ON_GET=$lost FAKE_RETURN_FAIL=1 failed t/U-2 && has t/U-2 && grep -qF "$slot" "$tmp/err" && grep -q 't/U-2 is kept' "$tmp/err"; then
+  ok "U2 a return that fails: the slot is named and the branch kept"; else bad "U2 failing return (rc=$rc argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+if FAKE_ON_GET=$lost FAKE_ON_RETURN='git -C "$2" commit -q --allow-empty -m theirs' failed t/U-3 && has t/U-3 && [ "$(G log -1 --format=%s t/U-3)" = theirs ]; then
+  ok "U3 a branch that somebody committed on meanwhile is kept"; else bad "U3 a new commit (rc=$rc err: $(said))"; fi
+if FAKE_ON_GET=$lost FAKE_RETURN_STAYS=1 failed t/U-4 && has t/U-4; then
+  ok "U4 a branch that is checked out somewhere is kept"; else bad "U4 checked out (rc=$rc err: $(said))"; fi
+# Seeding fails after the reset, for a branch of this call and for one that was there before.
+mkdir -p "$repo/cfg"; printf 'X=1\n' > "$repo/cfg/.env.dev"; leads_out="ln -s '$tmp/outside' \"\$dir/cfg\""
+if FAKE_ON_GET=$leads_out failed t/U-5 && [ "$(returned)" = "$slot --if-lease-holder holder" ] && ! has t/U-5 && grep -q 'refusing to seed' "$tmp/err"; then
+  ok "U5 a failed seeding is undone the same way"; else bad "U5 seeding (rc=$rc argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+G branch t/U-6 dev
+if FAKE_ON_GET=$leads_out failed t/U-6 && [ "$(returned)" = "$slot --if-lease-holder holder" ] && has t/U-6; then
+  ok "U6 a branch that was there before is never removed"; else bad "U6 an existing branch (rc=$rc argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+G push -q origin dev:t/U-7
+if FAKE_ON_GET=$leads_out failed t/U-7 && [ -n "$(returned)" ] && has t/U-7; then
+  ok "U7 nor one that was on origin"; else bad "U7 a branch on origin (rc=$rc argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+# Stopped while it copies the env files.
+mkdir -p "$tmp/stop"; printf '#!/bin/sh\nkill -TERM $PPID\n' > "$tmp/stop/cp"; chmod +x "$tmp/stop/cp"
+: > "$FAKE_ARGV"; out=$(PATH="$tmp/stop:$PATH" run t/U-8 holder); rc=$?
+if [ $rc -eq 143 ] && [ -z "$out" ] && [ -n "$(returned)" ] && ! has t/U-8; then ok "U8 a stop between the lease and the path is undone"; else bad "U8 stopped (rc=$rc out='$out' argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+rm -rf "$repo/cfg"
+for answer in "$repo" "$repo/projects" "$tmp/plaindir"; do
+  if FAKE_ANSWER=$answer failed t/U-9 && [ -z "$(returned)" ]; then ok "U9 never returned: ${answer#"$tmp/"}"; else bad "U9 ${answer#"$tmp/"} (rc=$rc out='$out' argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+done
+: > "$FAKE_ARGV"; out=$(run t/U-10 holder); rc=$?
+if [ $rc -eq 0 ] && [ -d "$out" ] && [ -z "$(returned)" ] && has t/U-10; then ok "U10 a lease that works is not returned"; else bad "U10 (rc=$rc argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+
+# A project without a remote (_ai-lib.sh, ai_tips): the local base, no fetch, no word about origin.
+had=$repo; repo=$tmp/local; git init -q "$repo"; G symbolic-ref HEAD refs/heads/dev; G config user.email t@t; G config user.name t
+mkdir -p "$repo/.ai-setup"; echo '{"remote":"none"}' > "$repo/.ai-setup/config.json"; G add -A; G commit -qm base
+tip() { G rev-parse "$1"; }
+out=$(run t/L-1 holder); rc=$?
+if [ $rc -eq 0 ] && [ "$(git -C "$out" branch --show-current)" = t/L-1 ] && [ "$(tip t/L-1)" = "$(tip refs/heads/dev)" ] && [ ! -s "$tmp/err" ]; then
+  ok "L1 without a remote a new branch starts at local dev, and nothing is said"; else bad "L1 (rc=$rc out='$out' err: $(said))"; fi
+git -C "$out" commit -q --allow-empty -m work; git -C "$out" switch -q --detach
+next=$(run t/L-1 holder); rc=$?
+if [ $rc -eq 0 ] && [ "$(git -C "$next" branch --show-current)" = t/L-1 ] && [ "$(git -C "$next" log -1 --format=%s)" = work ]; then
+  ok "L2 a branch with a commit is leased as it is"; else bad "L2 (rc=$rc err: $(said))"; fi
+third=$(run t/L-1 holder); rc=$?
+if [ $rc -eq 0 ] && [ -z "$(git -C "$third" branch --show-current)" ] && [ "$(git -C "$third" log -1 --format=%s)" = work ] && grep -q 'on no branch' "$tmp/err" && ! grep -qi 'push' "$tmp/err"; then
+  ok "L3 checked out elsewhere: detached, and it says that commits there are on no branch"; else bad "L3 (rc=$rc err: $(said))"; fi
+out=$(run t/L-4 holder t/L-1); rc=$?
+if [ $rc -eq 0 ] && [ "$(tip t/L-4)" = "$(tip t/L-1)" ]; then ok "L4 another base"; else bad "L4 (rc=$rc err: $(said))"; fi
+if FAKE_ON_GET='git update-ref -d refs/heads/dev' failed t/L-5 && [ -n "$(returned)" ] && ! has t/L-5 && grep -q 'cannot reset t/L-5 to refs/heads/dev' "$tmp/err"; then
+  ok "L5 a failed lease is undone here too"; else bad "L5 (rc=$rc argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+# The same project once it has had a remote: today's base, and the reason.
+G branch -f dev t/L-1; echo '{}' > "$repo/.ai-setup/config.json"; G switch -q dev; G commit -qam "no key"
+if failed t/L-6 && [ -n "$(returned)" ] && ! has t/L-6 && grep -q 'cannot reset t/L-6 to origin/dev' "$tmp/err" && grep -q 'without "remote": "none"' "$tmp/err"; then
+  ok "L6 a version without the key: origin/dev as before, and why"; else bad "L6 (rc=$rc argv: $(cat "$FAKE_ARGV") err: $(said))"; fi
+repo=$had
 exit $fail

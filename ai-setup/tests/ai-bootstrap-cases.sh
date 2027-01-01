@@ -51,6 +51,8 @@ is "CLAUDE.md has the enforcers table" bash -c "grep -A2 '^## Rules and their en
 is "the local class list is ignored" git -C "$b" check-ignore -q projects/demo/.ai-setup/classes.local.tsv
 is "node_modules is ignored" git -C "$b" check-ignore -q projects/demo/node_modules/x/index.js
 is "uiScenes is off" jq -e '.uiScenes == false' "$p/.ai-setup/config.json"
+is "without a remote, config.json says so" jq -e '.remote == "none"' "$p/.ai-setup/config.json"
+is "and is the template otherwise" bash -c "diff <(jq -S . '$root/templates/config.json') <(jq -S 'del(.remote)' '$p/.ai-setup/config.json')"
 before=$(snapshot "$b"); boot "$b/projects/demo"
 if [ "$(snapshot "$b")" = "$before" ] && ! grep -q '^add ' "$tmp/boot"; then ok "a second run changes nothing"
 else bad "second run: $(grep '^add ' "$tmp/boot"; diff <(echo "$before") <(snapshot "$b"))"; fi
@@ -59,6 +61,19 @@ else bad "second run: $(grep '^add ' "$tmp/boot"; diff <(echo "$before") <(snaps
 b2=$tmp/other-root; git init -q "$b2"; mkdir -p "$tmp/old-plugin/templates"
 if AI_SETUP_ROOT="$tmp/old-plugin" "$root/bin/ai-bootstrap" "$b2/projects/demo" > "$tmp/boot" 2>&1 && [ -f "$b2/projects/demo/.ai-setup/classes.tsv" ]; then
   ok "AI_SETUP_ROOT of another copy does not pick the templates"; else bad "another AI_SETUP_ROOT: $(tail -2 "$tmp/boot")"; fi
+
+b2=$tmp/with-remote; git init -q "$b2"; git -C "$b2" remote add upstream "$tmp/nowhere.git"; boot "$b2/projects/demo"
+is "with a remote, whatever its name, config.json is the template" cmp "$root/templates/config.json" "$b2/projects/demo/.ai-setup/config.json"
+
+# The folder's name goes into rule files, globs and printed commands.
+b2=$tmp/names; git init -q "$b2"; mkdir "$b2/there now"; before=$(snapshot "$b2")
+for name in "my app" 'a"b' 'a|b' "a'b" $'a\nb' $'demo\n' 'café' "there now"; do
+  boot "$b2/projects/$name"; rc=$?; [ "$name" != "there now" ] || { boot "$b2/$name"; rc=$?; }
+  if [ $rc = 2 ] && grep -q 'A-Za-z0-9._-' "$tmp/boot" && [ "$(snapshot "$b2")" = "$before" ]; then ok "a folder called $(printf %q "$name") is refused, and nothing is written"
+  else bad "the folder $(printf %q "$name") (rc=$rc: $(tail -2 "$tmp/boot"))"; fi
+done
+boot "$b2/my projects/My_app-2.0/"; rc=$?
+if [ $rc = 0 ] && [ -f "$b2/.claude/rules/My_app-2.0-tests.md" ]; then ok "the path in front of the name may hold anything"; else bad "My_app-2.0 (rc=$rc: $(tail -2 "$tmp/boot"))"; fi
 
 # The README names what is written.
 readme=$root/README.md
