@@ -9,8 +9,7 @@ import type { EmailKeys } from "./seal";
 // The only file that touches the table. Every time in it is the database's own clock.
 
 /** A database or a transaction, whatever its schema. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type EmailDb = Pick<PgDatabase<PgQueryResultHKT, any, any>, "select" | "insert" | "update" | "delete" | "execute">;
+export type EmailDb = Pick<PgDatabase<PgQueryResultHKT>, "select" | "insert" | "update" | "delete" | "execute">;
 
 export type QueueInput = { kind: string; to: string; content: Omit<Email, "to">; expiresAt: Date };
 export type QueueResult = { ok: true; id: string } | { ok: false; reason: "off" | "limited" };
