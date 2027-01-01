@@ -11,8 +11,9 @@ import { download } from "@/lib/save-file";
 /** `refusals` keys the alert. */
 type State = { error: string; failure?: ActionFailure; refusals: number } | undefined;
 
-async function downloadEntries(prev: State): Promise<State> {
-  const unsaved = await download("/profile/export");
+/** `workspaceId`: the one this page shows. The route refuses the address once the session is in another. */
+async function downloadEntries(workspaceId: string, prev: State): Promise<State> {
+  const unsaved = await download(`/profile/export?workspace=${workspaceId}`);
   if (!unsaved) return undefined;
   const refusals = (prev?.refusals ?? 0) + 1;
   if ("refusal" in unsaved) return { error: unsaved.refusal, refusals };
@@ -25,14 +26,14 @@ async function downloadEntries(prev: State): Promise<State> {
   return { error: failureText(failure, { tried: "download your time entries", done: null }), failure, refusals };
 }
 
-export function DownloadEntries() {
-  const [state, action, pending] = useActionState(downloadEntries, undefined);
+export function DownloadEntries({ workspace }: { workspace: { id: string; name: string } }) {
+  const [state, action, pending] = useActionState(downloadEntries.bind(null, workspace.id), undefined);
   return (
     <form action={action} aria-labelledby="your-data" className="flex flex-col gap-4 rounded-lg border bg-background p-6">
       <h2 id="your-data" className="text-lg font-semibold">
         Your data
       </h2>
-      <p className="text-sm text-muted-foreground">Every time entry you have stopped in this workspace, as a CSV file for spreadsheets.</p>
+      <p className="text-sm text-muted-foreground">Every time entry you have stopped in {workspace.name}, as a CSV file for spreadsheets.</p>
       {/* A new node for each refusal, so that the same message is announced again. */}
       <FormError key={state?.refusals} message={state?.error} />
       {state?.failure === "signed-out" && (

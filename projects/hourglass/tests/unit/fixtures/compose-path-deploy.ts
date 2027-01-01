@@ -5,7 +5,7 @@
 // Exit 96: the harness is not isolated (the stub is not what `docker` resolves to, or a COMPOSE_*/DOCKER_* variable is set).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type Server, createServer } from "node:http";
 import { type AddressInfo } from "node:net";
@@ -108,6 +108,33 @@ function arrange(c: Pick<ReadImageCase, "containers" | "images" | "fault">, serv
   writeFileSync(stateFile, JSON.stringify(s));
 }
 
+/**
+ * CLK-281: runs `fn` with docker's time limits on a clock that only a hung stub moves, so a slow machine never reads as a
+ * hung docker. Nothing runs out until the stub says it will not answer; the clock then moves by `ms`, so a call that was
+ * given a longer limit than that stays unanswered and its case fails.
+ */
+async function onHangClock<T>(ms: number, fn: () => Promise<T>): Promise<T> {
+  const real = AbortSignal.timeout;
+  const limits: { ms: number; ctl: AbortController }[] = [];
+  AbortSignal.timeout = (limit) => {
+    const ctl = new AbortController();
+    limits.push({ ms: limit, ctl });
+    return ctl.signal;
+  };
+  const hanging = `${stateFile}.hanging`;
+  const watch = setInterval(() => {
+    if (!existsSync(hanging)) return;
+    rmSync(hanging);
+    for (const l of limits) if (l.ms <= ms) l.ctl.abort(new DOMException(`${l.ms} ms passed`, "TimeoutError"));
+  }, 10);
+  try {
+    return await fn();
+  } finally {
+    clearInterval(watch);
+    AbortSignal.timeout = real;
+  }
+}
+
 async function readImage(t: ComposeTarget) {
   const listen = (host: string) => new Promise<Server>((r) => { const s = createServer().listen(0, host, () => r(s)); });
   const squatters = { ipv4: await listen("127.0.0.1"), ipv6: await listen("::1") };
@@ -121,7 +148,8 @@ async function readImage(t: ComposeTarget) {
       firstDeploy: c.firstDeploy === true, lastServed: c.lastServed ?? "",
     };
     const deps = { commitKnown: () => c.commitKnown !== false, facts: async () => ({ tables: c.tables ?? 12, recorded: c.recorded ?? 5 }), timeoutMs: c.timeoutMs };
-    results.push({ name: c.name, read: await readOldApp(on.app, c.timeoutMs), prove: await outcome(proveOldApp(on, deps)) });
+    const ask = async () => ({ name: c.name, read: await readOldApp(on.app, c.timeoutMs), prove: await outcome(proveOldApp(on, deps)) });
+    results.push(await (c.fault?.hang ? onHangClock(c.timeoutMs!, ask) : ask()));
   }
   for (const s of Object.values(squatters)) s.close();
   return results;

@@ -107,6 +107,19 @@ async function switchAndLeave(page: Page, db: postgres.Sql, workspace: Workspace
 const REFUSED = "Couldn't switch workspace. Try again.";
 const UNCONFIRMED = "Couldn't confirm the switch. Reload to see which workspace you're in.";
 
+/**
+ * The page is held still while a switch is on its way (CLK-379), so a person is only busy on it again once the ten
+ * seconds have passed: the sheet has then opened to say so, and they close it. Needs `page.clock.install()`.
+ */
+async function waitOutTheLimit(page: Page, sheet: Locator) {
+  await expect(page.locator("main")).toHaveAttribute("inert", "");
+  await page.clock.runFor(10_000);
+  await expect(sheet.getByRole("alert")).toHaveText(UNCONFIRMED);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(page.locator("main")).not.toHaveAttribute("inert");
+}
+
 const connectionLost = (route: Route) => route.abort("internetdisconnected");
 /** The server gets the switch and does it; its answer never arrives. */
 const answerLost = async (route: Route) => {
@@ -249,41 +262,42 @@ test.describe("on a phone", () => {
     });
   }
 
-  for (const [when, text] of [["the server refuses", REFUSED], ["ten seconds pass", UNCONFIRMED]] as const) {
-    test(`the sheet stays shut over the timer's description being typed when ${when}`, async ({ page, db, workspace }) => {
-      await page.clock.install();
-      const { sheet, answer } = await switchAndLeave(page, db, workspace, "/tracker");
-      const field = page.getByRole("textbox", { name: "Description" });
-      await field.click();
-      await field.pressSequentially("Quarterly");
-      if (text === REFUSED) {
-        const answered = page.waitForResponse((r) => r.request().method() === "POST");
-        answer();
-        await (await answered).finished();
-      } else await page.clock.runFor(10_000);
-      await field.press("Space");
-      await field.pressSequentially("review");
-      await expect(field).toHaveValue("Quarterly review");
-      await expect(field).toBeFocused();
-      await expect(sheet).toHaveCount(0);
-      await expect((await openSheet(page)).getByRole("alert")).toHaveText(text);
-    });
-  }
+  test("the sheet stays shut over the timer's description being typed when the server refuses", async ({ page, db, workspace }) => {
+    await page.clock.install();
+    const { sheet, answer } = await switchAndLeave(page, db, workspace, "/tracker");
+    await waitOutTheLimit(page, sheet);
+    const field = page.getByRole("textbox", { name: "Description" });
+    await field.click();
+    await field.pressSequentially("Quarterly");
+    const answered = page.waitForResponse((r) => r.request().method() === "POST");
+    answer();
+    await (await answered).finished();
+    await field.press("Space");
+    await field.pressSequentially("review");
+    await expect(field).toHaveValue("Quarterly review");
+    await expect(field).toBeFocused();
+    await expect(sheet).toHaveCount(0);
+    await expect((await openSheet(page)).getByRole("alert")).toHaveText(REFUSED);
+  });
 
   test("the sheet stays shut over another dialog", async ({ page, db, workspace }) => {
     await page.clock.install();
     const [client] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, 'Acme') returning id`;
     await db`insert into projects (workspace_id, client_id, name, color) values (${workspace.id}, ${client!.id}, 'Website', '#2563eb')`;
-    const { sheet } = await switchAndLeave(page, db, workspace, "/clients");
+    const { sheet, answer } = await switchAndLeave(page, db, workspace, "/clients");
+    await waitOutTheLimit(page, sheet);
     await page.getByRole("button", { name: "More actions for Acme" }).click();
     await page.getByRole("menuitem", { name: "Archive" }).click();
     const confirm = page.getByRole("dialog", { name: 'Archive "Acme"?' });
     await expect(confirm).toBeVisible();
-    await page.clock.runFor(10_000);
+    const answered = page.waitForResponse((r) => r.request().method() === "POST");
+    answer();
+    await (await answered).finished();
+    await expect(page.getByTestId("switch-notice")).toHaveText(REFUSED);
     await expect(page.locator('[data-slot="sheet-content"]')).toHaveCount(0);
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await openSheet(page);
-    await expect(sheet.getByRole("alert")).toHaveText(UNCONFIRMED);
+    await expect(sheet.getByRole("alert")).toHaveText(REFUSED);
   });
 
   test("after a switch from the sheet the focus is on the button that opens it", async ({ page, db, workspace }) => {
@@ -296,41 +310,38 @@ test.describe("on a phone", () => {
   });
 
   for (const width of [320, 375]) {
-    for (const [failure, end, text] of [
-      ["the server refuses", serverFails, REFUSED],
-      ["the connection is lost", connectionLost, UNCONFIRMED],
-    ] as const) {
-      test(`at ${width}px, when ${failure} with the menu shut, its button shows a sign, said once, and the focus stays`, async ({ page, db, workspace }) => {
-        await page.setViewportSize({ width, height: 812 });
-        const { sheet, answer } = await switchAndLeave(page, db, workspace, "/tracker", end);
-        const field = page.getByRole("textbox", { name: "Description" });
-        await field.click();
-        await field.pressSequentially("Quarterly");
-        const spoken = await announcements(page, text);
-        answer();
+    test(`at ${width}px, when the server refuses with the menu shut, its button shows a sign, said once, and the focus stays`, async ({ page, db, workspace }) => {
+      await page.clock.install();
+      await page.setViewportSize({ width, height: 812 });
+      const { sheet, answer } = await switchAndLeave(page, db, workspace, "/tracker");
+      await waitOutTheLimit(page, sheet);
+      const field = page.getByRole("textbox", { name: "Description" });
+      await field.click();
+      await field.pressSequentially("Quarterly");
+      const spoken = await announcements(page, REFUSED);
+      answer();
 
-        const menu = page.getByRole("button", { name: "Open menu" });
-        await expect(menu.getByTestId("switch-failed")).toBeInViewport({ ratio: 1 });
-        await expect(menu).toHaveAccessibleDescription(text);
-        await expect(field).toBeFocused();
-        await expect(sheet).toHaveCount(0);
-        expect(await spoken()).toEqual([text]);
-        expect(await pageWidth(page)).toBeLessThanOrEqual(width);
+      const menu = page.getByRole("button", { name: "Open menu" });
+      await expect(menu.getByTestId("switch-failed")).toBeInViewport({ ratio: 1 });
+      await expect(menu).toHaveAccessibleDescription(REFUSED);
+      await expect(field).toBeFocused();
+      await expect(sheet).toHaveCount(0);
+      expect(await spoken()).toEqual([REFUSED]);
+      expect(await pageWidth(page)).toBeLessThanOrEqual(width);
 
-        // The menu says it where the choice was made; once seen, the sign is gone.
-        await openSheet(page);
-        await expect(sheet.getByRole("alert")).toHaveText(text);
-        await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
-        await page.keyboard.press("Escape");
-        await expect(sheet).toBeHidden();
-        await expect(page.getByTestId("switch-failed")).toHaveCount(0);
+      // The menu says it where the choice was made; once seen, the sign is gone.
+      await openSheet(page);
+      await expect(sheet.getByRole("alert")).toHaveText(REFUSED);
+      await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+      await expect(sheet).toBeHidden();
+      await expect(page.getByTestId("switch-failed")).toHaveCount(0);
 
-        // Neither switch reached the server: the old workspace is still the active one.
-        await page.unrouteAll();
-        await page.reload();
-        await expect((await openSheet(page)).getByTestId("workspace-name")).toHaveText(workspace.name);
-      });
-    }
+      // The switch did not reach the server: the old workspace is still the active one.
+      await page.unrouteAll();
+      await page.reload();
+      await expect((await openSheet(page)).getByTestId("workspace-name")).toHaveText(workspace.name);
+    });
   }
 
   test("an answer lost after ten seconds is said once, and leaves the focus on Reload", async ({ page, db, workspace }) => {
@@ -374,13 +385,14 @@ test.describe("on a phone", () => {
     await page.clock.install();
     const [client] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, 'Acme') returning id`;
     await db`insert into projects (workspace_id, client_id, name, color) values (${workspace.id}, ${client!.id}, 'Website', '#2563eb')`;
-    await switchAndLeave(page, db, workspace, "/clients");
+    const { sheet, answer } = await switchAndLeave(page, db, workspace, "/clients");
+    await waitOutTheLimit(page, sheet);
     await page.getByRole("button", { name: "More actions for Acme" }).click();
     await page.getByRole("menuitem", { name: "Archive" }).click();
     await expect(page.getByRole("dialog", { name: 'Archive "Acme"?' })).toBeVisible();
-    const spoken = await announcements(page, UNCONFIRMED);
-    await page.clock.runFor(10_000);
-    await expect.poll(spoken).toEqual([UNCONFIRMED]);
+    const spoken = await announcements(page, REFUSED);
+    answer();
+    await expect.poll(spoken).toEqual([REFUSED]);
     // The dialog hides the rest of the page from a screen reader, so the words must be outside what it hid.
     expect(await page.getByTestId("switch-notice").evaluate((el) => el.closest('[aria-hidden="true"], [inert]') === null)).toBe(true);
   });

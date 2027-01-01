@@ -1,7 +1,8 @@
 import { createReportedSet, installConsoleWrapper, loggerFailureLine, requestErrorLine, secretValues, uncaughtLine } from "@/lib/error-log";
+import { refusedDigest, WORKSPACE_CHANGED, WORKSPACE_MISSING } from "@/lib/shown-workspace";
 
 // Node runtime only (loaded by instrumentation.ts): process.stderr, process.on and the database lookup don't exist in edge.
-const reported = createReportedSet();
+const reported = createReportedSet({ distinct: [WORKSPACE_CHANGED, WORKSPACE_MISSING] });
 const app = () => ({ version: process.env.APP_VERSION ?? "unknown", env: process.env.APP_ENV ?? "unknown" });
 
 // stderr directly, so a line never goes through the console wrapper.
@@ -48,6 +49,8 @@ export async function reportRequestError(err: unknown, request: RequestInfo, con
   // and the console wrapper drops Next's own print of an error reported here.
   if (reported.has(err)) return;
   reported.add(err);
+  // Another tab switched workspace: the person is told, and nothing is wrong here. A request that names none is logged.
+  if (refusedDigest(err) === WORKSPACE_CHANGED) return;
   try {
     const { idsFromHeaders } = await import("@/server/error-context");
     const ids = await idsFromHeaders(request.headers);
@@ -56,4 +59,10 @@ export async function reportRequestError(err: unknown, request: RequestInfo, con
     const digest = (err as { digest?: unknown } | null)?.digest;
     write(loggerFailureLine({ digest: typeof digest === "string" ? digest : null, route: context.routePath, now: new Date(), app: app() }));
   }
+}
+
+/** For an error a route handler answers itself, so that Next never reports it: the line it would have. */
+export function reportAnsweredError(err: unknown, request: Request, routePath: string) {
+  const sent = { path: new URL(request.url).pathname, method: request.method, headers: Object.fromEntries(request.headers) };
+  return reportRequestError(err, sent, { routePath, routeType: "route" });
 }

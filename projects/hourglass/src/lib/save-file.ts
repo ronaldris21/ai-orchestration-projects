@@ -2,7 +2,7 @@ import type { ActionFailure } from "./action-failure";
 
 const REVOKE_AFTER_MS = 40_000;
 /** The download routes' own refusals, written to be read by the person downloading. */
-const EXPLAINED = [400, 503];
+const EXPLAINED = [400, 409, 503];
 
 /** Why no file was saved: the route's own words, the page it sent the person to instead, or what happened to the request. */
 export type Unsaved = { refusal: string } | { redirect: string } | { failure: Extract<ActionFailure, "server-error" | "no-answer"> };

@@ -333,7 +333,7 @@ export function consoleLine(level: ConsoleLevel, args: readonly unknown[], ctx: 
 }
 
 /** Which errors `onRequestError` has already written, by object (and its causes) and by digest. */
-export function createReportedSet(opts: { max?: number; ttlMs?: number } = {}): { add(err: unknown): void; has(err: unknown): boolean } {
+export function createReportedSet(opts: { max?: number; ttlMs?: number; distinct?: readonly string[] } = {}): { add(err: unknown): void; has(err: unknown): boolean } {
   const max = opts.max ?? 500;
   const ttlMs = opts.ttlMs ?? 60_000;
   const seen = new WeakSet<object>();
@@ -352,7 +352,8 @@ export function createReportedSet(opts: { max?: number; ttlMs?: number } = {}): 
     add(err) {
       for (const e of chain(err)) seen.add(e as object);
       const digest = digestOf(err);
-      if (!digest) return;
+      // A `distinct` digest is one many errors share, so it says nothing about which was reported.
+      if (!digest || opts.distinct?.includes(digest)) return;
       digests.delete(digest);
       digests.set(digest, Date.now());
       while (digests.size > max) digests.delete(digests.keys().next().value as string);

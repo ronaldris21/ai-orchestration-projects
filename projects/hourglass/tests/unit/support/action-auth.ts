@@ -12,14 +12,33 @@ import ts from "typescript";
 import { Analysis, createProgram, hasUseServer, isFn, isRouteFile, ROUTE_HANDLERS, walk } from "./input-boundary";
 
 /** A check is a call to one of these functions, declared in that file. */
-type Check = { file: string; names: Set<string> };
+export type Check = { file: string; names: Set<string> };
 const SESSION: Check = { file: "src/server/context.ts", names: new Set(["getContext", "getSession"]) };
 const ORIGIN: Check = { file: "src/lib/app-origin.ts", names: new Set(["ownOrigin"]) };
 const ROUTE_CHECKS = { origin: ORIGIN, session: SESSION };
 const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+/** Whether a call to one of `check`'s functions is in `from` or in any function of ours that it calls. */
+export function reacher(checker: ts.TypeChecker, root: string) {
+  const reaches = (check: Check, from: ts.Node, seen = new Set<ts.Node>()): boolean => {
+    seen.add(from);
+    let found = false;
+    walk(from, (n) => {
+      if (found || !ts.isCallExpression(n)) return;
+      for (const declaration of declarationsOf(checker, n.expression)) {
+        const name = ts.getNameOfDeclaration(declaration)?.getText() ?? "";
+        if (check.names.has(name) && declaration.getSourceFile().fileName === join(root, check.file)) found = true;
+        const body = bodyOf(declaration);
+        if (!found && body && !seen.has(body)) found = reaches(check, body, seen);
+      }
+    });
+    return found;
+  };
+  return reaches;
+}
+
 /** What the callee of a call is declared as, imports followed. */
-function declarationsOf(checker: ts.TypeChecker, callee: ts.Expression): ts.Declaration[] {
+export function declarationsOf(checker: ts.TypeChecker, callee: ts.Expression): ts.Declaration[] {
   let symbol = checker.getSymbolAtLocation(ts.isPropertyAccessExpression(callee) ? callee.name : callee);
   if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
   return symbol?.declarations ?? [];
@@ -59,20 +78,7 @@ export function actionAuth(root: string, virtual: Record<string, string> = {}): 
   const checker = program.getTypeChecker();
   const analysis = new Analysis(program);
 
-  const reaches = (check: Check, from: ts.Node, seen = new Set<ts.Node>()): boolean => {
-    seen.add(from);
-    let found = false;
-    walk(from, (n) => {
-      if (found || !ts.isCallExpression(n)) return;
-      for (const declaration of declarationsOf(checker, n.expression)) {
-        const name = ts.getNameOfDeclaration(declaration)?.getText() ?? "";
-        if (check.names.has(name) && declaration.getSourceFile().fileName === join(root, check.file)) found = true;
-        const body = bodyOf(declaration);
-        if (!found && body && !seen.has(body)) found = reaches(check, body, seen);
-      }
-    });
-    return found;
-  };
+  const reaches = reacher(checker, root);
 
   const result: AuthWalk = { actions: [], unauthenticated: [], handlers: [], unchecked: [], unreadable: [] };
   for (const fileName of files) {
