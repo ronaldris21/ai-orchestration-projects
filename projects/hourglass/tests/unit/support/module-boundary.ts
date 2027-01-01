@@ -1,0 +1,33 @@
+// The scan behind the boundary tests of folders that another product can take as they are. Each test says what its
+// folder may import and which words it may not know.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, posix } from "node:path";
+
+const root = process.cwd();
+const isCode = (file: string) => /\.[mc]?[jt]sx?$/.test(file);
+
+export const isTest = (file: string) => /\.(test|spec)\.[jt]sx?$/.test(file);
+export const read = (file: string) => readFileSync(join(root, file), "utf8");
+export const under = (dir: string): string[] =>
+  existsSync(join(root, dir)) ? readdirSync(join(root, dir), { recursive: true, encoding: "utf8" }).filter(isCode).map((f) => posix.join(dir, f)) : [];
+
+/** The code of the folders themselves, and of everything around them, tests included there. */
+export function splitCode(folders: readonly string[]): { own: string[]; outside: string[] } {
+  const inside = (file: string) => folders.some((folder) => file.startsWith(folder));
+  return { own: folders.flatMap(under).filter((f) => !isTest(f)), outside: ["src", "scripts", "tests"].flatMap(under).filter((f) => !inside(f)) };
+}
+
+/** What follows `from`, `import`, `import(`, `require(`. A call whose argument is not a plain string gives `<computed>`. */
+export function importsOf(code: string): string[] {
+  const named = [...code.matchAll(/\b(?:from|import|require)\s*\(?\s*(["'`])([^"'`\n]*)\1/g)].map((m) => m[2] ?? "");
+  const computed = [...code.matchAll(/\b(?:import|require)\s*\(\s*(?!["'`\s])/g)].map(() => "<computed>");
+  return [...named, ...computed];
+}
+
+/** The imports of `file` that reach past the index of `folder` ("src/server/x/"). */
+export function deepImports(code: string, file: string, folder: string): string[] {
+  const target = (spec: string) => (spec.startsWith("@/") ? `src/${spec.slice(2)}` : spec.startsWith(".") ? posix.join(posix.dirname(file), spec) : spec);
+  return importsOf(code).filter((spec) => target(spec).startsWith(folder));
+}
+
+export const READS_ENV = /\bprocess\s*\??\.\s*env\b|\bprocess\s*(\?\.)?\s*\[|=\s*process\b/;
