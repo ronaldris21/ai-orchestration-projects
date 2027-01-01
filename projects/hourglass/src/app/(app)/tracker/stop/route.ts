@@ -2,7 +2,9 @@
 // tab's actions one at a time, so a Stop would wait behind any of them that gets no answer, itself included. Next checks
 // the origin only for actions, so this checks its own, before it reads anything (docs/security.md, "Stop").
 import { z } from "zod";
+import { reportAnsweredError } from "@/instrumentation-node";
 import { ownOrigin } from "@/lib/app-origin";
+import { refusedDigest } from "@/lib/shown-workspace";
 import { getContext } from "@/server/context";
 import { stopTimer } from "@/server/time-entries";
 import { sincePress } from "@/server/time-entry-input";
@@ -21,7 +23,14 @@ const answer = (body: object, status = 200) => Response.json(body, { status, hea
 
 export async function POST(request: Request): Promise<Response> {
   if (!ownOrigin(request.headers.get("origin"), process.env)) return answer({ ok: false, code: "forbidden", error: "Wrong origin." }, 403);
-  await getContext();
+  try {
+    await getContext();
+  } catch (err) {
+    const digest = refusedDigest(err);
+    if (!digest) throw err;
+    await reportAnsweredError(err, request, "/(app)/tracker/stop");
+    return answer({ ok: false, digest }, 409);
+  }
   const body = stopBody.safeParse(await request.json().catch(() => null));
   if (!body.success) return answer({ ok: false, code: "invalid", error: "Reload the page and try again." }, 400);
   const r = await stopTimer(body.data);
