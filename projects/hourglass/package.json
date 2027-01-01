@@ -20,6 +20,7 @@
     "evidence": "tsx scripts/evidence.ts",
     "prove:error-log": "tsx scripts/prove-error-log.ts",
     "csp:report": "tsx scripts/csp-report.ts",
+    "email:check": "tsx --conditions=react-server scripts/email-check.ts",
     "test:visual": "tsx scripts/visual.ts",
     "test:visual:update": "tsx scripts/visual.ts --update-snapshots",
     "db:generate": "drizzle-kit generate",
