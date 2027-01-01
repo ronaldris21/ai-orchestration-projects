@@ -9,7 +9,7 @@ type Db = Parameters<Parameters<typeof test>[2]>[0]["db"];
 const longAddress = (end: "one" | "two") => `northernregionaccountsteamsharedinboxnumber${end}@logisticsanddistributioncooperative.example.test`;
 const LONG_NAME = "Maximiliane Alexandra Konstantinopoulos Vanderbilt de la Santissima Trinidad Wolfeschlegelsteinhaus";
 /** An ordinary address. User rows outlive a workspace, so each one is this test's own. */
-const shortAddress = (workspace: Workspace, who = "ada.lovelace") => `${who}.${workspace.id.slice(0, 4)}@example.test`;
+const shortAddress = (workspace: Workspace, who = "ada.lovelace") => `${who}.${workspace.id.slice(0, 6)}@example.test`;
 
 async function seedMember(db: Db, workspace: Workspace, name: string, email: string) {
   const id = crypto.randomUUID();
