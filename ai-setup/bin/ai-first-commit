@@ -81,7 +81,7 @@ not_new() {
       printf '       git add --'; printf ' %q' "${paths[@]}"; echo
       printf '       git commit -m "%s" --' "$subject"; printf ' %q' "${paths[@]}"; echo
     fi
-    echo "  3. Push that branch and open a pull request into the branch it came from, for review."
+    echo "  3. Push that branch and open a pull request into the branch it came from, for review. Without a remote, have the branch reviewed and merged."
     echo "  4. After the merge, the repository's owner makes dev and testing from the default branch, where they are missing."
   } >&2
   exit 3
