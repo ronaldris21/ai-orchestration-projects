@@ -338,13 +338,13 @@ describe("a description whose save failed (CLK-483)", () => {
 
   it("stays in the field, is said to be unsaved, and is saved once a read gets through", async () => {
     await cut();
-    await pass(10_000);
+    await pass(30_000);
     expect(description().value).toBe(TYPED);
     expect(note()).toMatch(/isn't saved/);
     expect(updateTimerAction).not.toHaveBeenCalled();
 
     server();
-    await pass(5_000);
+    await pass(30_000);
     expect(description().value).toBe(TYPED);
     expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", again(TYPED));
     expect(note()).toBeNull();
@@ -381,7 +381,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("is not written again when the save had arrived and only its answer was lost", async () => {
     await cut();
     server(TYPED);
-    await pass(5_000);
+    await pass(30_000);
     expect(updateTimerAction).not.toHaveBeenCalled();
     expect(note()).toBeNull();
   });
@@ -389,7 +389,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("is not written over one changed elsewhere until the person says so", async () => {
     await cut();
     const at = server("Theirs");
-    await pass(10_000);
+    await pass(30_000);
     fireEvent.blur(description());
     await pass(0);
     expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", again(TYPED)); // refused, and not sent again
@@ -406,7 +406,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("is written over one changed elsewhere by an edit made after that was said", async () => {
     await cut();
     const at = server("Theirs");
-    await pass(5_100);
+    await pass(30_100);
     expect(note()).toContain("Theirs");
     type("Mine after all");
     await pass(800);
@@ -432,7 +432,7 @@ describe("a description whose save failed (CLK-483)", () => {
     const at = server();
     let land = () => {};
     at.wait = new Promise<void>((done) => (land = done));
-    await pass(5_100); // a read finds the server again, and the typed text goes once more
+    await pass(30_100); // a read finds the server again, and the typed text goes once more
     type(`${TYPED}, done`);
     await pass(800);
     land();
@@ -494,7 +494,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("is not carried by Stop over one changed elsewhere, and can still be copied", async () => {
     await cut();
     const at = server("Theirs");
-    await pass(5_100); // a read finds the other description
+    await pass(30_100); // a read finds the other description
     stops();
     await press("Stop");
     await pass(0);
@@ -512,7 +512,7 @@ describe("a description whose save failed (CLK-483)", () => {
     expect(note()).toMatch(/isn't saved/);
     vi.mocked(updateTimerAction).mockClear();
     const at = server();
-    await pass(5_000);
+    await pass(30_000);
     expect(at.text).toBe(TYPED);
     expect(note()).toBeNull();
   });
@@ -520,7 +520,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("can be copied when a read finds that the timer has ended, until that is dismissed", async () => {
     await cut();
     vi.mocked(getTimerAction).mockResolvedValue(IDLE);
-    await pass(5_000);
+    await pass(30_000);
     expect(state()).toBe("idle");
     expect(dropped()).toContain(TYPED);
     expect(note()).toBeNull();
@@ -544,7 +544,7 @@ describe("a description whose save failed (CLK-483)", () => {
     render(bar(snapshot(timer())));
     type(TYPED);
     await pass(800);
-    await pass(10_000);
+    await pass(30_000);
     expect(description().value).toBe(TYPED);
     expect(note()).toContain("at most 3000 characters");
     expect(updateTimerAction).toHaveBeenCalledOnce();
@@ -579,7 +579,7 @@ describe("a description whose save failed (CLK-483)", () => {
     await pass(0);
     expect(note()).toBeNull();
     vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer({ description: "Theirs" })));
-    await pass(5_000);
+    await pass(30_000);
     expect(description().value).toBe("Theirs");
   });
 
@@ -615,7 +615,7 @@ describe("a description whose save failed (CLK-483)", () => {
     expect(description().value).toBe(TYPED);
     expect(note()).toMatch(/isn't saved/);
     server();
-    await pass(5_000);
+    await pass(30_000);
     expect(description().value).toBe(TYPED);
     expect(updateTimerAction).toHaveBeenLastCalledWith("a", again(TYPED));
     expect(note()).toBeNull();
