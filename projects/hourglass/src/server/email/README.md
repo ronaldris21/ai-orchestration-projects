@@ -8,7 +8,6 @@ Here so far: building a message, the settings and the sealing. The table and the
 |---|---|
 | `message.ts` | `renderEmail`: both parts of a message from plain text, in one layout |
 | `http-sender.ts` | `httpSender`: one POST in Resend's shape, and a code for every way it can fail |
-| `index.ts` | what the rest of the app may import |
 | `settings.ts` | `readEmailSettings`: `off`, `mailbox` or `http`, or an error that names the wrong setting |
 | `seal.ts` | `emailKeys`: encrypts a waiting message, and turns an address into a key for counting |
 | `sender.ts` | `Sender`: what a transport has to be |

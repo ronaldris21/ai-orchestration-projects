@@ -5,7 +5,7 @@ import type { EmailSettings } from "./settings";
 
 /** The provider says the message itself is wrong, so sending it again cannot help. Anything else can be put right. */
 const FINAL = new Set([400, 413, 422]);
-const ACCEPTED = z.object({ id: z.string().regex(/^[\x21-\x7e]{1,200}$/) });
+const ACCEPTED = z.object({ id: z.string().max(200).regex(/^[\x21-\x7e]+$/) });
 
 function acceptedId(answer: string): string | null {
   try {
