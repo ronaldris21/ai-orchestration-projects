@@ -3,11 +3,11 @@ import "server-only";
 // workspace is. The module itself is src/server/billing/.
 import { eq } from "drizzle-orm";
 import { CATALOG, type Gives } from "@/config/billing";
+import type { Tx } from "@/db/client";
 import { workspaces } from "@/db/schema";
 import { planState, type PlanState } from "@/lib/billing/plan";
 import type { Catalog } from "@/lib/billing/types";
 import { readBillingSettings, subscriptionsOf, type BillingSettings } from "@/server/billing";
-import type { Tx } from "./entry-refs";
 import type { Db } from "./workspaces";
 
 export type { Gives } from "@/config/billing";

@@ -1,9 +1,8 @@
 import "server-only";
 import { sql } from "drizzle-orm";
-import { getDb } from "@/db/client";
+import { getDb, type Tx } from "@/db/client";
 import { type AppInfo, purgeLine } from "@/lib/error-log";
 import { RETENTION_BOUND_MS } from "@/lib/tombstone-retention";
-import type { Tx } from "./entry-refs";
 import type { Db } from "./workspaces";
 // Scheduled purge of expired time_entry_tombstones (CLK-144). A tombstone keeps a deleted entry's text for the undo
 // window, so once it expires the row has to go, in every workspace, whether or not that workspace deletes again.

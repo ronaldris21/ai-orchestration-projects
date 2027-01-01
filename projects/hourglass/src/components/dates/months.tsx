@@ -1,8 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { addDays, startOfWeekDate, type WeekStart } from "@/lib/time";
-import { civilLabel as format, monthStart, monthWeeks } from "@/lib/time/months";
+import { addDays, civilLabel as format, monthStart, monthWeeks, startOfWeekDate, type WeekStart } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 /** The day `months` months from `date`, held to the end of a shorter month. */
