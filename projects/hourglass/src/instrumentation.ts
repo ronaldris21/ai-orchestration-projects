@@ -11,9 +11,12 @@ export async function register() {
   if (nodeRuntime()) (await import("./instrumentation-node")).installLogging();
   try {
     rateLimitProfile(process.env);
-    if (nodeRuntime()) await (await import("./instrumentation-node")).checkBilling();
-    if (nodeRuntime()) await (await import("./instrumentation-node")).checkMail();
-    if (nodeRuntime()) await (await import("./instrumentation-node")).checkSignIn();
+    if (nodeRuntime()) {
+      const { checkBilling, checkMail, checkSignIn } = await import("./instrumentation-node");
+      await checkBilling();
+      await checkMail();
+      await checkSignIn();
+    }
   } catch (err) {
     console.error(`hourglass: refusing to start: ${err instanceof Error ? err.message : String(err)}`);
     if (nodeRuntime()) (await import("./instrumentation-node")).exitBoot();
