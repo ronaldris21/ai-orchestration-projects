@@ -3,13 +3,16 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import { DEFAULT_PREFERENCES } from "@/lib/format";
 import { acceptInviteForSession, findMyTimer, getMyWorkspaces, switchActiveWorkspace } from "@/server/account";
 import type { Session } from "@/server/context";
 import { previewInvite } from "@/server/members";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
+
+// Switching and joining also write the cookie that remembers the workspace (CLK-400). Only the session counts here.
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => {} }) }));
 
 const sql = postgres(inject("databaseUrl"), { max: 2, onnotice: () => {} });
 const db = drizzle(sql, { schema });

@@ -11,11 +11,11 @@ import { startPurger } from "@/instrumentation-node";
 import { PURGE_LOCK_KEY, purgeStatus, startTombstonePurger } from "@/server/tombstone-purge";
 import { LEFT_TO_CASCADE, PURGE_ORDER, WORKSPACE_PURGE_LOCK_KEY, purgeDeleted, purgeOneWorkspace } from "@/server/workspace-purge";
 import { createWorkspace } from "@/server/workspaces";
-import { MIGRATION_LOCK_KEY, type ThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
+import { MIGRATION_LOCK_KEY, type MigratedThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
 
 const { billableRates, clients, projects, tags, timeEntries, timeEntryTags, timeEntryTombstones, user, workspaceCurrencyChanges, workspaceInvites, workspaceMembers, workspaces } = schema;
 
-let own: ThrowawayDb;
+let own: MigratedThrowawayDb;
 let sql: postgres.Sql;
 let db: ReturnType<typeof drizzle<typeof schema>>;
 const holders: postgres.ReservedSql[] = [];
@@ -36,7 +36,8 @@ async function holdOpen(statement: string) {
 
 beforeAll(async () => {
   own = await createMigratedThrowawayDb("ci");
-  process.env.DATABASE_URL = own.url;
+  // What the app itself connects with. The fixtures below use the owner.
+  process.env.DATABASE_URL = own.appUrl;
   sql = postgres(own.url, { max: 6, onnotice: () => {} });
   db = drizzle(sql, { schema });
 });
@@ -142,6 +143,22 @@ describe("a workspace whose date has passed", () => {
     expect(await digests()).toEqual(before);
     expect(await rowsOf(other)).toEqual(otherRows);
     expect(await purgeOneWorkspace(db)).toBeNull();
+  });
+
+  it("needs no more than the app role's grants, and no DELETE on a table it leaves to a cascade", async () => {
+    const before = await digests(doomed);
+    await setDate(doomed, "-1 second");
+    for (const name of Object.keys(LEFT_TO_CASCADE)) await sql`revoke delete on ${sql(name)} from ${sql(own.appRole)}`;
+    const app = postgres(own.appUrl, { max: 1, onnotice: () => {} });
+    try {
+      expect(await app`select current_user::text as who`).toEqual([{ who: own.appRole }]);
+      expect(await purgeOneWorkspace(drizzle(app, { schema }))).toEqual({ workspaceId: doomed, deleted: 27, done: true });
+    } finally {
+      await app.end();
+      for (const name of Object.keys(LEFT_TO_CASCADE)) await sql`grant delete on ${sql(name)} to ${sql(own.appRole)}`;
+    }
+    expect(await rowsOf(doomed)).toEqual(allZero());
+    expect(await digests()).toEqual(before);
   });
 
   it("goes one workspace per call, the longest due first", async () => {
