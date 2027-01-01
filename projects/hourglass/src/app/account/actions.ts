@@ -30,7 +30,9 @@ export async function deleteAccountAction(_prev: DeleteState, form: FormData): P
   const s = await getSession();
   if (!s) redirect(LOGIN);
   const listed = listedFields.safeParse({ account: form.get("account"), goes: form.getAll("goes") });
-  const res = listed.success ? await deleteMyAccount(s, field(form, "password"), listed.data, { headers: await headers(), ip: await clientIp() }) : ({ ok: false, code: "page-outdated" } as const);
+  const res = listed.success
+    ? await deleteMyAccount(s, field(form, "password"), listed.data, { headers: await headers(), ip: await clientIp() })
+    : ({ ok: false, code: "page-outdated" } as const);
   if (res.ok) {
     await clearSessionCookie();
     redirect("/account/deleted");

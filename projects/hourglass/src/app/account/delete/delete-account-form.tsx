@@ -10,9 +10,9 @@ import { cn } from "@/lib/utils";
 import type { Listed } from "@/server/account-deletion";
 
 /**
- * `listed`: the account and the workspaces that go, as the page names them. The server refuses when they differ from
- * what it would delete. `blocked`: what has to be done first, in place of the form. It can appear as the answer to a press, when somebody
- * joined a workspace meanwhile, so the refusal stays above it.
+ * `listed`: the account and the workspaces that go, as the page names them; the server refuses when it would delete
+ * anything else. `blocked`: what has to be done first, in place of the form. It can appear as the answer to a press,
+ * when somebody joined a workspace meanwhile, so the refusal stays above it.
  */
 export function DeleteAccountForm({ listed, blocked, children }: { listed: Listed; blocked: React.ReactNode; children: React.ReactNode }) {
   const [state, action, pending] = useActionState(deleteAccountAction, undefined);
