@@ -6,7 +6,6 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { shellRedrawn } from "@/lib/shown-workspace";
 import { cn } from "@/lib/utils";
 import type { NavSection } from "./nav";
 import { SidebarNav } from "./sidebar-nav";
@@ -106,9 +105,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const watched = useWatchedSwitch();
-  const moving = useMoving();
-  // Only a new render of the layout on the server gives a new `workspace`.
-  useEffect(shellRedrawn, [workspace]);
+  const moving = useMoving(workspace);
   // A failure that found the sheet shut and something else in use: signed on the menu button until the sheet is opened.
   const [missed, setMissed] = useState(false);
   const notice = missed ? watched.error : null;
@@ -188,9 +185,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
         <NavSheet open={mobileOpen} onOpenChange={onSheetOpenChange} logo={logo} nav={nav} workspace={workspace} workspaces={workspaces} watched={watched} onMissed={() => setMissed(true)} />
 
         {/* Inert while this tab changes workspace: nothing typed or pressed that would vanish with the page. */}
-        <main inert={moving} className="min-w-0 flex-1 overflow-y-auto bg-background">
-          {children}
-        </main>
+        <main inert={moving} className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</main>
       </div>
     </div>
   );
