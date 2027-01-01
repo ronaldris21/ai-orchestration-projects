@@ -151,7 +151,8 @@ function RateFields({ label, fields, currency, today, rateRef, answer, onChange 
       </div>
       <FormError message={errorAt()} />
       <p id="rate-help" className="text-xs text-muted-foreground">
-        This rate applies from its start until the next rate starts. {PAST}
+        {/* One string: split in two, the browser places some letters a fraction of a pixel elsewhere. */}
+        {`This rate applies from its start until the next rate starts. ${PAST}`}
       </p>
     </>
   );
