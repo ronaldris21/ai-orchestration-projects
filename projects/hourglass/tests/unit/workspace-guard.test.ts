@@ -37,12 +37,13 @@ const OTHER_WAYS: Record<string, string> = {
   "activeWorkspaceId:src/server/context.ts": "getContext() itself",
   "activeWorkspaceId:src/server/error-context.ts": "the ids on an error's log line",
   "activeWorkspaceId:src/server/last-workspace.ts": "login opens the remembered workspace, only for a member of it (CLK-400)",
+  "activeWorkspaceId:src/server/my-timer.ts": "a read, moved from account.ts: says whether the person's own running timer is in the workspace they are in",
   "activeWorkspaceId:src/server/workspaces.ts": "resolves the membership behind it",
   "getOptionalContext:src/app/welcome/page.tsx": "a read: does the person have a workspace at all",
   "getOptionalContext:src/server/context.ts": "getContext() itself",
-  "resolveMembership:src/server/account.ts": "the switch checks that the person belongs to the workspace it moves to",
   "resolveMembership:src/server/context.ts": "getContext() itself",
   "resolveMembership:src/server/error-context.ts": "the ids on an error's log line",
+  "resolveMembership:src/server/my-timer.ts": "a read, moved from account.ts: says whether the person's own running timer is in the workspace they are in",
   "resolveMembership:src/server/workspaces.ts": "declares it",
 };
 

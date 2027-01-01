@@ -47,6 +47,13 @@ describe("parseOwner", () => {
   });
 });
 
+describe("parseOwner (the label)", () => {
+  it("reads the record of another product's throwaway database, and nothing with another label", () => {
+    expect(parseOwner(JSON.stringify({ ...owner(5), owner: "field-notes-throwaway" }))).toEqual({ ...owner(5), owner: "field-notes-throwaway" });
+    for (const label of ["-throwaway", "hourglass", "hourglass-throwaway-2", "", 7, null]) expect(parseOwner(JSON.stringify({ ...owner(5), owner: label })), String(label)).toBeNull();
+  });
+});
+
 describe("parseOwner (CLK-173 fields)", () => {
   it("keeps pidStart, worktree and branch, and drops any of them that is not a string", () => {
     const tagged = { ...owner(5), pidStart: "Thu Dec 10 00:33:38 2026", worktree: "/w", branch: "b" };

@@ -39,3 +39,14 @@ export function emailLabel(health: unknown, counts: EmailCounts | null): string 
   if (counts && counts.waitingSeconds > 0) parts.push(`waiting=${counts.waitingSeconds}s`);
   return parts.join(" ");
 }
+
+/** One line about the app on a port of this machine, from its /api/health and, for email, its log. Any failure to answer is "down". */
+export async function appHealth(port: number, host = "127.0.0.1", emailCounts: EmailCounts | null = null): Promise<string> {
+  try {
+    const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
+    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; email?: unknown };
+    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())} ${emailLabel(body.email, emailCounts)}`;
+  } catch {
+    return "down";
+  }
+}

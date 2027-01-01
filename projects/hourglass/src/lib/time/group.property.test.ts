@@ -2,7 +2,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { entryDurationSeconds, groupEntriesByWeekAndDay } from "./group";
-import { localDate, startOfWeekDate, type WeekStart } from "./zone";
+import { localDate, startOfWeekDate, type WeekStart } from "../dates/zone";
 
 const ZONES = [...Intl.supportedValuesOf("timeZone"), "UTC"];
 const DAY_S = 86_400;
