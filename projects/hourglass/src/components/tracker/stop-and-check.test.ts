@@ -68,6 +68,12 @@ describe("stopAndCheck", () => {
     expect(await answer).toEqual({ ok: false, code: "other_workspace", error: "Couldn't confirm that your timer stopped. Switch to the workspace where you started it to check." });
   });
 
+  it("asks for a reload when a Stop refused for want of a workspace can't be checked", async () => {
+    missing();
+    vi.mocked(findMyTimerAction).mockRejectedValue(new TypeError("Failed to fetch"));
+    expect(await stop()).toEqual({ ok: false, code: "other_workspace", error: `Couldn't confirm that your timer stopped. Reload the page and stop it there. ${EXTENSION}` });
+  });
+
   it("passes every other answer on without asking", async () => {
     for (const answer of [NO_ANSWER, { ok: true, value: { durationSeconds: 60, discarded: false } }, { ok: false, code: "conflict", error: "why" }] as const) {
       vi.mocked(sendStop).mockResolvedValue(answer);

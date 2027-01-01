@@ -23,6 +23,10 @@ function stillRuns({ workspaceName: name, here }: Place, unnamed: boolean): stri
   return `Your timer is still running in ${name}. ${next}`;
 }
 
+/** `unnamed`: this page is from before the workspace header, so only a reload helps. */
+const unconfirmed = (unnamed: boolean) =>
+  `Couldn't confirm that your timer stopped. ${unnamed ? "Reload the page and stop it there." : "Switch to the workspace where you started it to check."}`;
+
 /**
  * `stopAgain`: the timer runs here and only another Stop is needed, so it helps only where there is one to press.
  * `stale`: the session has left the page's workspace, so re-reading the page would be refused and replace all of it.
@@ -52,6 +56,6 @@ export async function stopAndCheck(...stop: Parameters<typeof sendStop>): Promis
     const answer = running(stillRuns(place, unnamed));
     return place.here && !unnamed ? { ...answer, stopAgain: true } : answer;
   } catch {
-    return running("Couldn't confirm that your timer stopped. Switch to the workspace where you started it to check.");
+    return running(unconfirmed(unnamed));
   }
 }

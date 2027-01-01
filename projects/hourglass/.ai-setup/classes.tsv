@@ -23,6 +23,7 @@ count-only-integrity-proof	-	projects/hourglass/scripts/lib/row-digest.ts; tests
 credential-writer-unlisted	password-update-outside-one-path,auth-library-upgraded-unreviewed	projects/hourglass/tests/unit/password-writers.test.ts, projects/hourglass/tests/integration/password-change-order.test.ts (T12)
 csp-mode-drift	csp-mode-mismatch,csp-flip-both-envs,rollback-smoke-wrong-tree	projects/hourglass/tests/smoke/csp.spec.ts, projects/hourglass/scripts/lib/csp-smoke.test.ts (cspModeProblems), projects/hourglass/scripts/lib/deploy/rollback.test.ts
 db-url-parser-differential	db-url-redirect-by-client	projects/hourglass/src/db/target-guard.ts (`dbTargetProblem`, one table of redirecting URLs at both layers in projects/hourglass/scripts/lib/db-targets.test.ts and projects/hourglass/tests/unit/e2e-target-setup.test.ts), projects/hourglass/tests/unit/no-prod-port-in-connecting-tests.test.ts
+deleted-person-kept-or-revived	personal-data-left-after-deletion,late-write-for-deleted-person	projects/hourglass/tests/integration/account-deletion.test.ts (every table before and after, every column that points to a person), projects/hourglass/tests/integration/account-deletion-races.test.ts
 deploy-safety-step-silent-skip	docker-error-read-as-absent,rehearsal-skipped-silently	projects/hourglass/tests/unit/deploy-compose-path.test.ts (every state docker can be in), projects/hourglass/tests/integration/deploy-phases.test.ts (stops at preflight, no backup)
 deploy-tests-unproven	deploy-path-list-incomplete,deploy-without-deploy-tests,deploy-tests-silent-skip	projects/hourglass/scripts/lib/deploy-test-paths.test.ts, projects/hourglass/scripts/lib/deploy-tests-gate.test.ts, projects/hourglass/scripts/lib/ci-record.test.ts
 detached-branch-recorded-as-	-	none
@@ -97,6 +98,7 @@ stale-build-run	stale-standalone-build,evidence-from-another-commit	projects/hou
 stale-page-write-other-workspace	stale-tab-write,write-without-workspace-check,page-read-mixes-workspaces	projects/hourglass/tests/unit/workspace-guard.test.ts (every action and route calls getContext()), projects/hourglass/tests/e2e/two-workspaces.spec.ts (release gate)
 stale-role-check	role-read-before-lock,request-role-trusted-in-write	projects/hourglass/tests/unit/current-role.test.ts (a function in src/server that trusts the request's role is listed), projects/hourglass/tests/integration/settings-role.test.ts
 stale-url-read	-	none
+test-mailbox-in-production	-	projects/hourglass/src/server/mailer.test.ts, projects/hourglass/src/instrumentation.test.ts, projects/hourglass/tests/unit/compose-email.test.ts
 test-provider-in-production	test-key-in-production	projects/hourglass/src/server/plan.test.ts, projects/hourglass/src/server/billing/settings.test.ts, projects/hourglass/tests/unit/compose-billing.test.ts
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 ticket-id-collision	duplicate-ticket-id,highest-plus-one-id	ai-setup/bin/ai-next-id (locked allocation), ai-setup/bin/ai-ticket-guard (hook), ai-setup/tests/ai-next-id-cases.sh

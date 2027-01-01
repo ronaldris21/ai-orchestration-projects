@@ -184,7 +184,7 @@ describe("/api/health", () => {
     const body = await res.json();
     return { status: res.status, keys: Object.keys(body).sort(), billing: body.billing };
   };
-  const answer = (ok: boolean) => ({ status: 200, keys: ["billing", "db", "env", "status", "tombstonePurge", "version"], billing: { ok } });
+  const answer = (ok: boolean) => ({ status: 200, keys: ["billing", "db", "email", "env", "status", "tombstonePurge", "version"], billing: { ok } });
   // Long due: the database compares with its own clock, which can be a little behind this one.
   const row = () => ({ provider: "test", type: "t", receivedAt: new Date(0), dueAt: new Date(0) });
   afterEach(() => void Reflect.deleteProperty(globalThis, Symbol.for("billing.attention")));

@@ -32,6 +32,15 @@ export async function checkBilling() {
   (await import("@/server/plan")).billingSettings();
 }
 
+/** Throws on an email setting that is missing, wrong or not allowed here (CLK-452). */
+export async function checkMail() {
+  (await import("@/server/mailer")).mailer();
+}
+
+export async function startMail() {
+  (await import("@/server/mailer")).startMailWorker(write, app());
+}
+
 /** The jobs that handle what the payment provider sent (CLK-457). Nothing starts while billing is off. */
 export async function startBilling() {
   (await import("@/server/plan")).startBilling(write);

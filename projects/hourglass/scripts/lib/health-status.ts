@@ -11,6 +11,35 @@ export function purgeLabel(lastDrainedAt: string | null | undefined, now: Date):
   return ageMs > RETENTION_BOUND_MS ? `purge=STALE ${seconds}s` : `purge=${seconds}s ago`;
 }
 
+export type EmailCounts = { transport: string; failedLastDay: number; waitingSeconds: number };
+
+/** The newest `email_status` line in a container's log. The app writes one at least every hour. Null when there is none. */
+export function lastEmailCounts(log: string): EmailCounts | null {
+  for (const line of log.split("\n").reverse()) {
+    if (!line.includes('"evt":"email_status"')) continue;
+    try {
+      const { transport, failedLastDay, waitingSeconds } = JSON.parse(line) as Record<string, unknown>;
+      if (typeof transport === "string" && typeof failedLastDay === "number" && typeof waitingSeconds === "number") return { transport, failedLastDay, waitingSeconds };
+    } catch {
+      // not a whole line: look at the one before
+    }
+  }
+  return null;
+}
+
+/**
+ * The `pnpm pipeline status` fragment for email. `/api/health` is public and says only `ok` or `late`; the counts come
+ * from the container's log. `?` is an image that predates the field.
+ */
+export function emailLabel(health: unknown, counts: EmailCounts | null): string {
+  if (health !== "ok" && health !== "late") return "email=?";
+  const parts = [`email=${health}`];
+  if (counts) parts.push(counts.transport);
+  if (counts && counts.failedLastDay > 0) parts.push(`failed=${counts.failedLastDay}`);
+  if (counts && counts.waitingSeconds > 0) parts.push(`waiting=${counts.waitingSeconds}s`);
+  return parts.join(" ");
+}
+
 /** The fragment for billing (CLK-457). Empty for an image that predates the field. */
 export function billingLabel(billing: unknown): string {
   const ok = typeof billing === "object" && billing !== null && "ok" in billing ? billing.ok : undefined;
@@ -24,12 +53,12 @@ export function billingLogHint(healthLine: string, container: string | undefined
   return `why: docker logs ${container} 2>&1 | grep '"evt":"billing_attention"' | tail -1   (no line: look for billing_failed)`;
 }
 
-/** One line about the app on a port of this machine, from its /api/health. Any failure to answer is "down". */
-export async function appHealth(port: number, host = "127.0.0.1"): Promise<string> {
+/** One line about the app on a port of this machine, from its /api/health and, for email, its log. Any failure to answer is "down". */
+export async function appHealth(port: number, host = "127.0.0.1", emailCounts: EmailCounts | null = null): Promise<string> {
   try {
     const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; billing?: unknown };
-    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())} ${billingLabel(body.billing)}`.trimEnd();
+    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; email?: unknown; billing?: unknown };
+    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())} ${emailLabel(body.email, emailCounts)} ${billingLabel(body.billing)}`.trimEnd();
   } catch {
     return "down";
   }
