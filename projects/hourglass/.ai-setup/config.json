@@ -44,6 +44,7 @@
     "src/server/signup.ts",
     "src/server/credential-stamp.ts",
     "src/server/last-workspace.ts",
+    "src/server/email/",
     "src/server/rate-limit.ts",
     "src/server/request.ts",
     "src/lib/login-input.ts",
