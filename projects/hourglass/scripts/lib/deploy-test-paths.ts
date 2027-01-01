@@ -51,6 +51,7 @@ export const DEPLOY_PATHS: readonly string[] = [
   "src/instrumentation", // runs at container start
   "src/proxy.ts", // health and smoke requests pass through it
   "src/lib/host-gate.ts", // the host gate those requests pass
+  "src/lib/self-request.ts", // how that gate knows the server's own requests
   "src/server/auth", // the rehearsal's write smoke signs up and in
   "src/lib/time/", // imported by the tracker-list regression spec
   "src/lib/dates/", // the zone maths src/lib/time re-exports
