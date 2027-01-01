@@ -65,3 +65,11 @@ It is a route because Next runs a tab's server actions one at a time: a Stop wou
 | body | A large or malformed body | Read only for a signed-in caller, parsed by a strict schema | "asks who is calling before it reads the body"; "answers 400"; `tests/integration/garbage-input.test.ts` |
 
 Accepted: a browser clock moved forward while the page is open can let a late Stop through, until a `late` answer or a page load corrects it. Other answers don't: the page keeps the largest difference it has seen.
+
+## Last workspace (CLK-400)
+
+Rule: the browser remembers, per person, the workspace they last chose (cookie `hourglass-<env>.last_workspace`: ids only, at most 5 people, kept after log out). Login copies it into the new session once, if the person is a member then. The session row alone decides after that.
+
+| area | threat | control | test (`tests/integration/last-workspace.test.ts`) |
+|---|---|---|---|
+| login | An edited cookie, another person's entry on a shared computer, or a workspace the person has left, opens a workspace that is not theirs | Looked up by the id that just signed in, and set in one statement that requires that person's membership; every request checks it again (`resolveMembership`) | "a workspace the person is not in is never opened" |
