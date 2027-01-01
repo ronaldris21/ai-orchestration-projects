@@ -22,6 +22,23 @@ better-auth's `cookieCache` would put a copy of the session in the browser and b
 
 `tests/unit/token-decoding.test.ts` refuses code in `src/` that decodes a token without verifying it, the better-auth settings that would bring such code in or keep a session in the browser, and its code, phone and magic-link sign-in plugins. The test's header says what it cannot see.
 
+## Renewing a login (CLK-480)
+
+Rule: a login ends 30 days after the last visit that renewed it. Reading a session writes nothing (`deferSessionRefresh` in `src/server/auth.ts`). Only `POST /api/session/renew` moves the end, in the database and in the browser's cookie with the same answer, and at most once a day. `<KeepSignedIn>` in the app's layout calls it when it is due and somebody opens a page or comes back to the tab.
+
+A page can't do it, because it can't send a cookie while it renders: it would move the database's end and leave the browser's as it was.
+
+| area | threat | control | test (`tests/integration/session-renewal.test.ts`) |
+|---|---|---|---|
+| session | One that ended, was logged out or was closed by a password change is used again | `getSession()` refuses it before anything is written. The renewal updates the row by its token and never inserts, so a row deleted meanwhile stays deleted | "does not bring back …" (three); "does not renew a session that a password change closed …" |
+| session | The row and the cookie say different ends | One library call makes both, and the route sends that cookie | "moves the row and the cookie to the same new end …"; `tests/e2e/session-renewal.spec.ts` |
+| cookie | The new one loses a flag or changes its value | better-auth builds it as it does at login | the same two |
+| recent login | A renewed login counts as a recent one | `created_at` never moves | "moves the row and the cookie …, and nothing else" |
+| origin | Another site makes the browser renew | `ownOrigin`, before the session is read | "refuses … before it looks at the session" |
+| load | A write or a request for each page view | The layout says when the next renewal is due; until then the browser sends nothing and the route writes nothing | "writes nothing and sends no cookie …"; `src/components/layout/keep-signed-in.test.ts` |
+
+Accepted: a login that is in use has no greatest age. It ends by logging out, by "Log out other devices" or by a password change. If the answer to a renewal is lost on its way, the browser keeps the old end until the next renewal a day later.
+
 ## Role changes and member removal (CLK-190)
 
 Rule (`memberChangeDenied` in `src/server/roles.ts`, one function for the server and the Team page): only the owner changes or removes admins. Admins change and remove members, and may step down or leave themselves. Nobody changes or removes the owner, and nobody grants ownership.
@@ -168,3 +185,26 @@ Rule: the browser remembers, per person, the workspace they last chose (cookie `
 | area | threat | control | test (`tests/integration/last-workspace.test.ts`) |
 |---|---|---|---|
 | login | An edited cookie, another person's entry on a shared computer, or a workspace the person has left, opens a workspace that is not theirs | Looked up by the id that just signed in, and set in one statement that requires that person's membership; every request checks it again (`resolveMembership`) | "a workspace the person is not in is never opened" |
+
+## The workspace a page shows (CLK-373, CLK-379)
+
+Rule: a request says which workspace its page shows, and `getContext()` (`src/server/context.ts`) refuses it before anything is read or written when the session is in another one. The value chooses nothing: data still comes from the session's workspace only. It exists because one session serves every tab, so a switch in one tab moves them all.
+
+| request | how it names the workspace | when it names none |
+|---|---|---|
+| server action, `POST /tracker/stop` | `x-action-workspace`, set by the browser (`src/instrumentation-client.ts`) | refused, one log line |
+| download (`/reports/export`, `/profile/export`) | `workspace` in the address | 409 in words, one log line |
+| page read (navigation, refresh, prefetch) | `x-page-workspace`, set by the browser | passes: a first load has none, and a tab's own switch leaves it out |
+
+A refusal over another workspace writes no log line. Nothing here is a defence against a person who makes up the value: they reach only a workspace their session already gives them.
+
+An action is told from a page render by two signals that must both say "render": Next's request phase and React's `cache()`. Neither is a public promise, so **a Next or React update needs `tests/e2e/two-workspaces.spec.ts` green on a real build**; it runs in the deploy's release gate.
+
+| threat | control | test |
+|---|---|---|
+| A tab left behind writes into the session's workspace | the check in `getContext()` | `tests/e2e/two-workspaces.spec.ts`, `tests/integration/workspace-guard.test.ts` |
+| A new action or route goes without it | it calls `getContext()` or is listed with its reason | `tests/unit/workspace-guard.test.ts` |
+| A form posts an action before the scripts load, without the header | no form is given a server action itself | `tests/unit/workspace-guard.test.ts` |
+| The page reads of a tab's own switch refuse it | page reads go unnamed until the shell is drawn again, the page and the header's timer inert, 10 s at most | `tests/e2e/workspace-switch.spec.ts`, `src/lib/shown-workspace.test.ts` |
+
+Accepted: for up to 10 s of a tab's own switch a link can show the new workspace's page under the old name, inert. A tab whose switch was lost refuses writes until it is reloaded.

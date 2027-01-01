@@ -49,8 +49,11 @@ function ExportButton({ href }: { href: string }) {
   );
 }
 
-export function ExportLink({ report, query }: { report: "summary" | "detailed" | "weekly"; query: string }) {
-  const href = `/reports/export?report=${report}&${query}`;
+type LinkProps = { report: "summary" | "detailed" | "weekly"; query: string; workspaceId: string };
+
+export function ExportLink({ report, query, workspaceId }: LinkProps) {
+  // The workspace this page shows: the route refuses the link once the session is in another.
+  const href = `/reports/export?report=${report}&${query}&workspace=${workspaceId}`;
   // Keyed by the address: a message or a wait belongs to the filters it was asked for.
   return <ExportButton key={href} href={href} />;
 }

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { changeMemberRole, removeMemberAction, revokeInviteAction, type ActionState } from "@/app/(app)/actions";
 import type { ConfirmRequest } from "@/components/ui/confirm-dialog";
 import { attempt, type ActionWords } from "@/lib/action-failure";
+import { movingWorkspace } from "@/lib/shown-workspace";
 import { invitesThatStop } from "@/lib/team-list";
 import { ROLE_LABEL, type InviteRow, type MemberRow, type Role } from "./types";
 
@@ -96,7 +97,11 @@ export function useMemberAsks(workspaceName: string, say: (message: string) => v
           ...removalQuestion(member, workspaceName),
           run: () =>
             answer(
-              () => removeMemberAction(undefined, formOf({ userId: member.userId })),
+              () => {
+                const remove = () => removeMemberAction(undefined, formOf({ userId: member.userId }));
+                // Leaving takes this tab to another workspace.
+                return member.isYou ? movingWorkspace(remove) : remove();
+              },
               { tried: member.isYou ? "leave the workspace" : `remove ${member.name}`, done: member.isYou ? "you left the workspace" : `${member.name} was removed` },
               () => {
                 returnFocus.current = after;

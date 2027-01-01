@@ -569,6 +569,7 @@ for (const theme of THEMES) {
       const [other] = await db<{ id: string }[]>`insert into workspaces (name) values ('Visual Freelance') returning id`;
       await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
       await page.setViewportSize({ width: 375, height: 812 });
+      await page.clock.install();
       await page.goto("/tracker");
       await page.getByRole("button", { name: "Open menu" }).click();
       await page.getByRole("dialog").getByTestId("workspace-switcher").locator("summary").click();
@@ -583,6 +584,11 @@ for (const theme of THEMES) {
         },
       );
       await page.getByRole("menuitem", { name: "Visual Freelance" }).click();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toBeHidden();
+      // The page is held while the switch is on its way (CLK-379): after ten seconds the menu says so, and is closed.
+      await page.clock.runFor(10_000);
+      await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toBeHidden();
       await page.getByRole("textbox", { name: "Description" }).focus();

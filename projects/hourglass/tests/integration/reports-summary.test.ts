@@ -196,7 +196,12 @@ describe("getSummaryReport", () => {
 
   it("is empty when nothing was tracked in the range", async () => {
     as(w.owner, w.wsA, "owner");
-    expect(await report({ from: "2026-01-05", to: "2026-01-11" })).toEqual({ totalSeconds: 0, billableSeconds: 0, groups: [] });
+    expect(await report({ from: "2026-01-05", to: "2026-01-11" })).toEqual({
+      totalSeconds: 0,
+      billableSeconds: 0,
+      groups: [],
+      amounts: { currency: "USD", total: { minor: 0, unpricedSeconds: 0 } },
+    });
   });
 
   it("rejects a bad range or group", async () => {
