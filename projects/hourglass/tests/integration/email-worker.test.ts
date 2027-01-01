@@ -36,8 +36,7 @@ const refused = (status: number, retry: boolean): SendResult => ({ ok: false, re
 type Overrides = Partial<Omit<WorkerDeps, "via">>;
 const withSender = (sender: Sender, over: Overrides = {}): WorkerDeps => ({
   db,
-  keys,
-  via: { transport: "http", sender },
+  via: { transport: "http", sender, keys },
   log: (e) => events.push(e),
   failed: (e) => {
     throw e;
@@ -205,6 +204,57 @@ describe("two workers and a crash", () => {
     });
     expect(await row(first)).toMatchObject({ state: "pending", attempts: 0 });
     expect(await row(second)).toMatchObject({ state: "sent" });
+  });
+});
+
+describe("a message that expires", () => {
+  const expire = (id: string) => db.update(emailOutbox).set({ expiresAt: dsql`now()` }).where(eq(emailOutbox.id, id));
+
+  it("while it is being sent is left to the one who sends it", async () => {
+    const id = await queue();
+    const held = heldSender();
+    const sending = tick(held.sender);
+    await held.arrived;
+    await expire(id);
+    await tick(async () => ok);
+    expect(await row(id)).toMatchObject({ state: "pending" });
+
+    held.answer(ok);
+    await sending;
+    expect(await row(id)).toMatchObject({ state: "sent", attempts: 1 });
+    expect(events.map((e) => e.evt)).toEqual(["email_sent"]);
+  });
+
+  it("is given up once the lease of a crashed attempt ends", async () => {
+    const id = await queue();
+    const held = heldSender();
+    const crashed = tick(held.sender);
+    await held.arrived;
+    await expire(id);
+    await makeDue(id);
+    await tick(async () => ok);
+    expect(await row(id)).toMatchObject({ state: "failed", failure: "expired" });
+    held.answer(ok);
+    await crashed;
+    expect(events.map((e) => e.evt)).toEqual(["email_failed"]);
+  });
+
+  it("before its next try is given up at its date, not at that try", async () => {
+    const id = await queue("ana", 10_000);
+    await tick(async () => refused(503, true));
+    const [left] = await sql<{ same: boolean }[]>`select next_attempt_at = expires_at as same from email_outbox where id = ${id}`;
+    expect(left).toEqual({ same: true });
+  });
+});
+
+describe("the lease", () => {
+  it("must outlast a send: a longer limit is refused before anything is claimed", async () => {
+    const id = await queue();
+    const sender = vi.fn<Sender>(async () => ok);
+    await expect(tick(sender, { sendTimeoutMs: 60_000 })).rejects.toThrow("lease");
+    expect(() => startEmailWorker(withSender(sender, { sendTimeoutMs: 60_000 }))).toThrow("lease");
+    expect(sender).not.toHaveBeenCalled();
+    expect(await row(id)).toMatchObject({ attempts: 0 });
   });
 });
 

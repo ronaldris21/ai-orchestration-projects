@@ -26,7 +26,7 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
   const report = result.value;
   const query = serializeSummaryParams(params);
 
-  const totals = <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} fmt={fmt} />;
+  const totals = <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} amounts={report.amounts} stacked fmt={fmt} />;
 
   return (
     <SummaryUpdatingProvider>
@@ -36,7 +36,7 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
             <SummaryFilters options={options} presets={summaryPresets(zone)} today={localDate(zone.now, fmt.timeZone)} action={<ExportLink report="detailed" query={query} workspaceId={ctx.workspace.id} />} />
             <SummaryResults>
               <div className="flex flex-col gap-3">
-                <DetailedTable entries={report.entries} now={zone.now} timeZone={fmt.timeZone} showUser={options.team !== null} filtered={isFiltered(params.filters)} totals={totals} />
+                <DetailedTable entries={report.entries} now={zone.now} timeZone={fmt.timeZone} showUser={options.team !== null} {...(report.amounts && { currency: report.amounts.currency })} filtered={isFiltered(params.filters)} totals={totals} />
                 <DetailedPager page={report.page} pageCount={report.pageCount} pageSize={report.pageSize} count={report.count} query={query} />
               </div>
             </SummaryResults>

@@ -52,7 +52,7 @@ test.describe("signed out", () => {
 
   test("the keyboard reaches the header links in reading order, then the main button", async ({ page }) => {
     await page.goto("/");
-    for (const name of ["Features", "Pricing", "Log in", "Sign up", "Create your account"]) {
+    for (const name of ["Hourglass", "Features", "Pricing", "Log in", "Sign up", "Create your account"]) {
       await page.keyboard.press("Tab");
       await expect(page.locator(":focus")).toHaveText(name);
     }

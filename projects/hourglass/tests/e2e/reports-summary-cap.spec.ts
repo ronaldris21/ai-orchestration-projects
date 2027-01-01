@@ -33,6 +33,7 @@ test("reports: 30,000 distinct descriptions in a year send under 300 KB, and eac
   const rows = page.getByTestId("summary-child-row");
   await expect(rows).toHaveCount(51);
   await expect(rows.last()).toContainText("Other (4,950 entries)");
+  await expect(rows.last()).toContainText("Export CSV lists every description.");
 
   const toSeconds = (clock: string) => clock.split(":").reduce((n, part) => n * 60 + Number(part), 0);
   const shown = (await rows.getByTestId("summary-duration").allTextContents()).map(toSeconds);
