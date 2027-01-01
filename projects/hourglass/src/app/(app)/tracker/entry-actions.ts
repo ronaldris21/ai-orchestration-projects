@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { EntryView } from "@/components/tracker/entry-row";
+import type { TagChange } from "@/components/tracker/picker-types";
 import { isUuid } from "@/server/catalog-common";
 import { continueEntry, duplicateEntry } from "@/server/entry-copy";
 import { finishedRow } from "@/server/entry-row";
@@ -29,16 +30,16 @@ const NO_UNDO = { ok: false, code: "not_found", error: "This delete can no longe
 /**
  * What a row edit may send: times are ISO strings with an offset. `billable` goes only with a click on `$`; a project
  * change sends none, and can only turn it on (a billable project on an entry that had none). `confirmed` answers the
- * overlap question of a start or end change. A time goes with `expected`, the times the row showed (CLK-422). Anything else the client adds is dropped, and a field left out stays as it is.
+ * overlap question of a start or end change. Tags go as what to add and remove (CLK-433). A time goes with `expected`, the times the row showed (CLK-422). Anything else the client adds is dropped, and a field left out stays as it is.
  */
-export type EntryEdit = { description?: string; billable?: boolean; startAt?: string; endAt?: string; projectId?: string | null; tagIds?: string[]; confirmed?: boolean; expected?: { startAt: string; endAt: string } };
+export type EntryEdit = { description?: string; billable?: boolean; startAt?: string; endAt?: string; projectId?: string | null; tags?: TagChange; confirmed?: boolean; expected?: { startAt: string; endAt: string } };
 
 export async function updateEntryAction(id: unknown, patch: EntryEdit): Promise<Confirmable<{ billable: boolean }>> {
   if (!isUuid(id)) return NO_ENTRY;
   const input = patch && typeof patch === "object" ? patch : {};
-  const { description, billable, startAt, endAt, projectId, tagIds, confirmed, expected } = input;
+  const { description, billable, startAt, endAt, projectId, tags, confirmed, expected } = input;
   if ((startAt !== undefined || endAt !== undefined) && !expected) return { ok: false, code: "invalid", error: "Reload the page and try again." };
-  return settleAsking(await updateEntry(id, { description, billable, startAt, endAt, projectId, tagIds, confirmed, expected }), (e) => ({ billable: e.billable }));
+  return settleAsking(await updateEntry(id, { description, billable, startAt, endAt, projectId, tags, confirmed, expected }), (e) => ({ billable: e.billable }));
 }
 
 export async function deleteEntryAction(id: unknown): Promise<TimerActionResult<{ undoToken: string }>> {

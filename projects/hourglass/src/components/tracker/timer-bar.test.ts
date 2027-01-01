@@ -287,7 +287,7 @@ describe("tags changed while Start is on its way (CLK-433)", () => {
     await press("Toggle Design");
     await press("Toggle Urgent");
 
-    await act(async () => answer({ ok: true, value: snapshot(timer({ project: null, tags: [DESIGN] })) }));
+    await act(async () => answer({ ok: true, value: snapshot(timer({ description: "", project: null, tags: [DESIGN] })) }));
 
     expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { projectId: null, tags: { add: ["t2"], remove: ["t1"] }, billable: false });
   });

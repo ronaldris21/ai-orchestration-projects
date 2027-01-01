@@ -16,7 +16,7 @@ import { call, NOTHING_SAVED, STOPPED_ELSEWHERE, TIMER_CHANGED } from "./call-ac
 import { ManualEntryForm } from "./manual-entry-form";
 import { ManualRunningStrip } from "./manual-running-strip";
 import { ModeSwitch } from "./mode-switch";
-import { applyPick, type PickChange } from "./picker-options";
+import { applyPick, tagChange, type PickChange } from "./picker-options";
 import type { ProjectRef, TagRef } from "./picker-types";
 import { NO_ANSWER, noteServerClock, timerEdit } from "./send-stop";
 import { StartEditor, type StartAnswer } from "./start-editor";
@@ -262,7 +262,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
     }
     const refsChanged = !sameRefs(confirmed, server);
     if (refsChanged || confirmed.billable !== server.billable) {
-      const refs = refsChanged ? { projectId: confirmed.project?.id ?? null, tagIds: confirmed.tags.map((t) => t.id) } : {};
+      const refs = refsChanged ? { projectId: confirmed.project?.id ?? null, tags: tagChange(server.tags, confirmed.tags) } : {};
       void updateTimer(serverId, { ...refs, billable: confirmed.billable }).then((u) => !u.ok && reportAndResync(u, serverId));
     }
   };

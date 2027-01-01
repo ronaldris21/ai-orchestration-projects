@@ -22,6 +22,7 @@ import "server-only";
 //   same times, is a repeat: success with that entry, nothing written or asked. Any other use of a taken id is refused.
 // - A change of times may name the times its sender was shown (`expected`, CLK-422; the actions require them). When the
 //   locked row has others, and not already what is asked for, nothing is written: "conflict" with the current times.
+// - An edit of tags names what to add and remove (CLK-433), applied to the tags the locked row has; the rest stay.
 // - Every write of an entry's start or end (CLK-184, CLK-219, CLK-223: createEntry, updateEntry, updateRunningTimer, and
 //   Duplicate through createEntry) asks first (code "confirm", nothing saved) when the new range overlaps the entry owner's own entries in the workspace
 //   (createEntry also when it starts after now). The same input with `confirmed: true` saves it; overlaps are allowed once confirmed.
@@ -29,6 +30,7 @@ import "server-only";
 import { and, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db/client";
+import type { TagChange } from "@/components/tracker/picker-types";
 import type { Concerns, Overlap } from "@/lib/time";
 import { timeEntries, timeEntryTombstones, workspaceMembers, type TimeEntry, type TimeEntryTombstone, type WorkspaceRole } from "@/db/schema";
 import { getContext } from "./context";
@@ -51,12 +53,14 @@ import {
   createEntryInput,
   listEntriesInput,
   MAX_ENTRY_SECONDS,
+  MAX_TAGS_PER_ENTRY,
   rangeProblem,
   resolveBillable,
   runningProblem,
   runningTimerPatch,
   secondsBetween,
   startTimerInput,
+  TOO_MANY_TAGS,
   toWholeSecond,
   updateEntryPatch,
   type CreateEntryInput,
@@ -119,27 +123,35 @@ async function checkRefs(tx: Tx, workspaceId: string, want: { projectId?: string
   return problem ? { ok: false, result: refInvalid(problem) } : { ok: true, project };
 }
 
+/** The tags an entry that has `current` ends up with, or null when an add would take it over the limit. */
+function changedTags(current: readonly string[], { add, remove }: TagChange): string[] | null {
+  const gone = new Set(remove);
+  const next = [...new Set([...current.filter((id) => !gone.has(id)), ...add])];
+  return add.length && next.length > MAX_TAGS_PER_ENTRY ? null : next;
+}
+
 /**
- * Checks an update of an entry that is locked as `row`, and returns the columns to set. A project that equals the
- * entry's current one is not a change, so it isn't checked for archiving. A billable default reaches only an entry that
- * had no project.
+ * Checks an update of an entry that is locked as `row`, and returns the columns to set and, for a change of tags, the
+ * tags the entry then has. A project that equals the entry's current one is not a change, so it isn't checked for
+ * archiving. A billable default reaches only an entry that had no project.
  */
 async function planRefs(
   tx: Tx,
   workspaceId: string,
   row: TimeEntry,
-  patch: { projectId?: string | null; tagIds?: readonly string[]; billable?: boolean },
-): Promise<{ ok: true; set: { billable: boolean; projectId?: string | null } } | { ok: false; result: EntryResult<never> }> {
+  patch: { projectId?: string | null; tags?: TagChange; billable?: boolean },
+): Promise<{ ok: true; set: { billable: boolean; projectId?: string | null }; tagIds?: string[] } | { ok: false; result: EntryResult<never> }> {
   const changed = patch.projectId !== undefined && patch.projectId !== row.projectId;
-  const keepTags = patch.tagIds === undefined ? [] : await currentTagIds(tx, workspaceId, row.id);
-  const check = await checkRefs(tx, workspaceId, { projectId: changed ? patch.projectId : undefined, tagIds: patch.tagIds }, { projectId: row.projectId, tagIds: keepTags });
+  const current = patch.tags ? await currentTagIds(tx, workspaceId, row.id) : [];
+  const check = await checkRefs(tx, workspaceId, { projectId: changed ? patch.projectId : undefined, tagIds: patch.tags?.add }, { projectId: row.projectId, tagIds: current });
   if (!check.ok) return check;
+  const tagIds = patch.tags && changedTags(current, patch.tags);
+  if (tagIds === null) return { ok: false, result: refInvalid({ field: "tagIds", message: TOO_MANY_TAGS }) };
   const newProject = row.projectId === null ? check.project : null;
   const billable = resolveBillable({ explicit: patch.billable, current: row.billable, newProject });
-  return { ok: true, set: { billable, ...(changed ? { projectId: patch.projectId } : {}) } };
+  return { ok: true, set: { billable, ...(changed ? { projectId: patch.projectId } : {}) }, tagIds };
 }
 
-/** A transaction whose project or tag foreign-key failures come back as results (see refGuarded). */
 function refTransaction<R>(db: Db, fn: (tx: Tx) => Promise<R>): Promise<R | EntryResult<never>> {
   return refGuarded(() => db.transaction(fn));
 }
@@ -390,7 +402,7 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
   const { db, me } = await caller();
   const parsed = runningTimerPatch.safeParse(patch);
   if (!parsed.success) return invalid(parsed.error);
-  const { startAt, projectId, tagIds, billable, confirmed, expected, ...rest } = parsed.data;
+  const { startAt, projectId, tags, billable, confirmed, expected, ...rest } = parsed.data;
   return refGuarded(() =>
     withTimerLock(db, me.user.id, async (tx) => {
       const running = await runningHere(tx, me);
@@ -399,7 +411,7 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
         const refused = await refuseStartMove(tx, running, { startAt, expected, confirmed });
         if (refused) return refused;
       }
-      const plan = await planRefs(tx, me.workspace.id, running, { projectId, tagIds, billable });
+      const plan = await planRefs(tx, me.workspace.id, running, { projectId, tags, billable });
       if (!plan.ok) return plan.result;
       const [updated] = await tx
         .update(timeEntries)
@@ -407,7 +419,7 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
         .where(eq(timeEntries.id, running.id))
         .returning();
       if (!updated) throw new Error("running entry vanished while locked");
-      if (tagIds) await replaceTags(tx, me.workspace.id, running.id, tagIds);
+      if (plan.tagIds) await replaceTags(tx, me.workspace.id, running.id, plan.tagIds);
       return ok(updated);
     }),
   );
@@ -497,7 +509,7 @@ async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInp
 /**
  * Changes description, billable, start, end, project or tags of an entry the caller may act on. Setting an end on a
  * running timer stops it. A running timer's start can't move into the future or more than 999 hours back. A project
- * or tags left out stay as they are; `projectId: null` and `tagIds: []` clear them. A start or end change that makes the
+ * or tags left out stay as they are; `projectId: null` clears the project. A start or end change that makes the
  * entry overlap another of its owner's is not saved until the patch carries `confirmed: true` (`NeedsConfirmation`).
  */
 export async function updateEntry(id: string, patch: UpdateEntryPatch & { confirmed: true }): Promise<EntryResult<TimeEntry>>;
@@ -511,7 +523,7 @@ export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<
 
 /** updateEntry inside the caller's transaction. */
 async function updateIn(tx: Tx, me: Caller, id: string, data: z.output<typeof updateEntryPatch>): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
-  const { startAt, endAt, projectId, tagIds, billable, confirmed, expected, ...rest } = data;
+  const { startAt, endAt, projectId, tags, billable, confirmed, expected, ...rest } = data;
   const row = await findForUpdate(tx, me, id);
   if (!row) return fail("not_found", NOT_FOUND);
   const changed = changedSince(row, expected, { startAt, endAt });
@@ -522,7 +534,7 @@ async function updateIn(tx: Tx, me: Caller, id: string, data: z.output<typeof up
     const overlap = await overlapAfterMove(tx, row, timing.times);
     if (overlap) return needsConfirmation({ future: false, overlap });
   }
-  const plan = await planRefs(tx, me.workspace.id, row, { projectId, tagIds, billable });
+  const plan = await planRefs(tx, me.workspace.id, row, { projectId, tags, billable });
   if (!plan.ok) return plan.result;
   const [updated] = await tx
     .update(timeEntries)
@@ -530,7 +542,7 @@ async function updateIn(tx: Tx, me: Caller, id: string, data: z.output<typeof up
     .where(and(eq(timeEntries.id, row.id), eq(timeEntries.workspaceId, me.workspace.id)))
     .returning();
   if (!updated) return fail("not_found", NOT_FOUND);
-  if (tagIds) await replaceTags(tx, me.workspace.id, row.id, tagIds);
+  if (plan.tagIds) await replaceTags(tx, me.workspace.id, row.id, plan.tagIds);
   return ok(updated);
 }
 

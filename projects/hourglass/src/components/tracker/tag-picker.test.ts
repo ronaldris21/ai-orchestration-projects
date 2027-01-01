@@ -13,7 +13,7 @@ const DESIGN: TagRef = { id: "t1", name: "Design" };
 const NEW: TagRef = { id: "t2", name: "Review" };
 
 const picker = (value: TagRef[], onChange: (tags: TagRef[]) => void) =>
-  createElement(PickerCatalogProvider, { projects: [], tags: [DESIGN], canCreateProject: false, children: createElement(TagPicker, { value, onChange }) });
+  createElement(PickerCatalogProvider, { projects: [], tags: [DESIGN], canCreateProject: false } as never, createElement(TagPicker, { value, onChange }));
 
 afterEach(cleanup);
 
