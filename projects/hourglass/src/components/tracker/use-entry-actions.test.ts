@@ -91,7 +91,7 @@ describe("a refused pick on a list row (CLK-433)", () => {
     const { pick, answer, names } = row([office!]);
     pick({ tags: [office!, design!] }, ok);
     await answer();
-    pick({ project: { id: "p1", name: "Site", color: "#000000", billableByDefault: false, clientId: null } }, no);
+    pick({ project: { id: "p1", name: "Site", color: "#000000", billableByDefault: false, clientId: null, clientName: null } }, no);
     await answer();
     expect(names()).toEqual(["Design", "Office"]);
   });
