@@ -132,7 +132,7 @@ ai_tips() (
 # ai_read_tips <folder>: sets $tips to refs/heads/ or origin/, and $why to the reason for origin/, if there is one. Any other
 # answer, an empty one too, is origin/. No here-string: when one fails, $tips would stay what the environment says.
 ai_read_tips() {
-  tips=$(ai_tips "$1"); why=""
+  tips=$(ai_tips "$1") || tips=""; why=""
   [ "$tips" = refs/heads/ ] || { why=${tips#origin/ }; tips=origin/; }
 }
 

@@ -48,7 +48,7 @@ lib "a remote and the key is refused" 's/^  if \[ "\$ref" != refs\/heads\/dev \]
 lib "an empty answer is not local" 's/^ai_tips\(\) \(\n/ai_tips() (\n  exit 0\n/m'
 odd='s/(\[ "\$tips" = refs\/heads\/ \] \|\| \{ .*)tips=origin\/;/$1tips=refs\/heads\/;/'
 lib "an odd answer is not local" "$odd"
-lib "the answer goes through no temp file" 's/^  tips=\$\(ai_tips "\$1"\); why=""$/  read -r tips why <<<"\$(ai_tips "\$1")"/m'
+lib "the answer goes through no temp file" 's/^  tips=\$\(ai_tips "\$1"\).*$/  read -r tips why <<<"\$(ai_tips "\$1")"/m'
 lib "the check for the key goes through no temp file" 's/printf \x27%s\\n\x27 "\$cfg" \| (jq -e \x27\.remote == "none"\x27)/$1 <<<"\$cfg"/'
 cut_from _ai-lib.sh ai-risk-cases.sh "ai_risk_hit: the files go through no temp file" 's/for f in \$1; do(.*?\n)  done\n  exit 1/while IFS= read -r f; do$1  done <<<"\$1"\n  exit 1/s'
 cut_from ai-risk ai-risk-cases.sh "ai-risk: the diff goes through no temp file" 's/ \| (sed -E \S+)\); then\n    why=\$\(ai_risk_hit "\$changed"/); then\n    why=\$(ai_risk_hit "\$($1 <<<"\$changed")"/'
