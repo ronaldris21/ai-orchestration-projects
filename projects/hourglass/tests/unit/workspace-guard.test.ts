@@ -25,6 +25,7 @@ const NO_WORKSPACE: Record<string, string> = {
   "src/app/(app)/reports/export/route.ts:HEAD": "only refuses",
   "src/app/api/csp-report/route.ts:POST": "browsers report by themselves; it stores nothing",
   "src/app/api/health/route.ts:GET": "no session and no workspace",
+  "src/app/api/session/renew/route.ts:POST": "renews the person's own login, and has to work from any tab",
 };
 
 /** Who may reach a workspace without getContext()'s check, and why. Keys are the ones the walk prints. */

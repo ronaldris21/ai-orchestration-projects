@@ -39,3 +39,25 @@ export function minorToDecimal(minor: number, currency: string): string {
   const padded = String(minor).padStart(digits + 1, "0");
   return `${padded.slice(0, -digits)}.${padded.slice(-digits)}`;
 }
+
+const formatters = new Map<string, Intl.NumberFormat>();
+function formatterOf(currency: string): Intl.NumberFormat {
+  const digits = currencyDigits(currency);
+  const formatter = formatters.get(currency) ?? new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: digits, maximumFractionDigits: digits });
+  formatters.set(currency, formatter);
+  return formatter;
+}
+
+/** "$1,234.50", "¥5,000", "KWD 1.250". Intl gets the decimal as text, which it writes exactly; a float would round. */
+export function formatMoney(minor: number, currency: string): string {
+  return formatterOf(currency).format(minorToDecimal(minor, currency) as `${number}`);
+}
+
+/** `minor`: what is priced, added up. `unpricedSeconds`: the billable time that has no rate, so is not in it. */
+export type Amount = { minor: number; unpricedSeconds: number };
+
+/** "—" when none of the row's billable time has a rate. A row that is partly priced shows what is. */
+export function amountText({ billableSeconds, amount }: { billableSeconds: number; amount: Amount }, currency: string): string {
+  const noRate = billableSeconds > 0 && amount.unpricedSeconds === billableSeconds;
+  return noRate ? "—" : formatMoney(amount.minor, currency);
+}

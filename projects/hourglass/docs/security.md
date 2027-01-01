@@ -22,6 +22,23 @@ better-auth's `cookieCache` would put a copy of the session in the browser and b
 
 `tests/unit/token-decoding.test.ts` refuses code in `src/` that decodes a token without verifying it, the better-auth settings that would bring such code in or keep a session in the browser, and its code, phone and magic-link sign-in plugins. The test's header says what it cannot see.
 
+## Renewing a login (CLK-480)
+
+Rule: a login ends 30 days after the last visit that renewed it. Reading a session writes nothing (`deferSessionRefresh` in `src/server/auth.ts`). Only `POST /api/session/renew` moves the end, in the database and in the browser's cookie with the same answer, and at most once a day. `<KeepSignedIn>` in the app's layout calls it when it is due and somebody opens a page or comes back to the tab.
+
+A page can't do it, because it can't send a cookie while it renders: it would move the database's end and leave the browser's as it was.
+
+| area | threat | control | test (`tests/integration/session-renewal.test.ts`) |
+|---|---|---|---|
+| session | One that ended, was logged out or was closed by a password change is used again | `getSession()` refuses it before anything is written. The renewal updates the row by its token and never inserts, so a row deleted meanwhile stays deleted | "does not bring back …" (three); "does not renew a session that a password change closed …" |
+| session | The row and the cookie say different ends | One library call makes both, and the route sends that cookie | "moves the row and the cookie to the same new end …"; `tests/e2e/session-renewal.spec.ts` |
+| cookie | The new one loses a flag or changes its value | better-auth builds it as it does at login | the same two |
+| recent login | A renewed login counts as a recent one | `created_at` never moves | "moves the row and the cookie …, and nothing else" |
+| origin | Another site makes the browser renew | `ownOrigin`, before the session is read | "refuses … before it looks at the session" |
+| load | A write or a request for each page view | The layout says when the next renewal is due; until then the browser sends nothing and the route writes nothing | "writes nothing and sends no cookie …"; `src/components/layout/keep-signed-in.test.ts` |
+
+Accepted: a login that is in use has no greatest age. It ends by logging out, by "Log out other devices" or by a password change. If the answer to a renewal is lost on its way, the browser keeps the old end until the next renewal a day later.
+
 ## Role changes and member removal (CLK-190)
 
 Rule (`memberChangeDenied` in `src/server/roles.ts`, one function for the server and the Team page): only the owner changes or removes admins. Admins change and remove members, and may step down or leave themselves. Nobody changes or removes the owner, and nobody grants ownership.
