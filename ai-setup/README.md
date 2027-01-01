@@ -258,8 +258,8 @@ claude plugin disable ai-setup@ai-setup --scope user   # the install for your us
   folders.
 - `/ai-setup:kickoff`, in the project: `CLAUDE.md` (or, where there is one, the `Environments` and
   `Rules and their enforcers` tables appended to it), `.ai-setup/config.json`, `.ai-setup/classes.tsv`, `.ai-setup/personas/`,
-  `scripts/pipeline.mjs` (a small CI runner) and `.gitignore` lines. At the repository root: `.ai-slot-include`, `.claude/rules/<name>-<area>.md`, `human-required/`,
-  `treehouse.toml` (when treehouse is installed) and `.claude/settings.json` (plugins installed at project scope). A
+  `scripts/pipeline.mjs` (a small CI runner) and `.gitignore` lines. At the repository root: `.ai-slot-include`,
+  `.claude/rules/<name>-<area>.md`, `human-required/`, `treehouse.toml` (when treehouse is installed) and `.claude/settings.json` (plugins installed at project scope). A
   file that is already there is not overwritten. In a new repository (no commit here but its own, and no branch on any
   remote) `bin/ai-first-commit` then commits these, with the rest of the project folder, creates the `main`, `dev` and
   `testing` branches, and pushes them when there is an `origin` remote. In any other repository it changes, commits and

@@ -72,11 +72,11 @@ async function ci(sha) {
   const startedAt = new Date().toISOString();
   const root = git("rev-parse", "--show-toplevel");
   const branch = git("branch", "--show-current");
-  const atStart = unclean(root);
   const file = recordFile(sha);
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, onSignal);
   // First a record that counts for nothing. A run that is killed leaves this one, not the green one of an earlier run.
   const mine = write(file, { sha, endSha: "", branch, clean: false, ok: false, startedAt, finishedAt: startedAt, stages: [] });
+  const atStart = unclean(root);
   const planned = readStages(sha);
   const stages = [];
   for (const { name, run } of planned) {

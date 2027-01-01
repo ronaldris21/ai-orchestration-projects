@@ -63,6 +63,9 @@ echo x >> "$p/CLAUDE.md"; dirty "a changed file"; G add -A; dirty "a staged file
 G config status.showUntrackedFiles no; echo x > "$p/new.txt"; dirty "an untracked file that git is set not to show"
 G config --unset status.showUntrackedFiles; rm "$p/new.txt"
 commit '[{"name":"leaves-a-file","run":"echo x > left.txt"}]'; dirty "a stage that leaves a file"; rm -f "$p/left.txt"
+commit '[{"name":"tidies","run":"rm -f left.txt"}]'; echo x > "$p/left.txt"; dirty "a stage that removes the untracked file"
+commit "$two"; sha=$(head); run ci; mv "$repo/.git/index" "$tmp/index"; echo broken > "$repo/.git/index"; run ci; mv "$tmp/index" "$repo/.git/index"
+agree no "$sha" "a git that cannot read the tree, over a green record"
 commit "$two"
 t=$(jq '.ciStages = [{name: "easy", run: "true"}]' "$cfg") && printf '%s\n' "$t" > "$cfg"; run ci
 [ $rc -ne 0 ] && ! says "easy"; row $? "stages come from the commit, not from an edited config.json"
