@@ -451,6 +451,39 @@ describe("a description whose save failed (CLK-483)", () => {
     expect(dropped()).toContain(TYPED);
   });
 
+  it("leaves nothing unsaved when a newer save got through after the lost one", async () => {
+    let lose = () => {};
+    let store = () => {};
+    const first = new Promise<never>((_, reject) => (lose = () => reject(new TypeError("Failed to fetch"))));
+    const second = new Promise<ReturnType<typeof saved>>((resolve) => (store = () => resolve(saved(`${TYPED}, done`))));
+    vi.mocked(updateTimerAction).mockReturnValueOnce(first).mockReturnValueOnce(second);
+    render(bar(snapshot(timer())));
+    type(TYPED);
+    await pass(800);
+    type(`${TYPED}, done`);
+    await pass(800);
+    lose();
+    await pass(0);
+    store();
+    await pass(0);
+    expect(note()).toBeNull();
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer({ description: "Theirs" })));
+    await pass(5_000);
+    expect(description().value).toBe("Theirs");
+  });
+
+  it("can be copied when a Stop that carried it got no answer and something else was typed since", async () => {
+    await cut();
+    let answer = () => {};
+    vi.mocked(sendStop).mockReturnValue(new Promise((resolve) => (answer = () => resolve(NO_ANSWER))));
+    await press("Stop");
+    type("Next thing");
+    answer();
+    await pass(3_000);
+    expect(description().value).toBe("Next thing");
+    expect(dropped()).toContain(TYPED);
+  });
+
   it("stays after the next read when it was refused over the workspace, and is saved then", async () => {
     render(bar(snapshot(timer())));
     type(TYPED);

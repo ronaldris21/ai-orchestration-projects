@@ -252,6 +252,7 @@ export function TimerBar({ initial, stopping, timeZone, userId, clock = systemCl
       if (r.code !== "not_found" || pressedOn.current !== id) reportAndResync(r, id);
       return;
     }
+    if (descriptionsOnTheirWay.current > 0) return; // a newer text is on its way, and its answer says what is unsaved
     descriptionUnsaved.current = r.code !== "not_found";
     if (r.code === "not_found") unsaved.drop(b.timer.description, true);
     else unsaved.failed(r);
