@@ -167,8 +167,8 @@ export async function convergeAppRole(sql: postgres.Sql, role: string = APP_ROLE
 }
 
 /**
- * What Postgres stores for `password` (SCRAM-SHA-256, RFC 5803). CREATE ROLE gets this and not the password, because the text
- * of a statement that fails goes to the server's log and into the error.
+ * What Postgres stores for an ASCII `password` (SCRAM-SHA-256, RFC 5803). CREATE ROLE gets this and not the password, because
+ * the text of a statement that fails goes to the server's log and into the error.
  */
 function scramVerifier(password: string): string {
   const salt = randomBytes(16);

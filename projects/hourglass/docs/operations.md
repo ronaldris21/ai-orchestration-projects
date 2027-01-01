@@ -146,8 +146,8 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
 owner**; CLK-104 switches. `scripts/lib/app-role.ts` holds the map (`APP_GRANTS`), the grants and the check.
 
 - **What it may do**: SELECT, INSERT, UPDATE and DELETE on every table in `public`, except the tables in
-  `APP_GRANTS.narrowed` (`time_entry_tombstones`: no UPDATE; `workspace_currency_changes`: SELECT and INSERT only), and USAGE, SELECT on sequences. Never TRUNCATE, DDL, the
-  `drizzle` schema, or anything on the server as a whole.
+  `APP_GRANTS.narrowed` (`time_entry_tombstones`: no UPDATE; `workspace_currency_changes`: SELECT and INSERT only), and
+  USAGE, SELECT on sequences. Never TRUNCATE, DDL, the `drizzle` schema, or anything on the server as a whole.
 - **A new table gets the default without an edit.** One that needs less (a log the app only writes) adds an entry to
   `APP_GRANTS.narrowed`. One that needs more is a design change, not an entry.
 - **When**: after the migrations on every `pnpm db:migrate`, in the deploy's test step and in its prod step before the
