@@ -7,7 +7,9 @@ import { FormError, Input, Label } from "@/components/ui/input";
 import { signUp } from "../actions";
 import { LateScriptsNotice } from "./late-scripts-notice";
 
-export function SignupForm({ invite }: { invite?: { token: string; workspaceName: string; email: string } }) {
+type Props = { invite?: { token: string; workspaceName: string; email: string }; footnote?: React.ReactNode };
+
+export function SignupForm({ invite, footnote }: Props) {
   // The browser's time zone becomes the profile default; it can be changed later on the profile page.
   const [state, action, pending] = useActionState((prev: Awaited<ReturnType<typeof signUp>>, form: FormData) => {
     form.set("timezone", Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
@@ -43,6 +45,7 @@ export function SignupForm({ invite }: { invite?: { token: string; workspaceName
         </Button>
         <LateScriptsNotice />
       </div>
+      {footnote}
       <p className="text-center text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link className="font-medium text-primary hover:underline" href={invite ? `/login?next=/invite/${invite.token}` : "/login"}>
