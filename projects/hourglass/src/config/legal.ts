@@ -15,13 +15,17 @@ export const LEGAL: { draft: boolean; updated: string; operator: string | null; 
 };
 type Legal = typeof LEGAL;
 
-export const DRAFT_NOTICE = "Draft. A lawyer has not reviewed this text yet.";
-export const UPDATED_LABEL = "Last updated";
-export const LEGAL_COLUMNS: LegalRow = { what: "What", why: "Why", kept: "How long" };
+export const LEGAL_LINKS: SiteLink[] = [
+  { label: "Privacy", href: "/privacy" },
+  { label: "Terms", href: "/terms" },
+];
 
-const PRIVACY_LINK: SiteLink = { label: "Privacy", href: "/privacy" };
-const TERMS_LINK: SiteLink = { label: "Terms", href: "/terms" };
-export const LEGAL_LINKS: SiteLink[] = [PRIVACY_LINK, TERMS_LINK];
+/** What both pages show around their own title and text. */
+export const LEGAL_PAGE = {
+  draft: LEGAL.draft ? "Draft. A lawyer has not reviewed this text yet." : null,
+  updated: `Last updated ${LEGAL.updated}`,
+  columns: { what: "What", why: "Why", kept: "How long" } satisfies LegalRow,
+};
 
 /** Links, not consent: nobody is asked to agree to a draft. */
 export const SIGNUP_NOTICE = {
@@ -129,7 +133,7 @@ const IN_THE_BROWSER: LegalRow[] = [
   { what: "Browser storage", why: "Your theme, your choice of timer or manual entry, and a long-timer notice you closed", kept: "Until you clear your browser's data" },
 ];
 
-const NOT_DONE: string[] = [
+const TRACKING_AND_EMAIL: string[] = [
   // package.json has no such package; src/lib/csp.ts allows scripts from this site.
   "The pages load no advertising or analytics scripts, and no scripts from other companies' servers.",
   // No mail code under src/. The invite link: src/components/team/copy-link.tsx.
@@ -153,7 +157,7 @@ export function privacySections(legal: Legal): LegalSection[] {
     { title: "What is kept about you", rows: KEPT },
     { title: "Who can see it", paragraphs: SEEN_BY },
     { title: "Cookies and storage in your browser", rows: IN_THE_BROWSER },
-    { title: "Advertising, tracking and email", paragraphs: NOT_DONE },
+    { title: "Advertising, tracking and email", paragraphs: TRACKING_AND_EMAIL },
     { title: "What you can do", paragraphs: [...CHOICES, ask] },
   ];
 }

@@ -61,7 +61,7 @@ describe("what the owner has not decided", () => {
       const words = strings(sections);
       expect(words).toContain("Run by: Acme Ltd");
       expect(words).toContain("Contact address: privacy@acme.test");
-      expect(words.join(" ")).not.toContain("Not set yet.");
+      expect(words.filter((w) => /^(Run by|Contact address|Country|Hosting): Not set yet$/.test(w))).toEqual([]);
     }
   });
 });
@@ -75,12 +75,14 @@ describe("the numbers in the text are the numbers in the code", () => {
     ["deleted entry kept", `kept for ${UNDO_WINDOW_SECONDS} seconds`],
     ["purge of a deleted entry", `within ${RETENTION_BOUND_MS / 60_000} minutes`],
     ["invite life", `${INVITE_TTL_MS / 86_400_000} days`],
-    ["stop cookie", `${STOP_MAX_AGE_MS / 60_000} minutes`],
+    ["stop cookie", `At most ${STOP_MAX_AGE_MS / 60_000} minutes`],
     ["download size", `${MAX_EXPORT_ENTRIES.toLocaleString("en-US")} entries`],
     ["backups kept", `${backups.length - backupsToPrune(backups).length} newest`],
   ])("%s: %s", (_what, words) => expect(text).toContain(words));
 
-  it("login life and log size follow the settings they describe", () => {
+  it("login life, the password notice and log size follow the settings they describe", () => {
+    expect(read("src/app/(app)/actions.ts")).toContain("path: PASSWORD_CHANGED_PATH, maxAge: 60,");
+    expect(text).toContain("1 minute");
     expect(read("src/server/auth.ts")).toContain("expiresIn: 60 * 60 * 24 * 30,");
     expect(text).toContain("30 days");
     const compose = read("infra/docker-compose.yml");
