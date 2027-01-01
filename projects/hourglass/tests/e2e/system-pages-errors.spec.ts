@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import postgres from "postgres";
 import { expect, test } from "./fixtures/csp";
 import { signUp } from "./helpers";
-import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
+import { createMigratedThrowawayDb, type MigratedThrowawayDb } from "../../scripts/lib/db";
 import { CI_E2E_SERVER } from "../../scripts/lib/e2e-server";
 import { type RunningServer, startStandalone } from "../../scripts/lib/server";
 
@@ -13,7 +13,7 @@ const fontSize = (page: Page, level: 1) => page.getByRole("heading", { level }).
 test.describe("errors", () => {
   test.describe.configure({ mode: "serial" });
 
-  let db: ThrowawayDb;
+  let db: MigratedThrowawayDb;
   let server: RunningServer;
 
   async function renameTable(from: string, to: string) {
@@ -27,7 +27,7 @@ test.describe("errors", () => {
 
   test.beforeAll(async () => {
     db = await createMigratedThrowawayDb("ci");
-    server = await startStandalone({ databaseUrl: db.url, ...CI_E2E_SERVER, quiet: true });
+    server = await startStandalone({ databaseUrl: db.appUrl, ...CI_E2E_SERVER, quiet: true });
   });
 
   test.afterAll(async () => {
