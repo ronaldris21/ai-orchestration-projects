@@ -15,7 +15,10 @@ function staysInside(spec: string, file: string): boolean {
   if (spec.includes("${") || INDEX.test(target)) return false;
   return target.startsWith(SHARED) || (target.startsWith(SERVER) && file.startsWith(SERVER));
 }
-const foreignImports = (code: string, file = `${SERVER}provider.ts`) => importsOf(code).filter((i) => !ALLOWED.test(i) && !staysInside(i, file));
+// The test provider's records have a schema file of their own, so that a product can leave both out. Only it reads them.
+const ownRecords = (spec: string, file: string) => file === `${SERVER}providers/fake.ts` && spec === "@/db/schema/billing-fake";
+const OWN_TABLE = /\bbillingFakeRecords\b|\bbilling_fake_records\b/;
+const foreignImports = (code: string, file = `${SERVER}provider.ts`) => importsOf(code).filter((i) => !ALLOWED.test(i) && !ownRecords(i, file) && !staysInside(i, file));
 const PRODUCT_WORD = /hourglass|clockify|timer|tracker|billable|timesheet|time[ _-]?entr/i;
 const PROVIDER_WORD = /stripe|paddle/i;
 const mayNameProvider = (file: string) => file === `${SERVER}settings.ts` || PROVIDER_WORD.test(file.split("/").at(-1) ?? "");
@@ -23,7 +26,7 @@ const TABLE = /\bbilling(Checkouts|Subscriptions|Events)\b|\bbilling_(checkouts|
 
 describe("the billing folders know nothing about the product", () => {
   it("finds the files it guards", () => {
-    expect(own).toEqual(expect.arrayContaining([`${SERVER}provider.ts`, `${SERVER}settings.ts`, `${SHARED}types.ts`, `${SHARED}plan.ts`]));
+    expect(own).toEqual(expect.arrayContaining([`${SERVER}provider.ts`, `${SERVER}settings.ts`, `${SERVER}checkout.ts`, `${SERVER}providers/fake.ts`, `${SHARED}types.ts`, `${SHARED}plan.ts`]));
     expect(outside.length).toBeGreaterThan(200);
   });
 
@@ -45,7 +48,7 @@ describe("the rest of the app", () => {
   it("never names the tables, except as a key in the purge's list", () => {
     const purge = "src/server/workspace-purge.ts";
     const withoutKeys = (f: string) => (f === purge ? read(f).replace(/^ {2}billing_(checkouts|subscriptions): "[^"\n]+",$/gm, "") : read(f));
-    expect(outside.filter((f) => !isTest(f) && !f.startsWith("src/db/schema/") && TABLE.test(withoutKeys(f)))).toEqual([]);
+    expect(outside.filter((f) => !isTest(f) && !f.startsWith("src/db/schema/") && (TABLE.test(withoutKeys(f)) || OWN_TABLE.test(read(f))))).toEqual([]);
   });
 });
 
@@ -105,6 +108,9 @@ describe("the scans see what they should", () => {
     [`${SERVER}providers/fake.ts`, "@/server/billing", false],
     [`${SERVER}providers/fake.ts`, "@/server/billing/index", false],
     [`${SERVER}provider.ts`, "./index", false],
+    [`${SERVER}providers/fake.ts`, "@/db/schema/billing-fake", true],
+    [`${SERVER}providers/stripe.ts`, "@/db/schema/billing-fake", false],
+    [`${SERVER}checkout.ts`, "@/db/schema/billing-fake", false],
   ])("in %s, %s is allowed: %s", (file, spec, allowed) => {
     expect(foreignImports(`import { a } from "${spec}";`, file)).toEqual(allowed ? [] : [spec]);
   });
@@ -144,6 +150,10 @@ describe("the scans see what they should", () => {
     ["src/app/page.tsx", 'import { A } from "@/components/billing/plan-summary";'],
   ])("no import past the index, in %s: %s", (file, code) => {
     expect(deepImports(code, file, SERVER)).toEqual([]);
+  });
+
+  it.each(["db.insert(billingFakeRecords)", "from billing_fake_records"])("the test provider's table: %s", (code) => {
+    expect(code).toMatch(OWN_TABLE);
   });
 
   it.each(["db.select().from(billingSubscriptions)", "sql`delete from billing_events`", "nextval('billing_sync_seq')"])("a table: %s", (code) => {

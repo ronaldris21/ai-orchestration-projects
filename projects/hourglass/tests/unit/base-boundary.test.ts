@@ -40,6 +40,7 @@ const BASE = [
   "src/db/client.ts",
   "src/db/schema/app-meta.ts",
   "src/db/schema/auth.ts",
+  "src/db/schema/billing-fake.ts",
   "src/db/schema/billing.ts",
   "src/db/schema/email-outbox.ts",
   "src/db/schema/login-attempts.ts",

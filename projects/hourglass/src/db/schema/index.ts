@@ -11,4 +11,5 @@ export * from "./time-entry-tombstones";
 export * from "./billable-rates";
 export * from "./currency-changes";
 export * from "./billing";
+export * from "./billing-fake";
 export * from "./email-outbox";

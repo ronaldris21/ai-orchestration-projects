@@ -10,7 +10,7 @@ not even in test mode. Prices and plans in the code are placeholders.
 |---|---|---|
 | CLK-456 | rules, tables, the interface every provider fits | built |
 | CLK-457 | receive signed events, bring our copy up to date | the inbox and the sync are in review, the public address is being built |
-| CLK-458 | a local test provider with its own payment page and portal | planned |
+| CLK-458 | a local test provider with its own payment page and portal | being built: the provider and starting a purchase; no page yet |
 | CLK-459 | the "Plan" page for the owner of a workspace | planned |
 | CLK-460 | a plan's limit on people | planned |
 | CLK-461 | read-only when a plan has ended and the team is over the limit | planned |
@@ -164,6 +164,8 @@ does either must end or refund those subscriptions in the provider's dashboard.
 | `src/lib/billing/plan.test.ts` | the rules: which plan a copy gives, grace, customers from before the date |
 | `tests/integration/billing-store.test.ts` | the tables, and that an older answer never replaces a newer one |
 | `tests/integration/billing-inbox.test.ts` | events against a real Postgres: twice, out of order, two processes, provider down |
+| `tests/integration/billing-checkout.test.ts` | starting a purchase and opening the portal: two presses, a failing provider, only a safe address |
+| `tests/integration/billing-fake.test.ts` | the test provider: every step, and our copy after each |
 | `src/server/billing/providers/stripe*.test.ts` | the exact requests we would send, the answers, the signature |
 | `src/server/billing/boundary.test.ts` | no other part of the app reads the provider or its tables |
 
@@ -183,9 +185,9 @@ The last column has the test files that exist. Where it is empty, or a browser p
 | S6 | the same event twice | one row, one request | 457, 462 | `billing-inbox` |
 | S7, S8 | three events in all six orders; an old answer last | the latest state | 456, 457 | `billing-inbox`, `billing-store` |
 | S9 | two processes, 20 events | each settled once | 457 | `billing-inbox` |
-| S10 | two presses on Subscribe | one subscription | 458 | |
-| S11 | the second of two requests fails, the first succeeds | the reference still resolves | 458 | |
-| S12 | subscribe with a live subscription | refused | 458, 459 | |
+| S10 | two presses on Subscribe | one subscription | 458 | `billing-checkout`, `billing-fake` |
+| S11 | the second of two requests fails, the first succeeds | the reference still resolves | 458 | `billing-checkout` |
+| S12 | subscribe with a live subscription | refused | 458, 459 | `billing-checkout`, `billing-fake` |
 | S13, S14 | provider down at checkout; while handling events | a sentence; growing waits, then a visible error | 457, 459 | `billing-inbox` (S14) |
 | S15, S16 | a failed payment until day 22; recovery, and a second failure | lapsed; a fresh 21 days | 456, 459 | `plan`, `billing-store` |
 | S17 | cancel, resume, cancel, end | the plan until its date, all data after it | 459 | |
