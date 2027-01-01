@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatDuration } from "./duration";
 import { entryDurationSeconds, groupEntriesByWeekAndDay, type GroupableEntry } from "./group";
-import type { WeekStart } from "./zone";
+import type { WeekStart } from "../dates/zone";
 
 type Entry = GroupableEntry & { id: string };
 

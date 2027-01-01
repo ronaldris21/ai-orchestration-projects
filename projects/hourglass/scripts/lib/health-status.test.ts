@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RETENTION_BOUND_MS } from "../../src/lib/tombstone-retention";
-import { billingLabel, billingLogHint, purgeLabel } from "./health-status";
+import { appHealth, billingLabel, billingLogHint, purgeLabel } from "./health-status";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
@@ -46,5 +46,17 @@ describe("billingLogHint", () => {
 
   it("has no command without a container", () => {
     expect(billingLogHint("200 ok billing=attention", undefined)).toBeNull();
+  });
+});
+
+describe("appHealth", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+  const answering = (more: object) => vi.stubGlobal("fetch", async () => Response.json({ status: "ok", db: "ok", version: "abc", tombstonePurge: { lastDrainedAt: null }, ...more }));
+
+  it("adds billing at the end, and nothing for an app that predates it", async () => {
+    answering({ billing: { ok: false } });
+    expect(await appHealth(1)).toBe("200 ok db=ok version=abc purge=never billing=attention");
+    answering({});
+    expect(await appHealth(1)).toBe("200 ok db=ok version=abc purge=never");
   });
 });

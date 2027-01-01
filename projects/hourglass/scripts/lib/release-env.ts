@@ -6,6 +6,7 @@ export const FORBIDDEN_ENV: readonly (string | RegExp)[] = [
   "DOCKER_CONTEXT",
   "DOCKER_CONFIG",
   "DATABASE_URL",
+  "TEST_ADMIN_DATABASE_URL",
   "NODE_OPTIONS",
   "SSH_AUTH_SOCK",
   "GH_TOKEN",
