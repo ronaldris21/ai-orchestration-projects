@@ -30,10 +30,10 @@ export function paysFor(s: Subscription, now: Date): boolean {
   return s.status === "trialing" || s.status === "active";
 }
 
-/** When one that no longer pays stopped. The period's end only stands in for a day the provider doesn't name. */
+/** When one that no longer pays stopped. The period's end stands in for a day the provider doesn't name. null: no day, or not yet. */
 function endOf(s: Subscription, now: Date): Date | null {
-  if (s.status === "past_due") return graceEnd(s);
-  return s.endedAt ?? (s.periodEnd && s.periodEnd <= now ? s.periodEnd : null);
+  const end = s.status === "past_due" ? graceEnd(s) : (s.endedAt ?? s.periodEnd);
+  return end && end <= now ? end : null;
 }
 
 function noticeOf(s: Subscription | null, now: Date): Notice | null {

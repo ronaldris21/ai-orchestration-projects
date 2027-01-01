@@ -558,7 +558,9 @@ sets the date yet.
 - **Order**: the members and invites go first, then the data, children before parents. So a version that does not know
   `purge_at` can't open a workspace that is partly removed.
 - **What stays**: people and their logins, who belong to no one workspace, and `email_outbox`. A message there has no
-  workspace, its text is deleted once it is sent or given up, and its row goes after 30 days.
+  workspace, its text is deleted once it is sent or given up, and its row goes after 30 days. Also a workspace's rows in
+  `billing_subscriptions`, without the workspace: ids, a status, amounts and dates, because somebody is charged until the
+  provider has stopped.
 - **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
   own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.
 - **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
@@ -618,6 +620,20 @@ one, so running it twice changes nothing. A name whose stripped form would colli
 environment in one transaction (production only by the owner, after a backup):
 `psql -1 -f scripts/sql/strip-bidi-controls.sql`. Still dirty afterwards (names that collided):
 `select id, name from clients where name ~ '[\u202A-\u202E\u2066-\u2069]'` (same for `projects` and `tags`).
+
+## Billing (CLK-456)
+
+Off everywhere today: no environment sets `BILLING_PROVIDER`, so every workspace keeps everything and no page makes an extra query. To switch it off again at any time, empty that setting and deploy.
+
+| setting | value |
+|---|---|
+| `BILLING_PROVIDER` | empty (off), `fake` or `stripe`. `fake` is the test provider, allowed only where `APP_ENV` is development, testing, e2e or preview. `stripe` is refused until CLK-462 |
+| `BILLING_FAKE_STARTS_AT` | with `fake`: an instant like `2031-01-31T00:00:00Z`. Workspaces created from then on have to choose a plan. Empty: nobody has to |
+| `STRIPE_SECRET_KEY` | a live key in production, a test key anywhere else |
+| `STRIPE_WEBHOOK_SECRET` | the signing secret of the webhook address |
+| `STRIPE_PRICES` | `team_monthly=<id>,team_yearly=<id>`: every price in `src/config/billing.ts` once. Older ids of a price follow after `\|`; the first is the one we sell |
+
+A missing, wrong or forbidden setting stops the boot with `refusing to start:` and the setting's name, never its value. The deploy's health check then keeps the version that runs. The deploy rehearsal works on a copy of production's data, so it gets no billing setting and refuses one.
 
 ## Rate limits (CLK-83)
 

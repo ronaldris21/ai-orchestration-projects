@@ -2,7 +2,7 @@
 
 Knows which plan a workspace is on, and keeps a copy of its subscriptions at a payment provider. It knows nothing about the product it runs in, and only an adapter knows its provider: `boundary.test.ts` fails when that changes.
 
-Here so far: the rules, the settings and the interface of a provider. Also the adapter for Stripe (CLK-462), which nothing uses yet. The tables come next (CLK-456), then the events (CLK-457) and the test provider (CLK-458).
+Here so far: the rules, the settings, the interface of a provider, our copy of the subscriptions, and the adapter for Stripe (CLK-462), which nothing uses yet. The events come next (CLK-457), then the test provider (CLK-458).
 
 | file | what it does |
 |---|---|
@@ -13,6 +13,8 @@ Here so far: the rules, the settings and the interface of a provider. Also the a
 | `providers/stripe.ts` | `stripeProvider(settings)`: the calls, and Stripe's answers in our words |
 | `providers/stripe-http.ts` | One request to Stripe: host, version, time limit, error codes |
 | `providers/stripe-webhook.ts` | Whether an event is signed by Stripe, and which subscription it is about |
+| `store.ts` | `takeTicket`, `saveSubscription`, `subscriptionsOf`: our copy. Take a ticket **before** asking the provider, and keep no transaction open while it answers |
+| `index.ts` | What the rest of the app may use |
 
 ## Rules
 - The provider is the record. Our copy changes only to what the provider's API answers, never to what an event says.
