@@ -138,7 +138,7 @@ Marks: **M** write the table and expire sessions and tokens; **S** automate the 
 
 | Mark | Item |
 |---|---|
-| M | Public list: name, purpose, data, country. For the suggested stack: Railway (app), Neon/Databricks (database), Resend (email), Sentry (errors), Cloudflare (backups), plus the payment processor |
+| M | Public list: name, purpose, data, country. For option B1 in hosting.md: Railway (app), Neon/Databricks (database), Resend (email), Sentry (errors), Cloudflare (backups), plus the payment processor |
 | M | Accept and file each DPA: [Railway](https://railway.com/legal/dpa), [Neon](https://neon.com/faqs/neon-dpa-gdpr-compliance), [Resend](https://resend.com/legal/dpa); Sentry and Cloudflare from their legal pages (current versions not checked) |
 | M | Record of processing (art. 30): one table is enough |
 | S | Way to announce new sub-processors and let customers object |

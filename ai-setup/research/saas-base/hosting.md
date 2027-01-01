@@ -56,12 +56,12 @@ The order is portable: checks, build, test on testing, backup, rehearsal, migrat
 | AWS Amplify Hosting (classic) | Yes, but AWS [recommends the new one](https://docs.aws.amazon.com/amplify/hosting/userguide/welcome.html) | **No**: Next.js ≤15, 5.72 MB | US | First 12 months of [allowances](https://aws.amazon.com/amplify/amplifyhosting/) | Usage |
 | AWS App Runner | [**No**](https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html) | Out | | | |
 | AWS ECS Fargate (incl. [Express Mode](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-overview.html)) | Yes | Yes | **Mexico (Central)** | Account [credits](https://aws.amazon.com/free/) only | about $39 |
-| AWS Lightsail | Yes | Yes | US | Credits can be [used](https://aws.amazon.com/free/compute/lightsail/) | [$7 or $10](https://aws.amazon.com/lightsail/pricing/) (1 GB) |
+| AWS Lightsail | Yes | Yes | US | Credits can be [used](https://aws.amazon.com/free/compute/lightsail/) | [Instance $5 (512 MB) or $7 (1 GB); container $7 (512 MB) or $10 (1 GB)](https://aws.amazon.com/lightsail/pricing/) |
 | Netlify | Yes | **No**: 20 MB stream, no timers | US | [Free, commercial use allowed](https://www.netlify.com/platform/) | [$9 to $20](https://www.netlify.com/pricing/) |
 | Heroku | Yes, [with a card](https://www.heroku.com/blog/an-update-on-heroku/); now in ["sustaining engineering"](https://heroku.com/blog/march-2026-update/), so expect little new | Yes | US | [No free level](https://www.heroku.com/pricing/) | $25 to $50 |
 | Railway | Yes | Yes | US | [Trial and Free](https://docs.railway.com/reference/pricing/free-trial), $5 of usage; commercial rule not confirmed | $20 (includes usage) |
 | Render | Yes | Yes | US | [Free](https://render.com/docs/free): sleeps, database expires in 30 days, not for production | $7 or $25 |
-| Fly.io | Yes | Yes | US | [$5 of usage a month](https://docs.fly.io/about/pricing) with a card | $6.70 (1 GB) |
+| Fly.io | Yes | Yes | US | [$5 of usage a month](https://docs.fly.io/about/pricing) with a card, personal organization only | $6.70 (1 GB) |
 | Google Cloud Run | Not checked | Yes, with instance billing and a minimum of 1 | **Mexico** | [Monthly allowance](https://cloud.google.com/run/pricing) | about $66 with the load balancer |
 | Vercel | Yes | Only if the timer moves to a second image | US | Hobby is [non-commercial](https://vercel.com/legal/terms) | Pro $20 per developer |
 | Cloudflare | Yes | Workers: **no**. Containers: partly | US, South America | Free Workers; Containers need the [$5 plan](https://developers.cloudflare.com/containers/pricing/) | about $14 to $35 (my estimate) |
@@ -325,7 +325,7 @@ Deploys: keep your own script as the only way to production. Backup → Neon bra
 11. Put production secrets in the hosts yourself. Keep a copy of the encryption and backup keys somewhere else.
 12. Payment processor and tax invoicing: out of scope here, needed before charging.
 
-A sturdier variant, about $65 to $70: the same with **Neon Scale** (0.25 CU × 730 h × $0.222 = about $41), which adds 30-day point-in-time recovery, an SLA, an IP allow-list and a SOC 2 plan ([pricing](https://neon.com/pricing)).
+A sturdier variant, about $62 plus history storage: the same with **Neon Scale** (0.25 CU × 730 h × $0.222 = about $41), which adds 30-day point-in-time recovery, an SLA, an IP allow-list and a SOC 2 plan ([pricing](https://neon.com/pricing)).
 
 ## 11. Questions for the owner
 
