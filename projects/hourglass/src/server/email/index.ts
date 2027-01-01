@@ -1,6 +1,6 @@
 import "server-only";
 
-// What the rest of the app may import (boundary.test.ts).
+// The public side of the folder. boundary.test.ts refuses any other way in.
 export { type Email, type EmailContent, renderEmail } from "./message";
 export { type EmailDb, type EmailLimits, type QueueInput, type QueueResult, queueEmail } from "./outbox";
 export { type EmailKeys, emailKeys } from "./seal";
