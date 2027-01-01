@@ -662,7 +662,7 @@ A missing, wrong or forbidden setting stops the boot with `refusing to start:` a
 
 `GET /api/health` carries `billing`: `provider` (`off` without one), `oldestDueSeconds` (how late the oldest waiting event is, null when none is), and `gaveUpLastDay` and `unassignedLastDay`, the events that ended as `billing_gave_up` and `billing_unknown_subscription`. They are counted once a minute and are null before the first count. They never change the HTTP status, because billing may not restart the app. Nothing alerts on them yet.
 
-An event that came to nothing is opened again when the provider repeats its id. One that was applied is not.
+An event that came to nothing is opened again when the provider repeats its id, so send it again only **after** its error line. While its last try is still running, a repeat changes nothing. Neither does a repeat of an applied event.
 
 ## Rate limits (CLK-83)
 
