@@ -38,10 +38,10 @@ As a freelancer, I want my running timer to keep going when I reload or close th
 Out of scope: offline mode.
 
 ## Log
-- 2026-12-05 22:10 · pm · created from owner request.
+- 2026-12-05T22:10Z · pm · created from owner request.
 ```
 
 Where config.json sets `"uiScenes": true`, a `ready` ticket with `ui: true` needs a `## Scenes` section: paste `templates/ui-scenes.md`, check with `ai-ticket-check --scenes <file>`.
 
-Changing status: update `status` in the frontmatter **and** append a log line in the same edit. The log is append-only.
+Changing status: update `status` in the frontmatter **and** append a log line in the same edit. The log is append-only. A log line starts with the time in UTC, as `date -u +%Y-%m-%dT%H:%MZ` prints it.
 Find tickets with `grep -l '^status: ready' "$AI_SETUP_TICKETS"/*.md`.
