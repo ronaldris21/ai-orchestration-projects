@@ -1,14 +1,16 @@
 // pnpm prove:error-log (CLK-71): the proof that a forced server error is exactly one JSON line in `docker logs`, with
 // no customer data in it, and that the boundary shows the same digest. Runs the image of HEAD on a rehearsal copy
-// (empty, migrated, named like the deploy rehearsal's so its sweeps reap a crashed run), never on a shared database.
+// (empty, migrated, named like the deploy rehearsal's so its sweeps reap a crashed run), never on a shared database. The app
+// logs in as the copy's restricted role; this script breaks the copy as its owner.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
+import { createRunRole, serverRoleProblem } from "./lib/app-role";
 import { browserLaunch } from "./lib/browser";
 import { runMigrations } from "./lib/db";
-import { createRehearsalDb, testingDbUrlInNetwork } from "./lib/deploy/database";
+import { createRehearsalDb, inNetworkUrl } from "./lib/deploy/database";
 import { buildImage, imageExists, imageRef, startThrowawayApp, waitHealthy } from "./lib/deploy/docker";
 import { must, run } from "./lib/deploy/exec";
 import { rehearsalDbName } from "./lib/deploy/history";
@@ -43,8 +45,11 @@ let app: Awaited<ReturnType<typeof startThrowawayApp>> | undefined;
 let code = 1;
 try {
   await runMigrations(db.url);
-  app = await startThrowawayApp(sha, db.name, testingDbUrlInNetwork(db.name), "rehearsal");
+  const login = await createRunRole(db.url, db.name);
+  app = await startThrowawayApp(sha, db.name, inNetworkUrl(login.url), "rehearsal");
   await waitHealthy(app.url, sha);
+  const wrongLogin = await serverRoleProblem(db.url, app.url, login.role);
+  if (wrongLogin) throw new Error(wrongLogin);
 
   const canaries = makeCanaries();
   const since = new Date().toISOString();
@@ -60,7 +65,7 @@ try {
   const o = { renderDigest: forced.renderDigest, canaries: [canaries.email, canaries.name, canaries.password, canaries.text, ...forced.cookieValues] };
   const problems = logProblems(output, o);
   const s = logStats(output, o);
-  console.log(`container ${app.name}, database ${db.name}, image ${imageRef(sha)}`);
+  console.log(`container ${app.name}, database ${db.name} as ${login.role}, image ${imageRef(sha)}`);
   for (const l of output.split("\n").filter((l) => l.includes('"evt":"request_error"'))) console.log(l);
   console.log(`render digest ${forced.renderDigest}: ${s.digestLines} line; action lines ${s.actionLines}; canaries ${s.canaries}; raw lines ${s.rawLines}`);
   for (const p of problems) console.log(`PROBLEM ${p}`);

@@ -5,6 +5,7 @@ import { closeSync, openSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
 import { registerCleanup } from "../cleanup";
+import { runRoleOf } from "../app-role";
 import { type DbOwner, parseOwner, runMigrations } from "../db";
 import { readEnvFile } from "../env";
 import { HOST, pidAlive } from "../proc";
@@ -137,6 +138,12 @@ export function rehearsalSweepDecision(c: { lockFree: boolean; owner: DbOwner | 
   return "drop";
 }
 
+/** Drops a copy and the login made for it (createRunRole), whose grants go with the copy. */
+async function dropCopy(sql: postgres.Sql, name: string): Promise<void> {
+  await sql.unsafe(`drop database if exists "${name}" with (force)`);
+  await sql.unsafe(`drop role if exists "${runRoleOf(name)}"`);
+}
+
 export type Rehearsal = { name: string; url: string; drop: () => Promise<void> };
 
 /** Creates `dbName` on the testing server and holds its ownership lock until `drop()` (also run on SIGINT/SIGTERM). */
@@ -154,7 +161,7 @@ export async function createRehearsalDb(dbName: string): Promise<Rehearsal> {
     dropped = true;
     unregister();
     try {
-      await owner.unsafe(`drop database if exists "${dbName}" with (force)`);
+      await dropCopy(owner, dbName);
     } finally {
       await owner.end();
     }
@@ -172,7 +179,7 @@ export async function createRehearsalDb(dbName: string): Promise<Rehearsal> {
 }
 
 /**
- * Drops rehearsal databases that no live run owns (rehearsalSweepDecision) and returns them. Copies owned by a live
+ * Drops rehearsal databases that no live run owns (rehearsalSweepDecision), with their logins, and returns them. Copies owned by a live
  * run are left alone and listed in `live`.
  */
 export async function sweepRehearsalDbs(alive: (o: DbOwner) => boolean = (o) => pidAlive(o.pid)): Promise<{ dropped: string[]; live: string[] }> {
@@ -190,7 +197,7 @@ export async function sweepRehearsalDbs(alive: (o: DbOwner) => boolean = (o) => 
         continue;
       }
       try {
-        await sql.unsafe(`drop database if exists "${name}" with (force)`);
+        await dropCopy(sql, name);
         dropped.push(name);
       } finally {
         await sql`select pg_advisory_unlock(${ownerKey(sql, name)})`;
@@ -219,7 +226,7 @@ export const databaseFacts = (url: string): Promise<{ tables: number; recorded: 
     }),
   );
 
-/** Migrates a rehearsal copy twice; `again` is what the second run applied and must be 0. No app role yet: the copy's servers connect as the owner until CLK-104. */
+/** Migrates a rehearsal copy twice; `again` is what the second run applied and must be 0. The new image's login is made after it, by the rehearsal. */
 export async function migrateRehearsalCopy(url: string, migrationsFolder: string, log: ApplyOptions): Promise<{ applied: number; again: number }> {
   const { applied } = await runMigrations(url, { migrationsFolder, ...log });
   const { applied: again } = await runMigrations(url, { migrationsFolder });

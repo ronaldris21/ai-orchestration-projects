@@ -1,10 +1,11 @@
 // The deploy's regression gate: the full e2e suite against the release image in a throwaway container on a throwaway
-// `ci_*` database, before anything shared is touched. A red, refused or stopped run throws before the `test` step.
+// `ci_*` database, before anything shared is touched. The app logs in as the run's restricted role. A red, refused or stopped run throws before the `test` step.
 import { mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { assertDbTarget } from "../../../src/db/target-guard";
 import { CI_DB, TESTING_SERVER_DB } from "../db-targets";
+import { createRunRole, serverRoleProblem } from "../app-role";
 import { createThrowawayDb, runMigrations } from "../db";
 import { PROJECT_ROOT, maskSecrets } from "../env";
 import { envUrl, inNetworkUrl } from "./database";
@@ -119,7 +120,7 @@ const exhaustedBy = (e: unknown) => (e as { code?: string } | null)?.code === "5
 const stamp = (sha: string) => `${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-${sha.slice(0, 12)}`;
 
 const DEFAULT_DEPS = {
-  run, inRecovery, createDb: createThrowawayDb, migrate: runMigrations, startApp: startThrowawayApp, waitHealthy,
+  run, inRecovery, createDb: createThrowawayDb, migrate: runMigrations, createRole: createRunRole, startApp: startThrowawayApp, waitHealthy, roleProblem: serverRoleProblem,
   testingUrl: () => envUrl("testing"), user: (): { uid: number; username: string } => userInfo(), env: process.env as Env,
   sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
 };
@@ -144,20 +145,24 @@ export async function regressionTest(
   const sweep = () => removeRegressionContainers(process.pid, { run: d.run }).catch(warn("remove regression containers (the next deploy's sweep will)"));
   let db: Awaited<ReturnType<typeof createThrowawayDb>> | undefined;
   let app: Awaited<ReturnType<typeof startThrowawayApp>> | undefined;
+  let login: Awaited<ReturnType<typeof createRunRole>>;
   let starting = false;
   try {
     try {
       db = await d.createDb("ci");
       assertDbTarget(db.url, CI_DB, d.env);
       await d.migrate(db.url, { migrationsFolder: o.migrations });
+      login = await d.createRole(db.url, db.name);
     } catch (err) {
       if (message(err).startsWith("refusing:")) throw refused(err);
       throw exhaustedBy(err) ? new RegressionFailedError(EXHAUSTED_TEXT) : err;
     }
     starting = true;
-    app = await d.startApp(sha, db.name, inNetworkUrl(db.url), "regression");
+    app = await d.startApp(sha, db.name, inNetworkUrl(login.url), "regression");
     starting = false;
     await d.waitHealthy(app.url, sha);
+    const wrongLogin = await d.roleProblem(db.url, app.url, login.role);
+    if (wrongLogin) throw new RegressionFailedError(wrongLogin);
     const dir = join(o.artifactsRoot, stamp(sha));
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     for (const old of readdirSync(o.artifactsRoot).sort().slice(0, -KEEP_RED_RUNS)) rmSync(join(o.artifactsRoot, old), { recursive: true, force: true });

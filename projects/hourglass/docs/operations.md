@@ -146,7 +146,7 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
 owner**; CLK-104 switches. `scripts/lib/app-role.ts` holds the map (`APP_GRANTS`), the grants and the check.
 
 - **What it may do**: SELECT, INSERT, UPDATE and DELETE on every table in `public`, except the tables in
-  `APP_GRANTS.narrowed` (`time_entry_tombstones`: no UPDATE), and USAGE, SELECT on sequences. Never TRUNCATE, DDL, the
+  `APP_GRANTS.narrowed` (`time_entry_tombstones`: no UPDATE; `workspace_currency_changes`: SELECT and INSERT only), and USAGE, SELECT on sequences. Never TRUNCATE, DDL, the
   `drizzle` schema, or anything on the server as a whole.
 - **A new table gets the default without an edit.** One that needs less (a log the app only writes) adds an entry to
   `APP_GRANTS.narrowed`. One that needs more is a design change, not an entry.
@@ -156,9 +156,13 @@ owner**; CLK-104 switches. `scripts/lib/app-role.ts` holds the map (`APP_GRANTS`
 - **"the app role does not match its grant map"**: the message names each table and privilege. A missing privilege is put
   back by the next run. An extra one was granted by hand and stays until it is revoked; on production that is a pipeline
   change, never a manual statement.
-- **CI and previews** log in as `<database>_app`, a role of their own with the same grants and a random password, dropped
-  with the database (the sweep drops one whose database is gone). `pnpm test:e2e` fails when its server is connected as
-  anyone else. The deploy's regression, its rehearsal and `pnpm prove:error-log` still use the owner (CLK-104).
+- **Apps on a throwaway database** (CI, previews, the deploy's regression, the new image on its rehearsal copy and
+  `pnpm prove:error-log`) log in as `<database>_app`, a role of their own with the same grants and a random password, dropped
+  with the database. A killed run's login goes with its database in the next sweep, and CI's sweep drops one whose database
+  is already gone. Each of these runs, previews aside, fails when its app is connected as anyone else. So a table without the
+  right grant stops a deploy at `regression` or `rehearsal`, before an environment is touched.
+- **The old image of a rehearsal** connects as the owner, as it does in production: no image says yet that it was tested with
+  the restricted role.
 - **Removing it** (only while nothing connects as it): in every database that has grants, `DROP OWNED BY hourglass_app`,
   then once per server `DROP ROLE hourglass_app`. On production only as a pipeline step in a ticket of its own.
 

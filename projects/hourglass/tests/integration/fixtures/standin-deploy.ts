@@ -9,6 +9,7 @@
 // is appended to the testing step's database URL (the test step's guard case; use ?port=1, never the production port).
 // argv[7] "rollback": the steps of `pipeline rollback` on the stand-in, with HOURGLASS_STANDIN_TO as its --to, HOURGLASS_STANDIN_SAW as the commit
 // the person saw running at the prompt, and argv[4] as the history.
+// HOURGLASS_STANDIN_DATABASE_URL: what the stand-in app connects with, as seen from its container. Unset: as the owner.
 // HOURGLASS_STANDIN_FIRST_DEPLOY=1 declares a first production deploy.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -25,7 +26,7 @@ const app: AppTarget = {
   port: Number(port),
   url: `http://127.0.0.1:${port}`,
   env: "ci-standin",
-  databaseUrlInNetwork: testingDbUrlInNetwork(dbName),
+  databaseUrlInNetwork: process.env.HOURGLASS_STANDIN_DATABASE_URL ?? testingDbUrlInNetwork(dbName),
   authSecret: process.env.HOURGLASS_CI_AUTH_SECRET ?? "",
 };
 assertStandalone(app); // fails fast on app-test / app-prod or a port outside 3300–3399
