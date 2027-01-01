@@ -30,7 +30,7 @@ const TABLE = /\bemailOutbox\b|\bemail_outbox\b/;
 
 describe("the email folder knows nothing about the product", () => {
   it("finds the files it guards", () => {
-    expect(own).toEqual(expect.arrayContaining(["message", "settings", "seal", "sender"].map((f) => `${FOLDER}${f}.ts`)));
+    expect(own).toEqual(expect.arrayContaining(["message", "settings", "seal", "sender", "outbox", "worker", "index"].map((f) => `${FOLDER}${f}.ts`)));
     expect(outside.length).toBeGreaterThan(200);
   });
 

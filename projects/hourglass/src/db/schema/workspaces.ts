@@ -13,6 +13,8 @@ export const workspaces = pgTable("workspaces", {
   name: text("name").notNull(),
   currency: text("currency").notNull().default("USD"),
   createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  /** Set: deleted, hidden from everyone at once. Once it has passed, src/server/workspace-purge.ts removes the workspace and its rows. */
+  purgeAt: timestamp("purge_at", tz),
 });
 
 export const workspaceMembers = pgTable(

@@ -101,6 +101,7 @@ typecheck-needs-a-build	fresh-checkout-typecheck	projects/hourglass/scripts/lib/
 ui-awkward-case-unplanned	-	$AI_SETUP_ROOT/bin/ai-ticket-check --scenes through bin/ai-assign and bin/ai-dispatch, where config.json sets "uiScenes": true (tests: ai-setup/tests/ai-ticket-check-cases.sh, ai-assign-cases.sh)
 unauthenticated-action	server-action-without-session,route-handler-without-session,route-handler-without-origin-check	projects/hourglass/tests/unit/action-auth.test.ts
 unawaited-write-reports-ok	settle-race-false-ok	scripts/hg/settle.test.ts
+unbacked-product-claim	-	projects/hourglass/tests/unit/legal.test.ts (words the product cannot back, numbers that no longer match the code, named sources that do not exist)
 unbounded-input	-	projects/hourglass/tests/unit/input-boundary.test.ts, projects/hourglass/tests/integration/garbage-input.test.ts
 unbounded-online-guessing	no-per-account-failure-ceiling,guess-rate-regression,mintable-limiter-key,evictable-ceiling	tests/integration/login-ceiling.test.ts (tests 1-4), tests/e2e/auth.spec.ts (stored ceiling block)
 unmet-criterion	unproven-criterion	none
@@ -112,5 +113,6 @@ visual-regression-unenforced	-	projects/hourglass/scripts/lib/ci-stages.ts (test
 vulnerable-dependency	dependency-advisory,lockfile-cve-regression	projects/hourglass/scripts/check-audit.ts (the audit stage of pnpm pipeline ci), projects/hourglass/scripts/lib/audit.test.ts (override floors)
 wait-clears-in-handoff-gap	-	ai-setup/tests/ai-load-gate-unit.cjs (waitClear: clear, held, clear, clear)
 wall-clock-sleep-in-test	wait-for-timeout,sleep-as-synchronization	projects/hourglass/eslint.config.mjs (no-restricted-properties and a reason on its disables under tests/), projects/hourglass/tests/unit/wait-exemptions.test.ts
+workspace-purge-misses-table	deleted-tenant-data-kept	projects/hourglass/tests/integration/workspace-purge.test.ts (walk over the Drizzle exports against PURGE_ORDER and LEFT_TO_CASCADE)
 write-then-reject	-	none
 wrong-fix-guidance	refusal-names-wrong-step	$AI_SETUP_ROOT/bin/ai-batch-check (test: ai-setup/tests/ai-batch-check-cases.sh follows the steps that write a line until it passes, and matches the others by their words)
