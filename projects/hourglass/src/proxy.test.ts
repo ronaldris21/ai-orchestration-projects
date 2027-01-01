@@ -6,6 +6,7 @@ import { proxy } from "./proxy";
 const NAME = "hourglass.localhost:3200";
 const INNER = "localhost:3000";
 const SESSION = { cookie: "hourglass-e2e.session_token=any" };
+const SENT: Record<string, string>[] = [{}, { [SELF_HEADER]: "theirs" }];
 /** How NextResponse.next() carries a request header inward; Next takes these off the response. */
 const inward = (response: Response) => response.headers.get(`x-middleware-request-${SELF_HEADER}`);
 
@@ -22,11 +23,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("what the proxy hands inward", () => {
-  it.each([{}, { [SELF_HEADER]: "theirs" }])("is the server's own key on a POST, whatever the caller sent (%j)", (sent) => {
+  it.each(SENT)("is the server's own key on a POST, whatever the caller sent (%j)", (sent) => {
     expect(inward(ask("POST", NAME, { ...SESSION, ...sent }))).toBe(selfKey);
   });
 
-  it.each([{}, { [SELF_HEADER]: "theirs" }])("is no key on a GET (%j)", (sent) => {
+  it.each(SENT)("is no key on a GET (%j)", (sent) => {
     const response = ask("GET", NAME, { ...SESSION, ...sent });
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(inward(response)).toBeNull();
