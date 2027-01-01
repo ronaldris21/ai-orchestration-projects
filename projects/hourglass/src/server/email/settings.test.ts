@@ -35,7 +35,7 @@ describe("readEmailSettings", () => {
     }
   });
 
-  it.each(["mail@example.com", "Acme <mail@example.com>", "Acme<mail@example.com>", "<mail@example.com>", '"Acme, Inc." <no-reply+app@mail.example.co>', "Équipe Acme <bonjour@exemple.fr>"])(
+  it.each(["mail@example.com", "Acme <mail@example.com>", "Acme<mail@example.com>", "<mail@example.com>", '"Acme, Inc." <no-reply+app@mail.example.co>', "Équipe Acme <bonjour@exemple.fr>", "O'Brien & Sons-Team! <a@example.com>", '"Acme (sales): [EU]; a\\b@c <d>" <a@example.com>', '"Acme \\"The\\" Co" <a@example.com>'])(
     "takes %s as the sender",
     (from) => {
       expect(read({ ...http, EMAIL_FROM: from })).toMatchObject({ from });
@@ -68,6 +68,19 @@ describe("readEmailSettings", () => {
     ["EMAIL_FROM", "Acme <>"],
     ["EMAIL_FROM", `${CANARY}@example.com, b@example.com`],
     ["EMAIL_FROM", `A <${CANARY}@example.com>, B <b@example.com>`],
+    // A name with one of `( ) < > [ ] : ; @ \ , . "` is read as something else unless it is quoted.
+    ["EMAIL_FROM", `Acme, Inc. <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme Inc. <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme (sales) <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme: sales <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme; sales <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme [sales] <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme \\ sales <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `"Acme <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme" <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `"Acme\\" <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `"${CANARY}@example.com`],
+    ["EMAIL_FROM", `Acme <"${CANARY}@example.com>`],
     ["EMAIL_TRANSPORT", CANARY],
     ["EMAIL_TRANSPORT", "HTTP"],
   ])("refuses a wrong %s without showing it", (name, value) => {

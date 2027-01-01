@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { emailCheck } from "./email-check";
 import { PROJECT_ROOT } from "./lib/env";
 
@@ -19,15 +19,19 @@ const TO = `${CANARY}-to@example.com`;
 const ARGS = ["--env", "testing", "--to", TO];
 
 const closers: (() => void)[] = [];
-afterEach(() => closers.splice(0).forEach((close) => close()));
+afterEach(() => {
+  vi.restoreAllMocks();
+  closers.splice(0).forEach((close) => close());
+});
 
 /** The check with `vars` as the env file. Requests for the configured address are answered by a server on loopback. */
-async function check(vars: Record<string, string>, o: { args?: string[]; status?: number; body?: string } = {}) {
+async function check(vars: Record<string, string>, o: { args?: string[]; status?: number; body?: string; fail?: "drop" } = {}) {
   const requests: { asked: string; body: string }[] = [];
   const read: string[] = [];
   const lines: string[] = [];
   const server = createServer((req, res) => {
     req.resume();
+    if (o.fail === "drop") return void res.socket?.destroy();
     res.writeHead(o.status ?? 200).end(o.body ?? '{"id":"provider-1"}');
   });
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
@@ -65,6 +69,28 @@ describe("email:check", () => {
     expect(code).toBe(1);
     expect(out).toContain("http-403");
     expect(out).not.toContain(CANARY);
+  });
+
+  it.each([
+    ["bad-answer", { body: "<html></html>" }],
+    ["network", { fail: "drop" as const }],
+    ["timeout", {}],
+  ])("does not claim that nothing was sent after %s", async (code, o) => {
+    // What the 10 s limit does to a request, without the wait: its signal has already ended.
+    const limit = code === "timeout" ? vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort()) : null;
+    const { code: exit, out } = await check(http, o);
+    if (limit) expect(limit).toHaveBeenCalledWith(10_000);
+    expect(exit).toBe(1);
+    expect(out).toContain(code);
+    expect(out).toContain("may have been sent");
+    expect(out).not.toContain("Not sent");
+  });
+
+  it.each([TO, `to:${CANARY}`, "a".repeat(101)])("does not print %s as the provider's id", async (id) => {
+    const { code, out } = await check(http, { body: JSON.stringify({ id }) });
+    expect(code).toBe(0);
+    expect(out).toContain("accepted the message");
+    expect(out).not.toContain(id);
   });
 
   it("does not print the key when the provider answers with it", async () => {

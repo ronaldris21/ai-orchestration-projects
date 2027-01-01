@@ -68,6 +68,32 @@ describe("httpSender", () => {
     expect(await send(url)).toEqual({ ok: false, retry: true, code: "bad-answer" });
   });
 
+  const answerOf = (bytes: number) => `{"id":"provider-1","pad":"${"a".repeat(bytes - '{"id":"provider-1","pad":""}'.length)}"}`;
+
+  it("reads an answer of 64 KB", async () => {
+    const { url } = await provider(reply(200, answerOf(64 * 1024)));
+    expect(await send(url)).toEqual({ ok: true, providerId: "provider-1" });
+  });
+
+  it("calls a longer answer bad, whatever it says", async () => {
+    const { url } = await provider(reply(200, answerOf(64 * 1024 + 1)));
+    expect(await send(url)).toEqual({ ok: false, retry: true, code: "bad-answer" });
+  });
+
+  it.each([
+    [200, "bad-answer"],
+    [500, "http-500"],
+  ])("does not wait for the end of a %i answer that has none, and closes the connection", async (status, code) => {
+    let closed = () => {};
+    const connectionClosed = new Promise<void>((done) => (closed = done));
+    const { url } = await provider((res) => {
+      res.on("close", closed);
+      res.writeHead(status).write("a".repeat(64 * 1024 + 1));
+    });
+    expect(await send(url)).toEqual({ ok: false, retry: true, code });
+    await connectionClosed;
+  });
+
   it("never follows a redirect, so the key and the message go to one address", async () => {
     const other = await provider(reply(200, '{"id":"elsewhere"}'));
     const { url } = await provider(reply(307, "", { location: other.url }));
