@@ -12,6 +12,9 @@ import type { Db } from "./workspaces";
 
 export type { Gives } from "@/config/billing";
 
+/** A database or the caller's transaction. */
+export type PlanExecutor = Db | Tx;
+
 /** Where the test provider may run. Anywhere else, an unknown environment included, it would give plans away. */
 const FAKE_ENVS = ["development", "testing", "e2e", "preview"];
 /** With the test provider nobody has to choose a plan either, unless a test moves the date. */
@@ -32,16 +35,35 @@ export function billingSettings(): BillingSettings {
 const catalogFor = (settings: BillingSettings): Catalog<Gives> =>
   settings.provider === "fake" ? { ...CATALOG, legacyBefore: settings.startsAt ?? FAKE_STARTS_AT } : CATALOG;
 
+async function createdAtOf(db: PlanExecutor, workspaceId: string): Promise<Date> {
+  const [row] = await db.select({ createdAt: workspaces.createdAt }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  if (!row) throw new Error("This workspace no longer exists.");
+  return row.createdAt;
+}
+
 /**
  * Which plan a workspace is on. Without a provider nobody can pay, so everybody keeps everything, without a query.
  * With one the subscriptions are always read, so that a workspace that keeps everything still sees what it is charged for.
  */
-export async function workspacePlan(db: Db | Tx, workspace: { id: string }): Promise<PlanState<Gives>> {
+export async function workspacePlan(db: PlanExecutor, workspace: { id: string }): Promise<PlanState<Gives>> {
   const settings = billingSettings();
   const now = new Date();
   if (settings.provider === "off") return planState({ ...CATALOG, legacyBefore: null }, { createdAt: now, subscriptions: [] }, now);
+  const createdAt = await createdAtOf(db, workspace.id);
+  return planState(catalogFor(settings), { createdAt, subscriptions: await subscriptionsOf(db, workspace.id) }, now);
+}
+
+/**
+ * How many people a workspace may have. null: no limit. The subscriptions are read only when one could raise the limit,
+ * so a failing billing query never keeps anybody out of a workspace that has none.
+ */
+export async function memberLimit(db: PlanExecutor, workspaceId: string): Promise<number | null> {
+  const settings = billingSettings();
+  if (settings.provider === "off") return null;
   const catalog = catalogFor(settings);
-  const [row] = await db.select({ createdAt: workspaces.createdAt }).from(workspaces).where(eq(workspaces.id, workspace.id));
-  if (!row) throw new Error("This workspace no longer exists.");
-  return planState(catalog, { createdAt: row.createdAt, subscriptions: await subscriptionsOf(db, workspace.id) }, now);
+  const now = new Date();
+  const createdAt = await createdAtOf(db, workspaceId);
+  const unpaid = planState(catalog, { createdAt, subscriptions: [] }, now).plan.gives.maxMembers;
+  if (unpaid === null) return null;
+  return planState(catalog, { createdAt, subscriptions: await subscriptionsOf(db, workspaceId) }, now).plan.gives.maxMembers;
 }
