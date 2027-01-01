@@ -158,19 +158,20 @@ test("a request from outside under another host is answered as before, whatever 
     { rsc: "1" },
     { "x-action-forwarded": "1" },
   ];
+  const sessions: Record<string, Record<string, string>> = { "signed out": {}, "signed in": { cookie } };
   const wrong: string[] = [];
   let asked = 0;
   for (const name of ["localhost", "127.0.0.1", "[::1]", "rebind.example"]) {
     for (const [key, keyHeader] of Object.entries(keys)) {
       for (const claim of claims) {
-        for (const session of [{}, { cookie }]) {
+        for (const [who, session] of Object.entries(sessions)) {
           for (const method of ["GET", "POST"]) {
             const answer = await ask(method, { host: `${name}:${app.port}`, ...keyHeader, ...claim, ...session });
             const sentToName = method === "GET" && name !== "rebind.example";
             const asBefore = sentToName
               ? answer.status === 307 && answer.location === `${app.url}/tracker`
               : answer.status === 421 && answer.body === "Misdirected Request";
-            if (!asBefore || answer.names.includes(SELF_HEADER)) wrong.push(`${method} ${name}, ${key}, ${JSON.stringify(claim)}, ${"cookie" in session ? "signed in" : "signed out"}: ${answer.status}`);
+            if (!asBefore || answer.names.includes(SELF_HEADER)) wrong.push(`${method} ${name}, ${key}, ${JSON.stringify(claim)}, ${who}: ${answer.status}`);
             asked++;
           }
         }
