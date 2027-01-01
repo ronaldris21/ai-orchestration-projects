@@ -236,6 +236,22 @@ describe("the steps of the test portal, and our copy after each", () => {
     expect(await provider.subscription(id)).toMatchObject({ seats: 9, cancelAt: expect.any(Date) });
   });
 
+  it("a step sees the time that passed: a payment that fails after the trial is one of a paid period", async () => {
+    const { id } = await paid();
+    const trialEnd = after(14 * DAY);
+    clock = after(20 * DAY);
+    expect(await step(id, "fail")).toMatchObject({ status: "past_due", trialEnd, periodEnd: new Date("2031-06-15T12:00:00Z") });
+  });
+
+  it("nothing fits a subscription that time has ended", async () => {
+    const { id } = await paid();
+    await step(id, "cancel");
+    clock = after(30 * DAY);
+    delivered = [];
+    await expect(provider.act(id, "resume")).rejects.toMatchObject({ code: "http-400" });
+    expect(delivered).toEqual([]);
+  });
+
   it("time passing sends no event: the provider knows, and our copy only once it asks", async () => {
     const { id } = await paid();
     await step(id, "cancel");
@@ -291,6 +307,16 @@ describe("what the other jobs ask it", () => {
     expect(second.next).toBeNull();
     expect([...first.rows, ...second.rows].map((r) => r.externalId).sort()).toEqual([id, ...ids].sort());
     expect(first.rows.length).toBeLessThanOrEqual(100);
+  });
+
+  it("lists them as they are now: a trial that is over as active, and none that time has ended", async () => {
+    await db.delete(billingFakeRecords);
+    const kept = await paid();
+    const ending = await paid();
+    await step(ending.id, "cancel");
+    clock = after(30 * DAY);
+    const { rows } = await provider.listSubscriptions(null);
+    expect(rows).toEqual([expect.objectContaining({ externalId: kept.id, status: "active" })]);
   });
 
   it("a status we don't know is refused before it reaches the rules", async () => {

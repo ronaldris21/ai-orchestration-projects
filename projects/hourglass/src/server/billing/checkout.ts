@@ -22,19 +22,20 @@ export type PortalResult = { ok: true; url: string } | { ok: false; code: "no_su
 
 type Checkout = { id: string; expiresAt: Date };
 
-/** Somebody is about to be sent there: only over https, or on our own origin. */
+/** Somebody is about to be sent there: only over https, or on our own origin, with no name in it. As it was read. */
 function safeAddress(url: string, origin: string): string {
   const to = URL.canParse(url) ? new URL(url) : null;
   const ours = to?.protocol === "http:" && to.origin === new URL(origin).origin;
-  if (to?.protocol !== "https:" && !ours) throw new ProviderError("bad-answer");
-  return url;
+  if (!to || to.username || to.password || (to.protocol !== "https:" && !ours)) throw new ProviderError("bad-answer");
+  return to.href;
 }
 
 /** The page to come back to, on our own origin. Anything that could lead elsewhere is a caller's mistake and throws. */
 function backTo(i: Return): URL {
   const path = ownPath(i.returnPath);
-  if (path === null) throw new Error("returnPath is not a path of this app");
-  return new URL(path, i.origin);
+  const back = path === null ? null : new URL(path, i.origin);
+  if (back?.origin !== new URL(i.origin).origin) throw new Error("returnPath is not a path of this app");
+  return back;
 }
 
 function failed(d: BillingDeps, step: "checkout" | "portal", workspaceId: string, code: ProviderErrorCode) {
@@ -43,7 +44,8 @@ function failed(d: BillingDeps, step: "checkout" | "portal", workspaceId: string
 
 /**
  * The checkout to ask the provider about, one at a time for a workspace, so that two clicks find one. null: there is a
- * subscription already. One from before the newest subscription isn't handed out again: it may be the one that was paid.
+ * subscription already. One from before the newest ended subscription isn't handed out again: it may be the one that was
+ * paid. A first payment that is still pending keeps its page, so that there is no second one to pay.
  */
 async function openCheckout(d: BillingDeps, i: Purchase): Promise<{ checkout: Checkout; reused: boolean } | null> {
   return d.db.transaction(async (tx) => {
@@ -51,7 +53,8 @@ async function openCheckout(d: BillingDeps, i: Purchase): Promise<{ checkout: Ch
     const subscriptions = await subscriptionsOf(tx, i.workspaceId);
     if (subscriptions.some(isLive)) return null;
     const now = d.now().getTime();
-    const newest = new Date(Math.max(0, ...subscriptions.map((s) => s.createdAt.getTime())));
+    const ended = subscriptions.filter((s) => s.status === "canceled");
+    const newest = new Date(Math.max(0, ...ended.map((s) => s.createdAt.getTime())));
     const c = billingCheckouts;
     const wanted = { workspaceId: i.workspaceId, provider: d.provider.id, priceKey: i.priceKey, seats: i.seats, trialDays: i.trialDays };
     const columns = { id: c.id, expiresAt: c.expiresAt };
@@ -80,7 +83,7 @@ async function openCheckout(d: BillingDeps, i: Purchase): Promise<{ checkout: Ch
 async function askForPage(d: BillingDeps, i: Purchase, back: URL, checkout: Checkout): Promise<{ url: string } | { code: ProviderErrorCode }> {
   const thisOne = eq(billingCheckouts.id, checkout.id);
   const paidBack = new URL(back);
-  paidBack.search = "?from=checkout";
+  paidBack.search += back.search ? "&from=checkout" : "?from=checkout";
   try {
     const priceId = d.provider.priceId(i.priceKey);
     if (priceId === null) throw new ProviderError("bad-id");

@@ -175,6 +175,16 @@ describe("a press on Subscribe", () => {
     expect(await rowsOf(ws)).toHaveLength(2);
   });
 
+  it("keeps the same page while a first payment is pending, so that no second one can be paid", async () => {
+    const ws = await makeWorkspace();
+    const first = await purchase(ws);
+    later(MINUTE);
+    await has(ws, { status: "incomplete", createdAt: clock });
+    later(MINUTE);
+    expect(await purchase(ws)).toEqual(first);
+    expect(await rowsOf(ws)).toHaveLength(1);
+  });
+
   it("never gets another workspace's checkout, or one of another provider", async () => {
     const [a, b] = [await makeWorkspace(), await makeWorkspace()];
     await db.insert(billingCheckouts).values({ workspaceId: b, provider: "other", priceKey: "team_monthly", seats: 5, trialDays: 14, createdAt: clock, expiresAt: new Date(clock.getTime() + 60 * MINUTE) });
@@ -241,6 +251,7 @@ describe("when the provider fails", () => {
     expect(await purchase(ws)).toEqual({ ok: true, url: `https://pay.example/${kept!.id}` });
   });
 
+  // Part 1. Part 3 (one payment page at a time) changes this for http-409 on purpose.
   it.each(["http-409", "http-429", "timeout", "network"] as const)("closes the checkout after %s too: the next press has a new reference", async (code) => {
     const ws = await makeWorkspace();
     checkoutAnswer = failing(code);
@@ -322,6 +333,17 @@ describe("when the provider fails", () => {
   });
 });
 
+describe("the way back keeps what the page asked for", () => {
+  it("a query and a fragment, with the note about the payment added", async () => {
+    const ws = await makeWorkspace();
+    await purchase(ws, { returnPath: "/settings/plan?tab=billing#top" });
+    expect(asked[0]).toMatchObject({
+      successUrl: `${ORIGIN}/settings/plan?tab=billing&from=checkout#top`,
+      cancelUrl: `${ORIGIN}/settings/plan?tab=billing#top`,
+    });
+  });
+});
+
 describe("the address somebody is sent to", () => {
   const LOCAL = "http://localhost:3000";
 
@@ -340,6 +362,21 @@ describe("the address somebody is sent to", () => {
     expect(await purchase(await makeWorkspace(), { origin: LOCAL })).toEqual({ ok: false, code: "provider_failed" });
   });
 
+  it.each(["http://u:p@localhost:3000/x", "https://app.example@other.example/", "https://u:p@pay.example/x"])("is refused with a name in it: %s", async (url) => {
+    const ws = await makeWorkspace();
+    checkoutAnswer = async () => ({ checkoutId: "cs_1", url });
+    expect(await beginCheckout(deps(), { workspaceId: ws, email: EMAIL, priceKey: "team_monthly", seats: 5, trialDays: 14, origin: LOCAL, returnPath: "/plan" })).toEqual({ ok: false, code: "provider_failed" });
+  });
+
+  it.each([
+    ["https:pay.example/x", "https://pay.example/x"],
+    ["\thttps://pay.example/x", "https://pay.example/x"],
+  ])("is the address as it was read, not the text that came: %j", async (url, read) => {
+    const ws = await makeWorkspace();
+    checkoutAnswer = async () => ({ checkoutId: "cs_1", url });
+    expect(await purchase(ws)).toEqual({ ok: true, url: read });
+  });
+
   it.each([`${LOCAL}/billing-test/checkout/1`, "https://pay.example/x"])("is taken: %s", async (url) => {
     checkoutAnswer = async () => ({ checkoutId: "cs_1", url });
     expect(await purchase(await makeWorkspace(), { origin: LOCAL })).toEqual({ ok: true, url });
@@ -352,6 +389,8 @@ describe("the way back is a page of our own", () => {
     ["a backslash as the second slash", "/\\other.example"],
     ["a scheme without slashes", "https:other.example"],
     ["a full address", "https://other.example/x"],
+    ["a full address of our own origin", "https://app.example/x"],
+    ["a script address", "javascript:alert(1)"],
     ["user info before another host", "//app.example@other.example"],
     ["user info in a full address", "https://app.example@other.example/"],
     ["a leading tab", "\t//other.example"],
