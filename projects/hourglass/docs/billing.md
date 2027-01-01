@@ -18,7 +18,7 @@ not even in test mode. Prices and plans in the code are placeholders.
 | CLK-463 | paid seats follow the team | planned |
 | CLK-464 | the daily check against the provider | planned |
 | CLK-465 | a deleted workspace stops paying | planned |
-| CLK-478 | a run by hand against Stripe's test mode | planned |
+| CLK-478 | a run by hand against Stripe's test mode | waits for a test key and a plan |
 | CLK-466 | start selling | waits for decisions |
 
 States: *built* (on `dev`), *in review*, *being built*, *planned* (approved design, no code). Change the row in the PR that changes the fact.
@@ -53,9 +53,13 @@ Three tables in our Postgres. None has a column for a card, a name, an email add
 
 | table | holds | why |
 |---|---|---|
-| `billing_checkouts` | workspace, price, seats, trial days, when the page closes | its random id is the reference the provider gives back; that is how we know whose payment it is |
-| `billing_subscriptions` | the provider's subscription and customer ids, status, seats, amount per seat, dates | the copy the app reads |
-| `billing_events` | event id, type, date, tries, outcome | handle each event once, and try again what failed |
+| `billing_checkouts` | workspace, price, seats, trial days, when it was opened and closes, the provider's own id for it | its random id is the reference the provider gives back; that is how we know whose payment it is |
+| `billing_subscriptions` | the provider's subscription and customer ids, status, price, seats, amount per seat, currency, month or year, dates | the copy the app reads |
+| `billing_events` | event id, type, the id of its subscription, dates, tries, outcome | handle each event once, and try again what failed |
+
+The ids tie a row to a customer at the provider, so a privacy page has to name them. How long rows stay (CLK-464): finished
+events 90 days, checkouts 30 days, ended subscriptions without a workspace 90 days; the others stay with their workspace. The
+test provider (CLK-458) has a table of its own, which is always empty in production.
 
 Keys and the webhook secret are settings of each environment, never in the database or the repository. When a workspace is
 deleted its subscription row stays, without a workspace: if it went too, a card could be charged with nobody here knowing.
@@ -65,14 +69,15 @@ deleted its subscription row stays, without a workspace: if it went too, a card 
 | sent | when |
 |---|---|
 | the owner's email address | opening the payment page |
-| the provider's own price id, the trial days, our random reference | opening the payment page |
+| the provider's own price id, the trial days, our random reference, when the page closes | opening the payment page |
 | how many people are in the workspace (a number) | paying, and when the team changes |
 | the addresses to come back to | opening the payment page or the portal |
 | the provider's own customer and subscription ids | every later request |
 | "don't renew" | a workspace is deleted |
 
 **Never sent:** time entries, projects, clients, rates, reports; names or addresses of other members; the workspace's name or
-id; passwords or sessions. **Collected by the provider itself, never seen by us:** the card, the payer's name, a billing address.
+id; passwords or sessions. **Collected by the provider itself, never reaching the app:** the card, the payer's name, a billing address.
+Whoever runs the account can see the name, the address and the card's last digits in the provider's dashboard.
 Invoices, card changes and cancelling are in the provider's portal.
 
 ## Doing something twice
@@ -82,17 +87,23 @@ Invoices, card changes and cancelling are in the provider's portal.
 | request | what makes a repeat harmless |
 |---|---|
 | open a checkout | the reference is the `Idempotency-Key`: the same key gives the same page |
-| two presses at once | an advisory lock per workspace: the second finds the first one's checkout |
-| a live subscription exists | refused |
+| two presses at once, same price and seats | an advisory lock per workspace: the second finds the first one's checkout |
+| a live subscription exists when a checkout is opened | refused |
 | change seats | the total is sent, not "+1"; no key, because a key would repeat a stored failure for a day. A seat bought in the middle of a paid year counts once it is paid: a declined card leaves the year as it was |
 | don't renew | a fixed value |
+
+One case is **not** prevented: a monthly page in one tab and a yearly one in another are two checkouts, and both can be paid
+within their hour. Then the customer is charged twice. Both are recorded, the better plan counts, the daily check reports it,
+and a person ends and refunds one in the provider's dashboard.
 
 A checkout whose request failed is **closed, not deleted**. Two presses share one key, and the second can be refused while the
 first is still opening a page that will be paid. Without the row that payment would belong to nobody.
 
 **Their events**
 
-- The event's id is the primary key. A repeat is answered with 200 and not handled again.
+- The event's id is the primary key. A repeat of one that waits or was applied is answered with 200 and changes nothing.
+- One that came to nothing (ten failed tries, or a subscription nobody knew) is tried again when it is sent again. That is the
+  repair by hand: "Resend" in the provider's dashboard.
 - Workers reserve events with `for update skip locked`, so two processes never take the same one.
 - A reservation ends after two minutes, so an event is picked up again when a process stops half way.
 
@@ -103,10 +114,11 @@ first is still opening a page that will be paid. Without the row that payment wo
 1. the configured provider only (otherwise 404), at most 256 KB (otherwise 413);
 2. HMAC-SHA256 over the exact bytes, compared in constant time; several signatures may be present while a secret is changed;
 3. at most 5 minutes old, so a recorded event can't be sent again later;
-4. test events are refused in production, and live ones everywhere else;
-5. only now the content is parsed, and only id, type, date and subscription are read.
+4. only now the content is parsed, and only id, type, date, subscription and "test or live" are read;
+5. test events are refused in production, and live ones everywhere else.
 
-A bad signature gives 400 and leaves no row. A database failure gives 500, so the provider sends the event again.
+A bad signature gives 400 and leaves no row. A database failure, or a signed event in a shape we don't know, gives 500, so the
+provider sends it again.
 
 ## Order and retries
 
@@ -126,11 +138,12 @@ In doubt the customer keeps the plan. Keeping one too long is the smaller mistak
 | a payment fails | the plan stays 21 days, with a sentence and the date. Stripe retries for about 14 days by default and could end the subscription before our 21, so set its retries to one month |
 | it is paid in that time | back to normal; a later failure starts a new 21 days |
 | the owner cancels | the plan stays until the end of what was paid |
-| the plan ended and the team is over the limit | everything can be read and exported; only new work is refused; nothing and nobody is removed |
+| the plan ended and the team is over the limit | everything can be read and exported; new work and changes are refused; stopping a timer, deleting and removing people still work; nothing and nobody is removed by us |
 | the provider is down at checkout | "The payment page didn't open. Nothing was charged." |
 | an event is lost for good | the daily check finds the difference and asks |
 | a wrong key answers "doesn't exist" for everything | no plan changes; it is counted and logged |
-| somebody joins or leaves | the provider has the new total in about 10 minutes; joining never waits for it |
+| somebody joins or leaves | the provider has the new total in about 10 minutes, or is asked again after 1 hour (24 hours when the card was declined); joining never waits for it |
+| a monthly and a yearly page are both paid | both are charged; the daily check reports it, and a person refunds one |
 | a workspace is deleted | in about 5 minutes the subscription is set not to renew, tried until it works |
 | a payment with a reference we don't know | nothing changes; an error line every day until a person has looked |
 
@@ -139,6 +152,10 @@ In doubt the customer keeps the plan. Keeping one too long is the smaller mistak
 A date in the code says from when we sell. A workspace created before it keeps everything, with no limit and nothing to pay.
 The date is empty now, so that is every workspace. Once set it can only move later, and a test watches it. No existing row is
 changed. Removing the provider's setting gives everybody everything.
+
+**Neither of the two stops a charge.** If the date moves later, a workspace that already pays becomes an early customer and its
+subscription goes on until the owner cancels it. If the setting is removed, every subscription goes on at the provider. Whoever
+does either must end or refund those subscriptions in the provider's dashboard.
 
 ## How it is tested
 
@@ -152,41 +169,46 @@ changed. Removing the provider's setting gives everybody everything.
 
 CI never calls Stripe. The local test provider goes through the same signature, inbox and rules, so the whole loop runs in the
 browser. The Stripe adapter is tested with hand-signed events and the answers in Stripe's documentation. A command run by hand
-(CLK-478) takes the loop through Stripe's test mode with its test card and test clock.
+(CLK-478) goes through Stripe's test mode with its test card and test clock. It signs its own events, because Stripe can't reach
+a private address: an event sent and signed by Stripe itself is first seen in the test purchase on a hosted address (CLK-466).
 
-| # | scenario | ends with | ticket |
-|---|---|---|---|
-| S1 | Free, subscribe, payment page, back, Team in trial | the plan came from the event | 459 |
-| S2 | `?from=checkout` typed by hand | still Free | 459 |
-| S3, S4 | a good signature; forged, changed, 301 s old, wrong scheme | stored once; 400 and no row | 457, 462 |
-| S5 | two secrets valid at once | accepted | 462 |
-| S6 | the same event twice | one row, one request | 457, 462 |
-| S7, S8 | three events in all six orders; an old answer last | the latest state | 456, 457 |
-| S9 | two processes, 20 events | each settled once | 457 |
-| S10 | two presses on Subscribe | one subscription | 458 |
-| S11 | the second of two requests fails, the first succeeds | the reference still resolves | 458 |
-| S12 | subscribe with a live subscription | refused | 458, 459 |
-| S13, S14 | provider down at checkout; while handling events | a sentence; growing waits, then a visible error | 457, 459 |
-| S15, S16 | a failed payment until day 22; recovery, and a second failure | lapsed; a fresh 21 days | 456, 459 |
-| S17 | cancel, resume, cancel, end | the plan until its date, all data after it | 459 |
-| S18, S19 | people join and leave, also with the provider down | seats equal the team | 463 |
-| S20 | a workspace is deleted and purged | not renewed; the neighbour unchanged | 465 |
-| S21, S22 | a lost event; an empty list and only 404 | repaired; no plan changes | 464 |
-| S23 | a made-up, missing or foreign reference | nothing changes | 457 |
-| S24 | member, admin, other workspace, signed out | refused | 458, 459 |
-| S25 | two people take the last place | one joins | 460 |
-| S26 | a customer from before the date | no limit, nothing to pay, no query | 456, 459, 460 |
-| S27 | marked values in every key, secret and error | in no log line or answer | 457, 462 |
-| S28 | the test provider or a test key in production, a live key elsewhere | the boot stops and names the setting | 456, 462 |
-| S29 | Stripe's test mode, by hand | the same copy as with the local provider | 478 |
+The last column has the test files that exist. Where it is empty, or a browser part is missing, the file comes with the ticket.
+
+| # | scenario | ends with | ticket | test file |
+|---|---|---|---|---|
+| S1 | Free, subscribe, payment page, back, Team in trial | the plan came from the event | 459 | |
+| S2 | `?from=checkout` typed by hand | still Free | 459 | |
+| S3, S4 | a good signature; forged, changed, 301 s old, wrong scheme | stored once; 400 and no row | 457, 462 | `billing-inbox`, `stripe-webhook` |
+| S5 | two secrets valid at once | accepted | 462 | `stripe-webhook` |
+| S6 | the same event twice | one row, one request | 457, 462 | `billing-inbox` |
+| S7, S8 | three events in all six orders; an old answer last | the latest state | 456, 457 | `billing-inbox`, `billing-store` |
+| S9 | two processes, 20 events | each settled once | 457 | `billing-inbox` |
+| S10 | two presses on Subscribe | one subscription | 458 | |
+| S11 | the second of two requests fails, the first succeeds | the reference still resolves | 458 | |
+| S12 | subscribe with a live subscription | refused | 458, 459 | |
+| S13, S14 | provider down at checkout; while handling events | a sentence; growing waits, then a visible error | 457, 459 | `billing-inbox` (S14) |
+| S15, S16 | a failed payment until day 22; recovery, and a second failure | lapsed; a fresh 21 days | 456, 459 | `plan`, `billing-store` |
+| S17 | cancel, resume, cancel, end | the plan until its date, all data after it | 459 | |
+| S18, S19 | people join and leave, also with the provider down | seats equal the team | 463 | |
+| S20 | a workspace is deleted and purged | not renewed; the neighbour unchanged | 465 | |
+| S21, S22 | a lost event; an empty list and only 404 | repaired; no plan changes | 464 | |
+| S23 | a made-up, missing or foreign reference | nothing changes | 457 | `billing-inbox` |
+| S24 | member, admin, other workspace, signed out | refused | 458, 459 | |
+| S25 | two people take the last place | one joins | 460 | |
+| S26 | a customer from before the date | no limit, nothing to pay | 456, 459, 460 | `plan`, `billing-store` |
+| S27 | marked values in every key, secret and error | in no log line or answer | 457, 462 | `billing-inbox`, `stripe` |
+| S28 | the test provider or a test key in production, a live key elsewhere | the boot stops and names the setting | 456, 462 | `settings`, `stripe`, `stripe-webhook` |
+| S29 | Stripe's test mode, by hand | the same copy as with the local provider | 478 | |
+| S30 | the plan ended and the team is over the limit | every change is refused and writes nothing; reading, exporting, deleting and stopping a timer work | 461 | |
 
 ## What is missing before real customers pay
 
 | missing | why |
 |---|---|
 | who sells, and from which country | Stripe doesn't accept sellers everywhere |
-| Stripe or a merchant of record such as Paddle | with Stripe we are the seller and owe the sales taxes; Paddle sells in its own name and files them. One more adapter, same module |
+| Stripe or a merchant of record such as Paddle | with Stripe we are the seller and owe the sales taxes; Paddle sells in its own name and files them. One more adapter and a public page of ours, same module |
 | a public HTTPS address | the provider can't reach an app that answers only on one machine |
+| one purchase in test mode on that address | the first time an event comes from Stripe, with Stripe's own signature |
 | prices, currency, trial, start date | placeholders today |
 | tax registrations | depend on the country |
 | a refund policy | refunds are made by hand in the provider's dashboard |
