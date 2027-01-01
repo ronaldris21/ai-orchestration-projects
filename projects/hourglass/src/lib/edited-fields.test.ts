@@ -134,6 +134,7 @@ const NOTHING_TO_OVERWRITE: Record<string, string> = {
   "components/dates/typed-dates.tsx": "picks dates to show, saves nothing",
   "components/shell/top-bar-menus.tsx": "buttons",
   "components/ui/search-field.tsx": "a search",
+  "components/ui/typed-confirm-dialog.tsx": "the typed name confirms, it is not saved",
 };
 
 describe("the editors that save on Save or on leaving (CLK-418)", () => {

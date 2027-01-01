@@ -515,11 +515,14 @@ deleted people and every workspace with its date; ids only, no names:
 
 After it, and before `app-prod` starts: delete each saved person again whose `deleted_at` is null, and give a date again to
 each workspace that had one in the list or is missing from it. There is no script for it yet, so write the statements down
-and have them reviewed first. If the running database can't be read, the `account_deleted` and `workspace_purge` log lines
-are all there is, and they reach back only to the last release.
+and have them reviewed first. A missing workspace can also be one that the accident took: give it a date only
+when you know it was deleted. If the running database can't be read, the `account_deleted`, `workspace_deleted` and
+`workspace_purge` log lines are all there is, and they reach back only to the last release.
 
 The dump carries the app role's grants, so on a server that has no `hourglass_app` add `--no-privileges`; the next deploy
-grants them again. Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
+grants them again.
+
+Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
 
 ## Logs
 
@@ -541,7 +544,9 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
 {"level":"warn","evt":"sign_in_off","time":"…","part":"confirmEmail","missing":["EMAIL_TRANSPORT"],"app":{…}}
 {"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
+{"level":"info","evt":"workspace_deleted","time":"…","workspaceId":"<id>","app":{…}}
 {"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
+{"level":"error","evt":"workspace_purge_overdue","time":"…","overdue":1,"workspaceId":"<id>","app":{…}}
 {"level":"info","evt":"email_sent","time":"…","id":"<id|null>","kind":"reset-password","attempts":1,"code":null,"ms":182,"app":{…}}
 {"level":"error","evt":"email_tick","time":"…","error":{…},"app":{…}}
 {"level":"info","evt":"account_deleted","time":"…","userId":"<id>","app":{…}}
@@ -563,6 +568,10 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   nothing are silent. See "Tombstone purge" below.
 - `workspace_purge` (CLK-444): one line per run of the workspace purge that removed rows or failed (`warn` for a lock timeout,
   `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
+- `workspace_deleted` (CLK-445): the owner deleted a workspace. Its id and the time, not who or its name. Its data goes 14
+  days after this line. After a restore from a backup these lines say what to delete again (see "Restore").
+- `workspace_purge_overdue` (CLK-445): **the alert**. `overdue` workspaces are still there more than 2 hours after their
+  date; `workspaceId` is the one that waits longest. Written when the count changes. See "Workspace purge" below.
 - `email_sent` (info), `email_retry` and `email_limited` (warn), `email_failed` (error) (CLK-452): one line per thing that happened
   to a message: its row id, kind, `attempts`, a `code` of ours and `ms`. Never an address, a link or a word of the message.
   `email_status`: the transport, `failedLastDay` and `waitingSeconds`, when they change and at least once an hour.
@@ -646,8 +655,9 @@ processes on one database take turns and a locked row is retried on the next tic
 ## Workspace purge (CLK-444)
 
 A workspace with a `purge_at` is deleted: nobody sees it from that moment, and once the date has passed the app removes its
-rows and then the workspace itself. **This can't be undone.** After it, only the backups hold the rows. So far only deleting
-an account sets the date, a minute ahead, for the workspaces that person owned alone.
+rows and then the workspace itself. **This can't be undone.** After it, only the backups hold the rows. The owner sets the
+date in Settings, "Delete workspace": 14 days ahead (`WORKSPACE_GRACE_DAYS` in `src/server/workspace-deletion.ts`, CLK-445).
+Deleting an account sets it too, a minute ahead, for the workspaces that person owned alone (CLK-447).
 
 - **Schedule**: `src/server/workspace-purge.ts` runs after the tombstone purge in the same 60 s tick and can't fail it. One
   workspace per tick, the longest due first, for at most 10 s (a batch that has started finishes). When one fails, the run
@@ -665,11 +675,20 @@ an account sets the date, a minute ahead, for the workspaces that person owned a
 - **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
   removed, and its members are the first to go.
 - **If it fails**: the line is an `error` with the workspace's id, the SQLSTATE and the table or constraint, and the next tick
-  tries the same workspace again. Workspaces due after it are not held up.
+  tries the same workspace again. Workspaces due after it are not held up, unless the failure itself takes the whole 10 s,
+  such as a statement cut off at 15 s: then they wait too, and the alert counts them.
+- **The alert**: after every run the app counts the workspaces that are still there more than 2 hours after their date. It
+  looks at what is left, not at how a run ended, so a purge that is cut off or held up counts as well. Above zero it writes
+  `workspace_purge_overdue`, `GET /api/health` has the count in `workspacePurge.overdue` (`null` when not known; the HTTP
+  status never changes), and `pnpm pipeline status` prints `workspace-purge=OVERDUE <n>`. The `pnpm pipeline cd` loop reads
+  it from all three environments on each pass and notifies the team once per environment. Without that loop nobody is
+  notified. To fix it, read the `workspace_purge` lines of that id: the SQLSTATE and the constraint name what is in the way.
 - **After a rollback** to a version that does not know `purge_at`, a hidden workspace is visible again until the next deploy,
   and nothing is purged. One whose removal had started stays out of reach: its members are gone.
-- **Not covered**: nothing alerts on a purge that keeps failing yet (owed by CLK-445), and a future row-level-security
-  policy (CLK-105) must let the purge work on the workspace it removes.
+- **Queued email**: a message about a workspace that was queued before its deletion is still sent, at most 24 hours later.
+  Nothing in the app queues one today. It gives no access, because its invite link no longer works. The first feature that
+  emails about a workspace decides whether to drop such messages: that needs the workspace's id on the message.
+- **Not covered**: a future row-level-security policy (CLK-105) must let the purge work on the workspace it removes.
 
 ## Email (CLK-452)
 

@@ -3,6 +3,7 @@ import { checkDatabaseHealth } from "@/server/health";
 import { mailHealth } from "@/server/mailer";
 import { signInHealth } from "@/server/sign-in-methods";
 import { purgeStatus } from "@/server/tombstone-purge";
+import { workspacePurgeStatus } from "@/server/workspace-purge";
 
 export const dynamic = "force-dynamic";
 
@@ -13,5 +14,5 @@ export async function GET() {
   });
   const body = { ...database, signIn: signInHealth() };
   const tombstonePurge = { lastDrainedAt: purgeStatus().lastDrainedAt };
-  return Response.json({ ...body, tombstonePurge, email: mailHealth(), billing: billingHealth() }, { status: httpStatus, headers: { "cache-control": "no-store" } });
+  return Response.json({ ...body, tombstonePurge, workspacePurge: workspacePurgeStatus(), email: mailHealth(), billing: billingHealth() }, { status: httpStatus, headers: { "cache-control": "no-store" } });
 }

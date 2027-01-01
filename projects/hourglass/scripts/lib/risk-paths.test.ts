@@ -193,6 +193,9 @@ const HARMLESS: Record<string, string[]> = {
   "Keeps `cd` waiting after it loses its lock: it has its own tests, and lock.ts, which decides who holds it, is listed": [
     "scripts/lib/cd/retake.ts",
   ],
+  "Reads each environment's health and notifies; it changes nothing and can't stop a deploy pass, which its tests cover": [
+    "scripts/lib/cd/purge-watch.ts",
+  ],
   "Arguments, output and session handling around hg; what it may write to is decided and enforced in files that are listed": [
     "scripts/hg.ts",
     "scripts/hg/args.ts",

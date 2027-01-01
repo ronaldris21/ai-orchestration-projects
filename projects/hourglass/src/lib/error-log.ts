@@ -199,6 +199,16 @@ export function workspacePurgeLine({ purge, err, ms, now, app }: WorkspacePurgeL
   });
 }
 
+/** The owner deleted a workspace (CLK-445): its id, and nothing about who or what. */
+export function workspaceDeletedLine({ workspaceId, now, app }: { workspaceId: string; now: Date; app: AppInfo }): string {
+  return fit({ level: "info", evt: "workspace_deleted", time: now.toISOString(), workspaceId, app });
+}
+
+/** The alert that the purge keeps failing: how many workspaces are hours past their date, and the one that waits longest. */
+export function workspaceOverdueLine({ overdue, workspaceId, now, app }: { overdue: number; workspaceId: string; now: Date; app: AppInfo }): string {
+  return fit({ level: "error", evt: "workspace_purge_overdue", time: now.toISOString(), overdue, workspaceId, app });
+}
+
 const EMAIL_LEVEL = { email_sent: "info", email_retry: "warn", email_limited: "warn", email_failed: "error" } as const;
 export type EmailLineInput = {
   evt: keyof typeof EMAIL_LEVEL;

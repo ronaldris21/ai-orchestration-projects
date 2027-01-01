@@ -110,6 +110,7 @@ const BASE = [
   "src/server/sign-in-methods.ts",
   "src/server/signup.ts",
   "src/server/team.ts",
+  "src/server/workspace-deletion.ts",
   "src/server/workspace-purge.ts",
   "src/server/workspaces.ts",
 ];

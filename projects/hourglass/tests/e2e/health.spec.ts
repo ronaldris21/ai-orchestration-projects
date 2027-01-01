@@ -37,3 +37,7 @@ test("health reports the last tombstone purge", async ({ request }) => {
   expect(age).toBeGreaterThanOrEqual(-2_000);
   expect(age).toBeLessThan(120_000);
 });
+
+test("health says that no deleted workspace is waiting too long to be removed", async ({ request }) => {
+  await expect.poll(async () => (await (await request.get("/api/health")).json()).workspacePurge, { timeout: 10_000 }).toEqual({ overdue: 0 });
+});

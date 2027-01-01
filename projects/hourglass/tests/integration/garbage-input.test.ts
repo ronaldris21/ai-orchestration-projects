@@ -42,6 +42,7 @@ const rows = await import("@/app/(app)/tracker/entry-actions");
 const list = await import("@/app/(app)/tracker/entry-list-actions");
 const picker = await import("@/app/(app)/tracker/picker-actions");
 const settings = await import("@/app/(app)/settings/actions");
+const workspaceActions = await import("@/app/(app)/settings/workspace-actions");
 
 const ids = { user: crypto.randomUUID(), member: crypto.randomUUID(), client: "", project: "", tag: "", entry: "", running: "" };
 const NOT_FOUND = { answers: ["not_found"] };
@@ -278,6 +279,13 @@ describe("team, workspace, profile and auth actions", () => {
     await expectNoServerError((g) => settings.setCurrencyAction({ ...change, from: g }), { answers: ["invalid", "conflict"] });
     await expectNoServerError((g) => settings.setCurrencyAction({ ...change, workspaceId: g }), { answers: ["invalid", "conflict"] });
     await expectNoServerError((g) => settings.setCurrencyAction({ ...change, confirmed: g }), { answers: ["invalid"] });
+  });
+
+  it("deleting the workspace", async () => {
+    const { id: workspaceId, name } = current.ctx!.workspace;
+    await expectNoServerError((g) => workspaceActions.deleteWorkspaceAction(g), { answers: ["name"] });
+    await expectNoServerError((g) => workspaceActions.deleteWorkspaceAction({ workspaceId, name: g }), { answers: ["name"] });
+    await expectNoServerError((g) => workspaceActions.deleteWorkspaceAction({ workspaceId: g, name }), { answers: ["name", "conflict"] });
   });
 
   it("workspace and profile", async () => {

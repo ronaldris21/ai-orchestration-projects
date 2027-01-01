@@ -20,6 +20,8 @@ import {
   secretValues,
   uncaughtLine,
   withIdsTimeout,
+  workspaceDeletedLine,
+  workspaceOverdueLine,
   workspacePurgeLine,
 } from "./error-log";
 
@@ -434,6 +436,18 @@ describe("purgeLine", () => {
 
   it("stays one line under the size cap", () => {
     expect(purgeLine({ outcome: null, err: new Error("x"), ms: 1, now: NOW, app: APP }).length).toBeLessThanOrEqual(4096);
+  });
+});
+
+describe("the other lines about a deleted workspace", () => {
+  const workspaceId = "3f0c5f0e-5f0e-4f0e-8f0e-3f0c5f0e5f0e";
+
+  it("a deletion is the workspace's id and the time, nothing else", () => {
+    expect(JSON.parse(workspaceDeletedLine({ workspaceId, now: NOW, app: APP }))).toEqual({ level: "info", evt: "workspace_deleted", time: NOW.toISOString(), workspaceId, app: APP });
+  });
+
+  it("the alert is an error with how many are late and the one that waits longest", () => {
+    expect(JSON.parse(workspaceOverdueLine({ overdue: 2, workspaceId, now: NOW, app: APP }))).toEqual({ level: "error", evt: "workspace_purge_overdue", time: NOW.toISOString(), overdue: 2, workspaceId, app: APP });
   });
 });
 
