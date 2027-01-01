@@ -134,6 +134,12 @@ export const updateEntryPatch = z.strictObject({ ...patchFields, endAt: entryIns
 /** The fields of a running timer its owner may change from the timer bar. No end time: stopping goes through stopTimer. */
 export const runningTimerPatch = z.strictObject({ ...patchFields, confirmed, expected }).refine(hasChange, NOTHING_TO_UPDATE);
 
+/**
+ * The descriptions the sender may write over (CLK-483): the one its edit began from, and what it sent since. Compared as
+ * a description is stored. Bounded as a description's raw text is: no longer one can be stored.
+ */
+export const writableOver = z.array(z.string().max(4 * MAX_DESCRIPTION_LENGTH).transform((text) => stripBidiControls(text).trim())).max(30).optional();
+
 /** How long ago Stop was pressed. The bound is only sanity; what may end an entry is `startTimer`'s and `stopTimer`'s call. */
 export const sincePress = z.int().min(0).max(31_536_000_000);
 

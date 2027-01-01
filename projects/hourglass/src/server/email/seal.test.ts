@@ -1,3 +1,4 @@
+import { createHmac, hkdfSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { emailKeys } from "./seal";
 
@@ -25,7 +26,13 @@ describe("seal and open", () => {
     const changed = sealed.slice(0, middle) + (sealed[middle] === "A" ? "B" : "A") + sealed.slice(middle + 1);
     expect(() => keys.open("5b0c5a52-6b0e-4c7e-9d55-0d6b0a4f7b12", sealed)).toThrow();
     expect(() => emailKeys("another-test-secret-of-some-length").open(id, sealed)).toThrow();
-    for (const broken of [changed, sealed.slice(0, 20), "", "v1.", `v2${sealed.slice(2)}`]) expect(() => keys.open(id, broken)).toThrow();
+    for (const broken of [changed, sealed.slice(0, 20), "", "v1.", `v2${sealed.slice(2)}`, `${sealed}.x`, `${sealed}=`, `${sealed} `]) expect(() => keys.open(id, broken)).toThrow();
+  });
+
+  // Messages wait in the database while a new version starts. One that no longer opens them gives up on all of them.
+  it("opens what an earlier version sealed", () => {
+    const sealed = "v1.BwcHBwcHBwcHBwcHlvte2CgQdGipRdVVHAJvAMF7XtDZo6-VNB_p41idrb3aGOqLXgqAVem0zoZVfEsgnOXEdQPiiQ7tA2mAaYZZyS-62HMSXUbeX28Nso8pZlOAHSiAaQQ";
+    expect(keys.open(id, sealed)).toEqual({ to: "ana@example.com", subject: "Hi", text: "Hi", html: "<p>Hi</p>" });
   });
 
   it("refuses to work without a secret", () => {
@@ -40,5 +47,11 @@ describe("recipientKey", () => {
     expect(keys.recipientKey(" Ana@Example.COM ")).toBe(key);
     expect(keys.recipientKey("bea@example.com")).not.toBe(key);
     expect(emailKeys("another-test-secret-of-some-length").recipientKey("ana@example.com")).not.toBe(key);
+  });
+
+  it("has a key of its own, not the one that encrypts", () => {
+    const under = (label: string) => createHmac("sha256", Buffer.from(hkdfSync("sha256", secret, "", label, 32))).update("ana@example.com").digest("base64url");
+    expect(keys.recipientKey("ana@example.com")).toBe(under("email/recipient/v1"));
+    expect(keys.recipientKey("ana@example.com")).not.toBe(under("email/seal/v1"));
   });
 });

@@ -20,9 +20,11 @@ async function reopen(page: Page, date: string) {
 async function typeEntry(page: Page, date: string, start: string, end: string) {
   await page.goto("/tracker");
   await bar(page).getByRole("button", { name: "Manual mode" }).click();
-  await field(page, "Date").fill(date);
-  await field(page, "Start time").fill(start);
-  await field(page, "End time").fill(end);
+  // Emptied first: the form opens with the time it is now, and typing a value a field already has is no edit.
+  for (const [name, value] of [["Date", date], ["Start time", start], ["End time", end]] as const) {
+    await field(page, name).fill("");
+    await field(page, name).fill(value);
+  }
 }
 
 for (const [season, date, start, end, range, duration] of [

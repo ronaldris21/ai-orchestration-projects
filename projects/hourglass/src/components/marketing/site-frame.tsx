@@ -14,7 +14,10 @@ export function SiteFrame({ brand, sections, logIn, signUp, legal, tagline, chil
     <div className="flex min-h-dvh flex-col bg-background">
       <header className="border-b bg-card">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-4 md:px-6">
-          {brand}
+          {/* The proxy sends `/` on to the app for anyone with a session cookie, so the page reads none. */}
+          <Link href="/" className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card">
+            {brand}
+          </Link>
           <div className="flex items-center gap-1">
             <nav aria-label="Page sections" className="hidden sm:block">
               <SectionLinks links={sections} />

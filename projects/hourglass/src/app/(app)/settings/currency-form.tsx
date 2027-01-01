@@ -8,7 +8,7 @@ import { attempt } from "@/lib/action-failure";
 import type { CurrencyResult } from "@/server/rates";
 import { setCurrencyAction } from "./actions";
 
-type Props = { workspaceId: string; currency: string; options: { code: string; label: string }[] };
+type Props = { currency: string; options: { code: string; label: string }[] };
 /** `draft`: a pick not saved yet. `saved`: the currency just changed to. */
 type State = { draft?: string; saved?: string; error?: string };
 /** The server's answer, or why it gave none. */
@@ -16,14 +16,14 @@ type Answer = CurrencyResult | { ok: false; code?: undefined; error: string };
 
 const CHANGE = { tried: "change the currency", done: "the currency was changed" };
 
-export function CurrencyForm({ workspaceId, currency, options }: Props) {
+export function CurrencyForm({ currency, options }: Props) {
   const [{ draft, saved, error }, show] = useState<State>({});
   const [asking, setAsking] = useState<ConfirmRequest | null>(null);
   const [pending, startTransition] = useTransition();
   const selected = draft ?? currency;
 
   async function change(to: string, confirmed: boolean): Promise<Answer> {
-    const answer = await attempt<Answer>(() => setCurrencyAction({ workspaceId, from: currency, to, confirmed }), CHANGE, (error) => ({ ok: false, error }));
+    const answer = await attempt<Answer>(() => setCurrencyAction({ from: currency, to, confirmed }), CHANGE, (error) => ({ ok: false, error }));
     if (answer.ok) show({ saved: to === currency ? undefined : to });
     return answer;
   }
