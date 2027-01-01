@@ -84,6 +84,7 @@ stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_
 stale-approval-accepted	guard-scope-follows-cwd	$AI_SETUP_ROOT/bin/_ai-lib.sh ai_review_verdict, called by bin/ai-merge, which judges each PR of a ticket by its own approval and refuses one labelled `blocked` (test: ai-setup/tests/ai-merge-cases.sh)
 stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
 stale-build-run	stale-standalone-build,evidence-from-another-commit	projects/hourglass/scripts/lib/build-stamp.ts (needsBuild), projects/hourglass/scripts/lib/build-stamp.test.ts
+stale-page-write-other-workspace	stale-tab-write,write-without-workspace-check,page-read-mixes-workspaces	projects/hourglass/tests/unit/workspace-guard.test.ts (every action and route calls getContext()), projects/hourglass/tests/e2e/two-workspaces.spec.ts (release gate)
 stale-role-check	role-read-before-lock,request-role-trusted-in-write	projects/hourglass/tests/unit/current-role.test.ts (a function in src/server that trusts the request's role is listed), projects/hourglass/tests/integration/settings-role.test.ts
 stale-url-read	-	none
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
