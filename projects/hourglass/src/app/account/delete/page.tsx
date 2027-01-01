@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { loginHref } from "@/lib/action-failure";
 import { myDeletionPlan, type OwnedWorkspace } from "@/server/account-deletion";
 import { getSession } from "@/server/context";
 import { DeleteAccountForm } from "./delete-account-form";
@@ -50,7 +49,7 @@ function Blocked({ rows }: { rows: OwnedWorkspace[] }) {
 
 export default async function DeleteAccountPage() {
   const session = await getSession();
-  if (!session) redirect(loginHref("/account/delete"));
+  if (!session) redirect(`/login?next=${encodeURIComponent("/account/delete")}`);
   const { blocking, goes, stays } = await myDeletionPlan(session);
   return (
     <>
