@@ -53,16 +53,23 @@ test("download: the file holds only the caller's own time in the current workspa
   await expect(button).toBeFocused();
   expect((await saved(page, () => page.keyboard.press("Enter"))).lines).toEqual(mine);
 
-  // Nothing in the request says whose rows these are: ids written into the address change nothing.
-  const forged = await page.request.get(`${FILE}?userId=${teammate.userId}&workspaceId=${other!.id}&workspace=${other!.id}`);
+  // Nothing in the request says whose rows these are: ids written into the address change nothing. `workspace` only
+  // says which workspace the page shows, and naming another one than the session's gets no file (CLK-379).
+  const forged = await page.request.get(`${FILE}?userId=${teammate.userId}&workspaceId=${other!.id}&workspace=${workspace.id}`);
   expect(lines(await forged.text())).toEqual(mine);
+  expect((await page.request.get(`${FILE}?workspace=${other!.id}`)).status()).toBe(409);
 
   for (const role of ["admin", "member"]) {
     await db`update workspace_members set role = ${role} where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
     expect((await saved(page, () => button.click())).lines, role).toEqual(mine);
   }
 
+  // A switch elsewhere: this page still shows the first workspace, and saves nothing until it is drawn again.
   await db`update session set active_workspace_id = ${other!.id} where user_id = ${workspace.userId}`;
+  await button.click();
+  await expect(page.getByTestId("form-error")).toContainText("This link is for a workspace you are not in now.");
+  await page.reload();
+  await page.waitForLoadState("networkidle");
   expect((await saved(page, () => button.click())).lines).toEqual([HEADER, row("2026-11-03", "Second workspace work")]);
 });
 
@@ -132,7 +139,7 @@ test("download: a connection cut half way saves nothing and says so", async ({ p
   });
   await new Promise<void>((resolve) => broken.listen(0, "127.0.0.1", resolve));
   try {
-    await page.route(`**${FILE}`, (route) => route.continue({ url: `http://127.0.0.1:${(broken.address() as AddressInfo).port}/` }));
+    await page.route(`**${FILE}?*`, (route) => route.continue({ url: `http://127.0.0.1:${(broken.address() as AddressInfo).port}/` }));
     await page.goto("/profile");
     await page.waitForLoadState("networkidle");
     let downloads = 0;
@@ -174,7 +181,7 @@ test("download: a wait shows on the button, and a failure is said with what was 
   let requests = 0;
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route(`**${FILE}`, async (route) => {
+  await page.route(`**${FILE}?*`, async (route) => {
     requests += 1;
     await held;
     await route.fulfill({ status: 500, contentType: "text/plain", body: "boom" });
@@ -189,7 +196,7 @@ test("download: a wait shows on the button, and a failure is said with what was 
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed, not saved");
 
   // The next try clears the message.
-  await page.unroute(`**${FILE}`);
+  await page.unroute(`**${FILE}?*`);
   await saved(page, () => button.click());
   await expect(error).toHaveCount(0);
 });

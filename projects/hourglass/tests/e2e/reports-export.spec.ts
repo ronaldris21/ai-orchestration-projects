@@ -92,21 +92,32 @@ test("export: a switched workspace or a removed member gets none of the earlier 
   const link = page.getByRole("link", { name: "Export CSV" });
   expect((await exportCsv(page)).lines).toHaveLength(2);
   const filtered = new URL((await link.getAttribute("href"))!, page.url()).href;
-  const all = new URL(`/reports/export?report=detailed&${lastWeek()}`, page.url()).href;
+  const all = new URL(`/reports/export?report=detailed&${lastWeek()}&workspace=${workspace.id}`, page.url()).href;
+  const asOther = (url: string) => url.replace(`workspace=${workspace.id}`, `workspace=${other!.id}`);
+  const refused = async (url: string) => {
+    const response = await page.request.get(url);
+    expect(response.status()).toBe(409);
+    expect(await response.text()).toBe("This link is for a workspace you are not in now. Open the report again and export it there.");
+  };
 
   await db.unsafe(open, [other!.id, workspace.userId]);
-  const switched = await page.request.get(filtered);
+  await refused(filtered);
+  await refused(all);
+  // Asked for in the workspace the person is in now, the earlier one's filters and time are not there.
+  const switched = await page.request.get(asOther(filtered));
   expect(switched.status()).toBe(400);
   expect(await switched.text()).toContain("aren't available in this workspace");
-  expect(await (await page.request.get(all)).text()).not.toContain("First workspace work");
+  expect(await (await page.request.get(asOther(all))).text()).not.toContain("First workspace work");
 
   await db.unsafe(open, [workspace.id, workspace.userId]);
   expect(await (await page.request.get(all)).text()).toContain("First workspace work");
   await db`delete from workspace_members where workspace_id = ${workspace.id} and user_id = ${workspace.userId}`;
-  const removed = await page.request.get(all);
+  await refused(all);
+  await refused(filtered);
+  const removed = await page.request.get(asOther(all));
   expect(removed.status()).toBe(200);
   expect(await removed.text()).not.toContain("First workspace work");
-  expect((await page.request.get(filtered)).status()).toBe(400);
+  expect((await page.request.get(asOther(filtered))).status()).toBe(400);
 });
 
 test("export: a wait shows on the button, and a failure is explained beside it with the report still there", async ({ page, db, workspace }) => {
