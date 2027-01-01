@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useListFilters } from "./use-list-filters";
 
@@ -61,6 +62,19 @@ describe("useListFilters", () => {
     // The first navigation is still on its way when the second is asked for.
     const { result } = renderHook(() => useListFilters(""));
     act(() => result.current.setStatus("archived"));
+    act(() => result.current.setQuery("acme"));
+    act(() => vi.advanceTimersByTime(250));
+    expect(Object.fromEntries(lastUrl().searchParams)).toEqual({ status: "archived", q: "acme" });
+  });
+
+  it("keeps a change made the moment the page is there, before React's late effects have run", () => {
+    // A layout effect stands for a person who is faster than them: on a busy machine they run well after the page shows.
+    const { result } = renderHook(() => {
+      const filters = useListFilters("");
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- once, in the first commit
+      useLayoutEffect(() => filters.setStatus("archived"), []);
+      return filters;
+    });
     act(() => result.current.setQuery("acme"));
     act(() => vi.advanceTimersByTime(250));
     expect(Object.fromEntries(lastUrl().searchParams)).toEqual({ status: "archived", q: "acme" });

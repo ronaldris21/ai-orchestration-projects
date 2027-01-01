@@ -43,12 +43,25 @@ export function emailLabel(health: unknown, counts: EmailCounts | null): string 
   return parts.join(" ");
 }
 
+/** The fragment for billing (CLK-457). Empty for an image that predates the field. */
+export function billingLabel(billing: unknown): string {
+  const ok = typeof billing === "object" && billing !== null && "ok" in billing ? billing.ok : undefined;
+  if (typeof ok !== "boolean") return "";
+  return ok ? "billing=ok" : "billing=attention";
+}
+
+/** For a health line that says `billing=attention`: where the reason is. Health is public, so only the container's log has it. */
+export function billingLogHint(healthLine: string, container: string | undefined): string | null {
+  if (!container || !healthLine.includes("billing=attention")) return null;
+  return `why: docker logs ${container} 2>&1 | grep '"evt":"billing_attention"' | tail -1   (no line: look for billing_failed)`;
+}
+
 /** One line about the app on a port of this machine, from its /api/health and, for email, its log. Any failure to answer is "down". */
 export async function appHealth(port: number, host = "127.0.0.1", emailCounts: EmailCounts | null = null): Promise<string> {
   try {
     const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; workspacePurge?: { overdue?: number | null }; email?: unknown };
-    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}${overdueLabel(body.workspacePurge?.overdue)} ${emailLabel(body.email, emailCounts)}`;
+    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; workspacePurge?: { overdue?: number | null }; email?: unknown; billing?: unknown };
+    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}${overdueLabel(body.workspacePurge?.overdue)} ${emailLabel(body.email, emailCounts)} ${billingLabel(body.billing)}`.trimEnd();
   } catch {
     return "down";
   }

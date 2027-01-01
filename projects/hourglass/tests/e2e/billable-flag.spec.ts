@@ -121,7 +121,7 @@ for (const project of [BILLED, UNBILLED]) {
       await page.goto("/tracker");
       if (scope === timerBar) await startTimer(page);
       const stale = await context.newPage();
-      await stale.clock.install(); // its 5 s check for the running timer never fires
+      await stale.clock.install(); // its 30 s check for the running timer doesn't come before the pick
       await stale.goto("/tracker");
       await expect(dollar(scope(stale))).toHaveAttribute("aria-pressed", "false");
       await toggle(page, scope(page), true);

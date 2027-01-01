@@ -41,6 +41,11 @@ export async function startMail() {
   (await import("@/server/mailer")).startMailWorker(write, app());
 }
 
+/** The jobs that handle what the payment provider sent (CLK-457). Nothing starts while billing is off. */
+export async function startBilling() {
+  (await import("@/server/plan")).startBilling(write);
+}
+
 export function exitBoot(): never {
   process.exit(1);
 }
