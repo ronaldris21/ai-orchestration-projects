@@ -12,7 +12,7 @@ import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
 import { sweepOrphanDbs } from "./lib/db";
 import { type DeployTestsDecision, decideDeployTests, readDeployDiff } from "./lib/deploy-test-paths";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
-import { appHealth } from "./lib/health-status";
+import { appHealth, type EmailCounts, lastEmailCounts } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
 import { DEPLOY, isGuardedCommand, runGuarded } from "./lib/pipeline-commands";
 import { previewCommand } from "./lib/preview";
@@ -152,6 +152,13 @@ const ENVS = [
   { env: "production", db: "db-prod", app: "app-prod", appPort: PORTS.app.production },
 ] as const;
 
+/** From the app's own log: an hour back, because it writes the counts at least that often. */
+function emailCounts(container: string | undefined): EmailCounts | null {
+  if (!container) return null;
+  const logs = spawnSync("docker", ["logs", "--since", "65m", container], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  return lastEmailCounts(`${logs.stdout ?? ""}\n${logs.stderr ?? ""}`);
+}
+
 async function status(): Promise<number> {
   const ps = spawnSync("docker", ["compose", ...DEPLOY.status.composeFiles.flatMap((file) => ["-f", file]), "ps", "--all", "--format", "json"], { cwd: PROJECT_ROOT });
   if (ps.status !== 0) {
@@ -177,7 +184,7 @@ async function status(): Promise<number> {
   for (const e of ENVS) {
     const db = byService.get(e.db);
     const dbState = db ? `${db.State}${db.Health ? `/${db.Health}` : ""}` : "missing";
-    const app = await appHealth(e.appPort);
+    const app = await appHealth(e.appPort, undefined, emailCounts(byService.get(e.app)?.Name));
     console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
     for (const line of await DEPLOY.status.besideApp(e.env, e.appPort, app)) console.log(line);
   }

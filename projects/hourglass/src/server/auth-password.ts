@@ -83,5 +83,20 @@ const replacePassword = createAuthEndpoint.serverOnly(
   },
 );
 
-/** One server-only endpoint: `api.replacePassword({ body, headers })`. */
-export const passwordChange = () => ({ id: "hourglass-password-change", endpoints: { replacePassword } }) satisfies BetterAuthPlugin;
+/** `verifiedHash`: what was stored when it was checked. An action that relies on the check makes sure it still is, in its own transaction. */
+export type CheckedPassword = { outcome: "ok"; accountId: string; verifiedHash: string } | { outcome: "wrong" };
+
+/** Asks the signed-in person for their password again. Writes nothing. */
+const checkPassword = createAuthEndpoint.serverOnly(
+  { method: "POST", use: [sensitiveSessionMiddleware], body: z.object({ password: z.string().min(1).max(PASSWORD_MAX) }) },
+  async (ctx): Promise<CheckedPassword> => {
+    const { password, internalAdapter, session: caller } = ctx.context;
+    const credential = await internalAdapter.findCredentialAccount(caller.user.id);
+    if (!credential?.password) throw new APIError("BAD_REQUEST", { code: "CREDENTIAL_ACCOUNT_NOT_FOUND" });
+    const ok = await password.verify({ hash: credential.password, password: ctx.body.password });
+    return ok ? { outcome: "ok", accountId: credential.id, verifiedHash: credential.password } : { outcome: "wrong" };
+  },
+);
+
+/** Server-only endpoints: `api.replacePassword({ body, headers })` and `api.checkPassword({ body, headers })`. */
+export const passwordChange = () => ({ id: "hourglass-password-change", endpoints: { replacePassword, checkPassword } }) satisfies BetterAuthPlugin;

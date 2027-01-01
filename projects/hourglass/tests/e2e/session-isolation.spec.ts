@@ -45,9 +45,9 @@ let preview: RunningServer;
 let echo: Echo;
 
 test.beforeAll(async () => {
-  named = await startStandalone({ databaseUrl, ...CI_E2E_SERVER, host: NAME, quiet: true });
-  plain = await startStandalone({ databaseUrl, ...CI_E2E_SERVER, quiet: true });
-  preview = await startStandalone({ databaseUrl, appEnv: "preview", rateLimitProfile: "e2e", quiet: true });
+  named = await startStandalone({ databaseUrl, sharedDatabase: true, ...CI_E2E_SERVER, host: NAME, quiet: true });
+  plain = await startStandalone({ databaseUrl, sharedDatabase: true, ...CI_E2E_SERVER, quiet: true });
+  preview = await startStandalone({ databaseUrl, sharedDatabase: true, appEnv: "preview", rateLimitProfile: "e2e", quiet: true });
   echo = await startEcho(["hourglass-e2e.session_token=forged; Path=/", "hourglass.session_token=forged; Path=/"]);
 });
 

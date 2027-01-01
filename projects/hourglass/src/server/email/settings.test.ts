@@ -81,6 +81,11 @@ describe("readEmailSettings", () => {
     ["EMAIL_FROM", `"Acme\\" <${CANARY}@example.com>`],
     ["EMAIL_FROM", `"${CANARY}@example.com`],
     ["EMAIL_FROM", `Acme <"${CANARY}@example.com>`],
+    // Characters nobody sees can turn a name around or hide a part of it.
+    ["EMAIL_FROM", `Ac\u202Eme <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `"Ac\u200Bme" <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Ac\u2028me <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme <${CANARY}\u200D@example.com>`],
     ["EMAIL_TRANSPORT", CANARY],
     ["EMAIL_TRANSPORT", "HTTP"],
   ])("refuses a wrong %s without showing it", (name, value) => {
@@ -98,6 +103,7 @@ describe("readEmailSettings", () => {
   it("refuses every transport in the deploy rehearsal, which runs on a copy of real data", () => {
     expect(refusal({ ...http, APP_ENV: "rehearsal" })).toMatch(/EMAIL_TRANSPORT.*rehearsal/);
     expect(refusal({ EMAIL_TRANSPORT: "mailbox", APP_ENV: "rehearsal" }, true)).toMatch(/EMAIL_TRANSPORT.*rehearsal/);
+    expect(refusal({ ...http, APP_ENV: " rehearsal" })).toMatch(/rehearsal/);
     expect(read({ APP_ENV: "rehearsal" })).toEqual({ transport: "off" });
   });
 });
