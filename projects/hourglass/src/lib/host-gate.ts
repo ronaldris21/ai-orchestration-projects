@@ -2,6 +2,7 @@
 // An environment answers only under its own configured host (and that host's loopback twins), so a rebinding page or
 // another local app can't use it under a name of their choosing. Production is configured under a name of its own,
 // so its cookie is never sent to another port: requests that still arrive on a loopback literal are sent to the name.
+// A request the server sent to itself (`self`, src/lib/self-request.ts) passes: it comes to the address it listens on.
 import { allowedHosts, LEGACY_COOKIE_NAMES, LOOPBACK_HOSTNAMES } from "./app-origin";
 
 export const HEALTH_PATH = "/api/health";
@@ -11,7 +12,7 @@ export type HostDecision =
   | { kind: "redirect"; location: string; clearCookies: readonly string[] }
   | { kind: "refuse" };
 
-type HostRequest = { host: string | null; method: string; pathname: string; search: string };
+type HostRequest = { host: string | null; method: string; pathname: string; search: string; self: boolean };
 
 const READ_ONLY = new Set(["GET", "HEAD"]);
 
@@ -25,6 +26,7 @@ function loopbackLiteral(host: string): boolean {
 }
 
 export function decideHost(req: HostRequest, base: URL | null): HostDecision {
+  if (req.self) return { kind: "pass" };
   const method = req.method.toUpperCase();
   if (req.pathname === HEALTH_PATH && READ_ONLY.has(method)) return { kind: "pass" };
   if (base === null || req.host === null) return { kind: "refuse" };
