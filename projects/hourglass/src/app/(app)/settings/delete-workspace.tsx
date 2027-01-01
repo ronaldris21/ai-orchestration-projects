@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { TypedConfirmDialog } from "@/components/ui/typed-confirm-dialog";
+import { HOME_HREF } from "@/config/home";
 import { attempt } from "@/lib/action-failure";
 import { addDays, localDate } from "@/lib/dates";
 import { useFormat } from "@/lib/format/provider";
@@ -40,7 +41,7 @@ export function DeleteWorkspace({ workspaceId, name, contents, graceDays, leave 
   async function remove(typed: string): Promise<string | null> {
     const answer = await attempt<DeleteWorkspaceResult | { ok: false; error: string }>(() => deleteWorkspaceAction({ workspaceId, name: typed.trim() }), DELETE, (error) => ({ ok: false, error }));
     if (!answer.ok) return answer.error;
-    leave("/tracker");
+    leave(HOME_HREF);
     return null;
   }
 
