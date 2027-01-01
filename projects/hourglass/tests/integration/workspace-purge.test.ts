@@ -212,6 +212,25 @@ describe("nothing is touched without a date that has passed", () => {
   });
 });
 
+// The row lock and the subquery already guard these, so only the statements show that each DELETE also stands on its own.
+it("every DELETE it sends names the workspace, outside its subquery too, and reads the date", async () => {
+  await setDate(doomed, "-1 second");
+  const deletes: string[] = [];
+  const logQuery = (query: string, params: unknown[]) => {
+    if (!/^\s*delete\b/i.test(query)) return;
+    deletes.push(query.replace(/\$(\d+)/g, (_, n: string) => String(params[Number(n) - 1])).replace(/\s+/g, " ").trim());
+  };
+  await purgeOneWorkspace(drizzle(sql, { schema, logger: { logQuery } }));
+  expect(deletes).toEqual([
+    ...PURGE_ORDER.map(({ table, batch }) => {
+      const name = `"${getTableConfig(table).name}"`;
+      const rows = `select ctid from ${name} where workspace_id = ${doomed} limit ${batch}`;
+      return `delete from ${name} where workspace_id = ${doomed} and ctid = any(array(${rows})) and exists (select 1 from "workspaces" w where w.id = ${doomed} and w.purge_at <= now())`;
+    }),
+    `delete from "workspaces" where id = ${doomed} and purge_at <= now()`,
+  ]);
+});
+
 describe("it never waits long", () => {
   it("gives up on a held row and goes on next time", async () => {
     const before = await digests(doomed);
