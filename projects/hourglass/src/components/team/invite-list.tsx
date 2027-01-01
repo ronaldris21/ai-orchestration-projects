@@ -15,10 +15,11 @@ import { NoMatch } from "./no-match";
 import { ROLE_LABEL, type InviteRow } from "./types";
 import type { MemberAsks } from "./use-member-asks";
 
-// Narrow: the email and the revoke menu on one line; the role, the expiry and Copy link on the next. From 820px the
+// Narrow: the email and the revoke menu on one line; the role, the expiry and Copy link on the next. Below 640px the
+// menu has a column of its own width, so Copy link, on the line under it, takes nothing from the email. From 820px the
 // role and Revoke take the widths of the members' role and Remove columns, so each lines up with the list above.
 const ROW =
-  "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-1 px-3 py-2 text-sm [grid-template-areas:'email_email_revoke'_'role_expiry_copy'] @[640px]:px-4 @[820px]:grid-cols-[minmax(0,1fr)_auto_auto_9rem_8rem] @[820px]:gap-x-4 @[820px]:[grid-template-areas:'email_expiry_copy_role_revoke']";
+  "grid grid-cols-[auto_minmax(0,1fr)_auto_2rem] items-center gap-x-1.5 gap-y-1 px-3 py-2 text-sm [grid-template-areas:'email_email_email_revoke'_'role_expiry_copy_copy'] @[640px]:grid-cols-[auto_minmax(0,1fr)_auto] @[640px]:px-4 @[640px]:[grid-template-areas:'email_email_revoke'_'role_expiry_copy'] @[820px]:grid-cols-[minmax(0,1fr)_auto_auto_9rem_8rem] @[820px]:gap-x-4 @[820px]:[grid-template-areas:'email_expiry_copy_role_revoke']";
 const META = "text-xs text-muted-foreground @[640px]:text-sm";
 
 function Revoke({ invite, asks }: { invite: InviteRow; asks: MemberAsks }) {
