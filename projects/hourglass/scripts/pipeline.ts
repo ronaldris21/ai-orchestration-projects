@@ -12,7 +12,7 @@ import { isShuttingDown, killGroupOnCleanup } from "./lib/cleanup";
 import { sweepOrphanDbs } from "./lib/db";
 import { type DeployTestsDecision, decideDeployTests, readDeployDiff } from "./lib/deploy-test-paths";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
-import { appHealth, type EmailCounts, lastEmailCounts } from "./lib/health-status";
+import { appHealth, billingLogHint, type EmailCounts, lastEmailCounts } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
 import { DEPLOY, isGuardedCommand, runGuarded } from "./lib/pipeline-commands";
 import { previewCommand } from "./lib/preview";
@@ -190,6 +190,8 @@ async function status(): Promise<number> {
     const signIn = await signInStatus(e.appPort);
     if (signIn) console.log(`  ${"".padEnd(12)} ${signIn}`);
     for (const line of await DEPLOY.status.besideApp(e.env, e.appPort, app)) console.log(line);
+    const hint = billingLogHint(app, byService.get(e.app)?.Name);
+    if (hint) console.log(`  ${"".padEnd(12)} ${hint}`);
   }
   for await (const line of DEPLOY.status.afterHealth()) console.log(line);
   return 0;

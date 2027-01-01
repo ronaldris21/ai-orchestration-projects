@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { register } from "./instrumentation";
 
-const calls = vi.hoisted(() => ({ exitBoot: vi.fn(), startPurger: vi.fn(), startMail: vi.fn(), installLogging: vi.fn() }));
+const calls = vi.hoisted(() => ({ exitBoot: vi.fn(), startPurger: vi.fn(), startMail: vi.fn(), startBilling: vi.fn(), installLogging: vi.fn() }));
 vi.mock("./instrumentation-node", async (original) => ({ ...(await original<typeof import("./instrumentation-node")>()), ...calls }));
 
 beforeEach(() => {
@@ -24,6 +24,7 @@ describe("a billing setting at boot", () => {
     await expect(register()).rejects.toThrow("BILLING_PROVIDER");
     expect(calls.exitBoot).toHaveBeenCalledOnce();
     expect(calls.startPurger).not.toHaveBeenCalled();
+    expect(calls.startBilling).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith(expect.stringMatching(/refusing to start: .*BILLING_PROVIDER/));
   });
 
@@ -31,6 +32,7 @@ describe("a billing setting at boot", () => {
     vi.stubEnv("BILLING_PROVIDER", "");
     await register();
     expect(calls.exitBoot).not.toHaveBeenCalled();
+    expect(calls.startBilling).toHaveBeenCalledOnce();
   });
 });
 

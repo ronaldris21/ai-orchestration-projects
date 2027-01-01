@@ -1,3 +1,4 @@
+import { billingHealth } from "@/server/billing";
 import { checkDatabaseHealth } from "@/server/health";
 import { mailHealth } from "@/server/mailer";
 import { signInHealth } from "@/server/sign-in-methods";
@@ -12,5 +13,5 @@ export async function GET() {
   });
   const body = { ...database, signIn: signInHealth() };
   const tombstonePurge = { lastDrainedAt: purgeStatus().lastDrainedAt };
-  return Response.json({ ...body, tombstonePurge, email: mailHealth() }, { status: httpStatus, headers: { "cache-control": "no-store" } });
+  return Response.json({ ...body, tombstonePurge, email: mailHealth(), billing: billingHealth() }, { status: httpStatus, headers: { "cache-control": "no-store" } });
 }
