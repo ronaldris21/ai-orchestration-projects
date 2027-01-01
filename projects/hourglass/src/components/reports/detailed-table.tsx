@@ -14,7 +14,7 @@ import type { DetailedEntry } from "@/server/reports";
 import { DetailedRow } from "./detailed-row";
 
 /** `currency` is absent, not null, for a member: nothing about amounts is sent to their browser. */
-type Props = { entries: DetailedEntry[]; now: Date; timeZone: string; showUser: boolean; currency?: string; filtered: boolean; totals: React.ReactNode };
+type Props = { entries: DetailedEntry[]; now: Date; timeZone: string; showUser: boolean; currency?: string; filtered: boolean; totals: React.ReactNode; action: React.ReactNode };
 
 /** False once an edit on screen changes what the amount comes from: only the server knows the new one. */
 const pricedAs = (served: EntryView, shown: EntryView): boolean =>
@@ -40,7 +40,7 @@ function NoEntries({ filtered }: { filtered: boolean }) {
 }
 
 /** One page of the detailed report. Its rows edit, delete and undo like the tracker's, through the same actions. */
-export function DetailedTable({ entries, now, timeZone, showUser, currency, filtered, totals }: Props) {
+export function DetailedTable({ entries, now, timeZone, showUser, currency, filtered, totals, action }: Props) {
   const { edits, actions, toasts, dismiss } = useEntryActions();
   const served = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
   // The server's page is the truth after a save, so an entry that left it (moved out of the range or to another page)
@@ -58,7 +58,10 @@ export function DetailedTable({ entries, now, timeZone, showUser, currency, filt
         // Where the columns would scroll sideways each entry is a small card of three lines. The Amount column needs more
         // room, so the card's name says whether it is there: globals.css has the width for each.
         <div data-testid="detailed-table" className={cn("overflow-hidden rounded-lg border bg-card shadow-xs", currency ? "@container/entries-with-amounts" : "@container/entries")}>
-          <div className="border-b px-3 py-2 entry-rows:px-4">{totals}</div>
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b px-3 py-2 entry-rows:px-4">
+            <div className="min-w-0 flex-1">{totals}</div>
+            {action}
+          </div>
           <Table className="block entry-rows:table">
             <TableHeader className="sr-only entry-rows:not-sr-only entry-rows:table-header-group entry-rows:bg-muted/50">
               <TableRow className="hover:bg-transparent">
