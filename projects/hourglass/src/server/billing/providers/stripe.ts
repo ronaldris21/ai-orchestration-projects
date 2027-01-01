@@ -8,34 +8,35 @@ import { readStripeWebhook } from "./stripe-webhook";
 
 // The shapes of API version 2026-12-16.endive, as documented: a field that can be null is there and null.
 const seconds = z.int().nonnegative();
+const id = z.string().min(1).max(255);
 const PRICE = z.object({
-  id: z.string().min(1),
-  currency: z.string().regex(/^[a-z]{3}$/),
+  id,
+  currency: z.string().max(3).regex(/^[a-z]{3}$/),
   /** null: tiers, or a part of a cent. */
   unit_amount: z.int().nonnegative().nullable(),
   recurring: z.object({ interval: z.enum(["day", "week", "month", "year"]), interval_count: z.int().positive(), usage_type: z.enum(["licensed", "metered"]) }),
 });
 const ITEM = z
-  .object({ id: z.string().min(1), current_period_end: seconds, quantity: z.int().nonnegative().nullish(), price: PRICE })
+  .object({ id, current_period_end: seconds, quantity: z.int().nonnegative().nullish(), price: PRICE })
   // Only a metered price has no number of seats.
   .refine((i) => typeof i.quantity === "number" || i.price.recurring.usage_type === "metered");
 const SUBSCRIPTION = z.object({
   object: z.literal("subscription"),
-  id: z.string().min(1),
+  id,
   livemode: z.boolean(),
-  customer: z.string().min(1),
+  customer: id,
   status: z.enum([...STATUSES, "incomplete_expired"]),
   created: seconds,
   trial_end: seconds.nullable(),
   cancel_at: seconds.nullable(),
   cancel_at_period_end: z.boolean(),
   ended_at: seconds.nullable(),
-  metadata: z.record(z.string(), z.string()),
+  metadata: z.record(z.string().max(40), z.string().max(500)),
   items: z.object({ data: z.tuple([ITEM], ITEM) }),
 });
 const LIST = z.object({ object: z.literal("list"), has_more: z.boolean(), data: z.array(SUBSCRIPTION) });
 const CHANGED_ITEM = z.object({ object: z.literal("subscription_item"), quantity: z.int(), price: z.object({ livemode: z.boolean() }) });
-const page = <T extends string>(object: T) => z.object({ object: z.literal(object), id: z.string().min(1), livemode: z.boolean(), url: z.url({ protocol: /^https$/ }) });
+const page = <T extends string>(object: T) => z.object({ object: z.literal(object), id, livemode: z.boolean(), url: z.url({ protocol: /^https$/ }).max(8192) });
 const CHECKOUT_PAGE = page("checkout.session");
 const PORTAL_PAGE = page("billing_portal.session");
 

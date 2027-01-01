@@ -141,7 +141,13 @@ describe("startCheckout", () => {
     expect(Object.keys(sent[0]![2])).not.toContain("subscription_data[trial_period_days]");
   });
 
+  it("takes a long address, as Stripe's are", async () => {
+    const url = `${SESSION.url}${"x".repeat(4000)}`;
+    await expect(setup([{ body: { ...SESSION, url } }]).stripe.startCheckout(CHECKOUT)).resolves.toMatchObject({ url });
+  });
+
   it.each([
+    ["an address without an end", { ...SESSION, url: `${SESSION.url}${"x".repeat(8192)}` }, "bad-answer"],
     ["a page that is closed already", { ...SESSION, url: null }, "bad-answer"],
     ["an address that isn't https", { ...SESSION, url: "javascript:alert(1)" }, "bad-answer"],
     ["another object", { ...SESSION, object: "payment_link" }, "bad-answer"],
@@ -263,6 +269,7 @@ describe("getSubscription", () => {
     ["a customer that is written out", subscription({ customer: { id: "cus_1a", email: CANARY } })],
     ["no mode", subscription({ livemode: undefined })],
     ["another object", subscription({ object: "subscription_schedule" })],
+    ["an id without an end", subscription({ id: `sub_${"1".repeat(252)}` })],
   ])("refuses %s", async (_, body) => {
     expect(await code(read(body))).toBe("bad-answer");
   });

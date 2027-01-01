@@ -29,15 +29,15 @@ function isSigned(body: Uint8Array, headers: Headers, now: Date, secret: string)
 }
 
 const EVENT = z.object({
-  id: z.string().regex(/^evt_\w+$/),
+  id: z.string().max(255).regex(/^evt_\w+$/),
   object: z.literal("event"),
-  type: z.string().regex(/^[a-z0-9_.]{1,100}$/),
+  type: z.string().max(100).regex(/^[a-z0-9_.]+$/),
   created: z.int().nonnegative(),
   livemode: z.boolean(),
 });
 const SUBSCRIPTION_TYPE = /^customer\.subscription\.(created|updated|deleted|paused|resumed)$/;
 // Asked only of these types: other events carry objects without an id, such as a balance.
-const ABOUT_A_SUBSCRIPTION = z.object({ data: z.object({ object: z.object({ object: z.literal("subscription"), id: z.string().regex(/^sub_[A-Za-z0-9]+$/) }) }) });
+const ABOUT_A_SUBSCRIPTION = z.object({ data: z.object({ object: z.object({ object: z.literal("subscription"), id: z.string().max(255).regex(/^sub_[A-Za-z0-9]+$/) }) }) });
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
