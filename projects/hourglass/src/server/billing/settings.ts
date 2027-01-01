@@ -62,7 +62,7 @@ function isInstant(value: string): boolean {
 }
 
 function fakeSettings(env: Env, o: Options): BillingSettings {
-  if (!o.fakeAllowed) throw new Error("BILLING_PROVIDER=fake is not allowed in this environment: anyone could take a plan without paying.");
+  if (!o.fakeAllowed || o.live) throw new Error("BILLING_PROVIDER=fake is not allowed in this environment: anyone could take a plan without paying.");
   const startsAt = valueOf(env, "BILLING_FAKE_STARTS_AT");
   if (startsAt === "") return { provider: "fake", startsAt: null };
   if (!isInstant(startsAt)) throw new Error("BILLING_FAKE_STARTS_AT must be an instant like 2031-01-31T00:00:00Z.");

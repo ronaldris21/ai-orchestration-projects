@@ -10,8 +10,12 @@ export type Notice = { kind: "trial" | "ends" | "past_due" | "lapsed"; until: Da
 export type PlanState<E> = {
   plan: Plan<E>;
   source: "legacy" | "free" | "paid";
-  /** The one that pays. On `free`, the newest one that no longer does; an incomplete one never did. */
+  /**
+   * The one that pays. Without one: on `free` the last one that did, and on `legacy` one that can still be charged, so
+   * that somebody who keeps everything anyway sees it and can cancel it. An incomplete one never began, so it is never here.
+   */
   subscription: Subscription | null;
+  /** Never on `legacy`: nothing changes there, whatever becomes of the subscription. */
   notice: Notice | null;
 };
 
@@ -26,11 +30,15 @@ export function paysFor(s: Subscription, now: Date): boolean {
   return s.status === "trialing" || s.status === "active";
 }
 
-function noticeOf(s: Subscription, now: Date): Notice | null {
-  if (!paysFor(s, now)) {
-    const ends = s.status === "past_due" ? [graceEnd(s)] : [s.cancelAt, s.periodEnd];
-    return { kind: "lapsed", until: ends.find((d) => d !== null && d <= now) ?? null };
-  }
+/** When one that no longer pays stopped. The period's end only stands in for a day the provider doesn't name. */
+function endOf(s: Subscription, now: Date): Date | null {
+  if (s.status === "past_due") return graceEnd(s);
+  return s.endedAt ?? (s.periodEnd && s.periodEnd <= now ? s.periodEnd : null);
+}
+
+function noticeOf(s: Subscription | null, now: Date): Notice | null {
+  if (!s) return null;
+  if (!paysFor(s, now)) return { kind: "lapsed", until: endOf(s, now) };
   if (s.status === "past_due") return { kind: "past_due", until: graceEnd(s) };
   if (s.cancelAt) return { kind: "ends", until: s.cancelAt };
   return s.status === "trialing" ? { kind: "trial", until: s.trialEnd } : null;
@@ -48,23 +56,34 @@ function planPaidBy<E>(c: Catalog<E>, s: Subscription): Plan<E> {
   return bought ?? c.plans.findLast((p) => p.prices.length > 0) ?? planNamed(c, c.legacy);
 }
 
+const rank = <E>(c: Catalog<E>, p: Plan<E>): number => c.plans.indexOf(p);
 const olderFirst = (a: Subscription, b: Subscription): number => a.createdAt.getTime() - b.createdAt.getTime() || (a.externalId < b.externalId ? -1 : 1);
+
+function bestPaying<E>(c: Catalog<E>, all: readonly Subscription[], now: Date): { s: Subscription; plan: Plan<E> } | undefined {
+  const paying = all.filter((s) => paysFor(s, now)).map((s) => ({ s, plan: planPaidBy(c, s) }));
+  return paying.sort((a, b) => rank(c, b.plan) - rank(c, a.plan) || olderFirst(a.s, b.s))[0];
+}
+
+/** Of those that don't pay: one that still exists, else the one that ended last. */
+function lastLapsed(all: readonly Subscription[], now: Date): Subscription | null {
+  const end = (s: Subscription) => endOf(s, now)?.getTime() ?? now.getTime();
+  const began = all.filter((s) => s.status !== "incomplete");
+  return began.sort((a, b) => Number(isLive(a)) - Number(isLive(b)) || end(a) - end(b) || olderFirst(a, b)).at(-1) ?? null;
+}
+
+/** Written so that a date nobody can read takes nothing away. */
+const choosesAPlan = <E>(c: Catalog<E>, createdAt: Date): boolean => c.legacyBefore !== null && createdAt >= new Date(c.legacyBefore);
 
 /** Everything we say about a workspace's plan is decided here. */
 export function planState<E>(c: Catalog<E>, w: { createdAt: Date; subscriptions: readonly Subscription[] }, now: Date): PlanState<E> {
-  // Written so that a date nobody can read takes nothing away.
-  const isNew = c.legacyBefore !== null && w.createdAt >= new Date(c.legacyBefore);
-  if (!isNew) return { plan: planNamed(c, c.legacy), source: "legacy", subscription: null, notice: null };
+  const isNew = choosesAPlan(c, w.createdAt);
+  const without = planNamed(c, isNew ? c.free : c.legacy);
+  const best = bestPaying(c, w.subscriptions, now);
+  if (best && (isNew || rank(c, best.plan) > rank(c, without))) return { plan: best.plan, source: "paid", subscription: best.s, notice: noticeOf(best.s, now) };
 
-  const byAge = [...w.subscriptions].sort(olderFirst);
-  const paying = byAge.filter((s) => paysFor(s, now)).map((s) => ({ s, plan: planPaidBy(c, s) }));
-  const rank = (p: Plan<E>) => c.plans.indexOf(p);
-  const best = paying.sort((a, b) => rank(b.plan) - rank(a.plan))[0];
-  if (best) return { plan: best.plan, source: "paid", subscription: best.s, notice: noticeOf(best.s, now) };
-
-  // An incomplete one never began: it ended nothing, and it must not hide the one that did.
-  const last = byAge.findLast((s) => s.status !== "incomplete") ?? null;
-  return { plan: planNamed(c, c.free), source: "free", subscription: last, notice: last && noticeOf(last, now) };
+  const last = best?.s ?? lastLapsed(w.subscriptions, now);
+  if (isNew) return { plan: without, source: "free", subscription: last, notice: noticeOf(last, now) };
+  return { plan: without, source: "legacy", subscription: last && isLive(last) ? last : null, notice: null };
 }
 
 const repeated = (keys: string[]) => [...new Set(keys.filter((key, i) => keys.indexOf(key) !== i))];
@@ -77,6 +96,7 @@ export function catalogProblems<E>(c: Catalog<E>): string[] {
     ...repeated(keys).map((key) => `plan "${key}" is listed twice`),
     ...repeated(prices.map((p) => p.key)).map((key) => `price "${key}" is listed twice`),
     ...(["free", "legacy"] as const).filter((role) => !keys.includes(c[role])).map((role) => `${role} names "${c[role]}", which is not a plan`),
+    ...prices.filter((p) => !Number.isInteger(p.amountMinor) || p.amountMinor < 0).map((p) => `price "${p.key}" has an amount that is not a whole number from 0 up`),
     ...prices.filter((p) => !CURRENCIES.includes(p.currency)).map((p) => `price "${p.key}" has the unknown currency "${p.currency}"`),
     ...(c.legacyBefore !== null && Number.isNaN(Date.parse(c.legacyBefore)) ? ["legacyBefore is not a date"] : []),
   ];

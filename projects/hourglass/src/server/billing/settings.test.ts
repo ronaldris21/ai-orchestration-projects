@@ -90,6 +90,10 @@ describe("the test provider", () => {
     expect(refusal(fake)).toMatch(/BILLING_PROVIDER/);
   });
 
+  it("never where money is real, whatever the caller allows", () => {
+    expect(refusal(fake, { fakeAllowed: true, live: true })).toMatch(/BILLING_PROVIDER/);
+  });
+
   it("takes the day from which it sells", () => {
     expect(read({ ...fake, BILLING_FAKE_STARTS_AT: "2031-02-28T00:00:00Z" }, { fakeAllowed: true })).toEqual({ provider: "fake", startsAt: "2031-02-28T00:00:00Z" });
   });

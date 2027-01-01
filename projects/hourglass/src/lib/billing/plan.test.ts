@@ -21,7 +21,7 @@ const BEFORE = new Date(AFTER.getTime() - 1);
 const sub = (over: Partial<Subscription> = {}): Subscription => ({
   provider: "p", externalId: "s1", customerId: "c1", priceKey: "small_monthly", status: "active", seats: 3,
   unitAmountMinor: 500, currency: "USD", interval: "month",
-  trialEnd: null, periodEnd: daysFromNow(10), cancelAt: null, pastDueSince: null, createdAt: daysFromNow(-40), ...over,
+  trialEnd: null, periodEnd: daysFromNow(10), cancelAt: null, endedAt: null, pastDueSince: null, createdAt: daysFromNow(-40), ...over,
 });
 const stateOf = (subscriptions: Subscription[], createdAt = AFTER, c = catalog) => planState(c, { createdAt, subscriptions }, NOW);
 const brief = (subscriptions: Subscription[], createdAt?: Date, c?: Catalog<number>) => {
@@ -45,8 +45,8 @@ describe.each(STATUSES)("a subscription that is %s", (status) => {
     expect(stateOf([one])).toMatchObject(PAYS[status] ? { plan: { key: "small" }, source: "paid" } : { plan: { key: "free" }, source: "free", ...ended });
   });
 
-  it("changes nothing for a workspace from before the date", () => {
-    expect(brief([one], BEFORE)).toEqual({ plan: "early", source: "legacy", subscription: null, notice: null });
+  it("changes nothing for a workspace from before the date, and is shown while it can be charged", () => {
+    expect(brief([one], BEFORE)).toEqual({ plan: "early", source: "legacy", subscription: LIVE[status] ? "s1" : null, notice: null });
   });
 });
 
@@ -62,6 +62,28 @@ describe("who keeps everything", () => {
 
   it("every workspace when the date can't be read", () => {
     expect(brief([], AFTER, { ...catalog, legacyBefore: "soon" })).toMatchObject({ source: "legacy" });
+  });
+});
+
+describe("a workspace from before the date that also has a subscription", () => {
+  const sold = { ...catalog, legacy: "small" };
+
+  it("keeps the better of the two plans", () => {
+    expect(brief([sub({ priceKey: "big_monthly" })], BEFORE)).toMatchObject({ plan: "early", source: "legacy", subscription: "s1" });
+    expect(brief([sub({ priceKey: "big_monthly", cancelAt: daysFromNow(3) })], BEFORE, sold)).toEqual({ plan: "big", source: "paid", subscription: "s1", notice: { kind: "ends", until: daysFromNow(3) } });
+    expect(brief([sub({ priceKey: "big_monthly", status: "unpaid" })], BEFORE, sold)).toEqual({ plan: "small", source: "legacy", subscription: "s1", notice: null });
+  });
+
+  it("is shown the one that pays, or else the newest that can still be charged", () => {
+    const unpaid = sub({ externalId: "unpaid", status: "unpaid", createdAt: daysFromNow(-3) });
+    const paused = sub({ externalId: "paused", status: "paused", createdAt: daysFromNow(-2) });
+    const ended = sub({ externalId: "ended", status: "canceled", createdAt: daysFromNow(-1) });
+    expect(brief([ended, unpaid, sub(), paused], BEFORE)).toMatchObject({ subscription: "s1" });
+    expect(brief([ended, paused, unpaid], BEFORE)).toMatchObject({ subscription: "paused" });
+  });
+
+  it("is shown it also while there is no date", () => {
+    expect(brief([sub()], AFTER, { ...catalog, legacyBefore: null })).toEqual({ plan: "early", source: "legacy", subscription: "s1", notice: null });
   });
 });
 
@@ -92,8 +114,10 @@ describe("what the notice says", () => {
     ["the end of a trial", sub({ status: "trialing", trialEnd: daysFromNow(5) }), { kind: "trial", until: daysFromNow(5) }],
     ["a planned end", sub({ cancelAt: daysFromNow(9) }), { kind: "ends", until: daysFromNow(9) }],
     ["a planned end before the trial's, because nothing will be charged", sub({ status: "trialing", trialEnd: daysFromNow(5), cancelAt: daysFromNow(5) }), { kind: "ends", until: daysFromNow(5) }],
-    ["when a canceled plan ended", sub({ status: "canceled", cancelAt: daysFromNow(-2), periodEnd: daysFromNow(-2) }), { kind: "lapsed", until: daysFromNow(-2) }],
-    ["no day when it ended early and we don't know when", sub({ status: "canceled", periodEnd: daysFromNow(9) }), { kind: "lapsed", until: null }],
+    ["when a canceled plan ended, before its period did", sub({ status: "canceled", endedAt: daysFromNow(-2), periodEnd: daysFromNow(18) }), { kind: "lapsed", until: daysFromNow(-2) }],
+    ["the same day once the period is over too", sub({ status: "canceled", endedAt: daysFromNow(-22), periodEnd: daysFromNow(-2) }), { kind: "lapsed", until: daysFromNow(-22) }],
+    ["the period's end when the provider names no day", sub({ status: "canceled", periodEnd: daysFromNow(-2) }), { kind: "lapsed", until: daysFromNow(-2) }],
+    ["no day when that is still to come", sub({ status: "canceled", periodEnd: daysFromNow(9) }), { kind: "lapsed", until: null }],
   ])("%s", (_, one, notice) => {
     expect(stateOf([one]).notice).toEqual(notice);
   });
@@ -120,12 +144,17 @@ describe("several subscriptions", () => {
     expect(both({}, {})).toMatchObject({ subscription: "a" });
   });
 
-  it("with none that pays, the newest one explains why", () => {
+  it("with none that pays, the one that ended last explains why", () => {
+    const early = { status: "canceled", endedAt: daysFromNow(-30), createdAt: daysFromNow(-35) } as const;
+    expect(both({ status: "canceled", endedAt: daysFromNow(-5) }, early)).toMatchObject({ subscription: "a", notice: { until: daysFromNow(-5) } });
+  });
+
+  it("and one that still exists comes before one that ended", () => {
     expect(both({ status: "canceled" }, { status: "unpaid", createdAt: daysFromNow(-1) })).toMatchObject({ plan: "free", subscription: "b", notice: { kind: "lapsed" } });
   });
 
   it("a first payment that fails doesn't hide the plan that ended, or its date", () => {
-    const ended = { status: "canceled", cancelAt: daysFromNow(-9), periodEnd: daysFromNow(-9) } as const;
+    const ended = { status: "canceled", endedAt: daysFromNow(-9), periodEnd: daysFromNow(20) } as const;
     expect(both(ended, { status: "incomplete", createdAt: daysFromNow(-1) })).toEqual({ plan: "free", source: "free", subscription: "a", notice: { kind: "lapsed", until: daysFromNow(-9) } });
   });
 });
@@ -152,6 +181,8 @@ describe("catalogProblems", () => {
     ["no free plan", { free: "nope" }, /free.*nope/],
     ["no legacy plan", { legacy: "nope" }, /legacy.*nope/],
     ["a currency nobody uses", { plans: [...catalog.plans, plan("more", [{ ...price("more_monthly"), currency: "usd" }])] }, /more_monthly.*usd/],
+    ["half a cent", { plans: [...catalog.plans, plan("more", [{ ...price("more_monthly"), amountMinor: 5.5 }])] }, /more_monthly.*amount/],
+    ["an amount below zero", { plans: [...catalog.plans, plan("more", [{ ...price("more_monthly"), amountMinor: -500 }])] }, /more_monthly.*amount/],
     ["a date that can't be read", { legacyBefore: "soon" }, /legacyBefore/],
   ])("%s", (_, over, problem) => {
     expect(catalogProblems({ ...catalog, ...over })).toEqual([expect.stringMatching(problem)]);
