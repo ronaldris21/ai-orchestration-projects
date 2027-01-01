@@ -55,11 +55,12 @@ export function DetailedTable({ entries, now, timeZone, showUser, currency, filt
           <NoEntries filtered={filtered} />
         </>
       ) : (
-        // Narrower than 1110px an owner's columns would scroll sideways, so each entry becomes a small card of three lines.
-        <div data-testid="detailed-table" className="@container overflow-hidden rounded-lg border bg-card shadow-xs">
-          <div className="border-b px-3 py-2 @[1110px]:px-4">{totals}</div>
-          <Table className="block @[1110px]:table">
-            <TableHeader className="sr-only @[1110px]:not-sr-only @[1110px]:table-header-group @[1110px]:bg-muted/50">
+        // Where the columns would scroll sideways each entry is a small card of three lines. The Amount column needs more
+        // room, so the card's name says whether it is there: globals.css has the width for each.
+        <div data-testid="detailed-table" className={cn("overflow-hidden rounded-lg border bg-card shadow-xs", currency ? "@container/entries-with-amounts" : "@container/entries")}>
+          <div className="border-b px-3 py-2 entry-rows:px-4">{totals}</div>
+          <Table className="block entry-rows:table">
+            <TableHeader className="sr-only entry-rows:not-sr-only entry-rows:table-header-group entry-rows:bg-muted/50">
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-4">Description</TableHead>
                 <TableHead>Project · Client</TableHead>
@@ -74,7 +75,7 @@ export function DetailedTable({ entries, now, timeZone, showUser, currency, filt
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody className="block @[1110px]:table-row-group">
+            <TableBody className="block entry-rows:table-row-group">
               {shown.map((entry) => {
                 const from = served.get(entry.id);
                 const worth = from && pricedAs(from, entry) ? from.worth : undefined;
