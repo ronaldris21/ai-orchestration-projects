@@ -526,7 +526,7 @@ for production: that is the owner's step. The running app does not read these se
 | setting in `.env.<env>` | meaning |
 |---|---|
 | `EMAIL_TRANSPORT` | empty or unset: off. `http`: a provider. `mailbox`: a local mailbox for tests, never in production. |
-| `EMAIL_FROM` | `mail@example.com` or `Name <mail@example.com>`, on a domain the provider has verified |
+| `EMAIL_FROM` | `mail@example.com` or `Name <mail@example.com>`, on a domain the provider has verified. A name with one of `( ) < > [ ] : ; @ \ , . "` goes in double quotes, with the whole value in single quotes in the file: `EMAIL_FROM='"Acme, Inc." <mail@example.com>'` |
 | `EMAIL_HTTP_URL` | the provider's send endpoint, `https://` only. For Resend: `https://api.resend.com/emails` |
 | `EMAIL_HTTP_KEY` | the provider's API key. A key that may only send is enough. |
 
@@ -539,8 +539,11 @@ domain, turn its **open and click tracking off** (tracking rewrites the links in
 `.env.<env>`, check them, then deploy.
 
 **Check the settings:** `pnpm email:check --env <env> --to <your own address>` sends one message with the settings in that
-file, from this checkout, and prints no setting (only a usage error repeats what you typed). It exits 0 when the provider accepted the message (check that
-it arrives), 1 when nothing was sent, 2 when the command was wrong. The settings it names when it refuses are the ones to fix.
+file, from this checkout, and prints no setting (only a usage error repeats what you typed). **Agents never run it against
+production**: like turning email on, that is the owner's step. It exits 0 when the provider accepted the message (check that
+it arrives), 1 when it did not say so, 2 when the command was wrong. The settings it names when it refuses are the ones to fix.
+After `timeout`, `network` or `bad-answer` the message may have been sent: look for it before you run the check again,
+because every run sends a new one.
 
 | code | what to look at |
 |---|---|
@@ -548,9 +551,9 @@ it arrives), 1 when nothing was sent, 2 when the command was wrong. The settings
 | `http-400`, `http-413`, `http-422` | the provider refuses the message itself, most often `EMAIL_FROM`. Not tried again. |
 | `http-429` | the provider's rate limit or quota |
 | other `http-<status>` | `EMAIL_HTTP_URL`, or a fault at the provider |
-| `network` | the address can't be reached, or it answers with a redirect |
+| `network` | the address can't be reached, the connection broke, or it answers with a redirect |
 | `timeout` | no answer within 10 s |
-| `bad-answer` | a success status without a message id: `EMAIL_HTTP_URL` is probably not the send endpoint |
+| `bad-answer` | a success status without a message id, or with more than 64 KB: `EMAIL_HTTP_URL` is probably not the send endpoint |
 
 **Turn it off:** remove `EMAIL_TRANSPORT` from `.env.<env>` and deploy.
 

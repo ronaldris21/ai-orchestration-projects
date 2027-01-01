@@ -6,6 +6,8 @@ import type { EmailSettings } from "./settings";
 /** The provider says the message itself is wrong, so sending it again cannot help. Anything else can be put right. */
 const FINAL = new Set([400, 413, 422]);
 const ACCEPTED = z.object({ id: z.string().max(200).regex(/^[\x21-\x7e]+$/) });
+/** A success answer is one short id: a longer one is not the provider's, and nobody should hold it in memory. */
+const MAX_ANSWER_BYTES = 64 * 1024;
 
 function acceptedId(answer: string): string | null {
   try {
@@ -13,6 +15,24 @@ function acceptedId(answer: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** The body as text, or null when it passes the limit. The rest is then cancelled, which closes the connection. */
+async function shortAnswer(response: Response): Promise<string | null> {
+  const reader = response.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_ANSWER_BYTES) {
+      void reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 /**
@@ -40,14 +60,14 @@ export function httpSender(s: Extract<EmailSettings, { transport: "http" }>, fet
       void response.body?.cancel().catch(() => undefined);
       return failed(`http-${response.status}`, !FINAL.has(response.status));
     }
-    let answer: string;
+    let answer: string | null;
     try {
-      answer = await response.text();
+      answer = await shortAnswer(response);
     } catch {
       return lost();
     }
     // A 2xx without an id may be a page that is not the provider's. The same key keeps a second try from sending twice.
-    const providerId = acceptedId(answer);
+    const providerId = answer === null ? null : acceptedId(answer);
     return providerId === null ? failed("bad-answer") : { ok: true, providerId };
   };
 }

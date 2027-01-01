@@ -41,7 +41,6 @@
     "scripts/lib/lock.ts",
     "infra/",
     "src/server/auth",
-    "src/server/email/",
     "src/server/sessions.ts",
     "src/server/signup.ts",
     "src/server/credential-stamp.ts",
