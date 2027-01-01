@@ -2,7 +2,6 @@ import "server-only";
 // Team management: members, roles, workspace name (invites: ./invites). Every function takes the caller's context (from
 // getContext(), i.e. the session) and only ever reads or writes rows of ctx.workspace.id.
 import { and, asc, desc, eq, or, sql } from "drizzle-orm";
-import type { Tx } from "@/db/client";
 import { user, workspaceInvites, workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
 import { EMAIL_MAX } from "@/lib/login-input";
 import { changeSettings, lockMembers, SETTINGS_FORBIDDEN } from "./current-role";
