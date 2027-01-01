@@ -228,9 +228,6 @@ importers:
       server-only:
         specifier: ^0.0.1
         version: 0.0.1
-      shadcn:
-        specifier: ^4.24.1
-        version: 4.24.1
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.4.0
@@ -277,6 +274,9 @@ importers:
       libpg-query:
         specifier: 18.3.0
         version: 18.3.0
+      shadcn:
+        specifier: ^4.24.1
+        version: 4.24.1
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5

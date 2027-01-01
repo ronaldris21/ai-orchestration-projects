@@ -7,6 +7,7 @@ import { isValidEmail, parseLoginInput, PASSWORD_MAX } from "@/lib/login-input";
 import { tooMany } from "@/lib/too-many-attempts";
 import { getAuth } from "@/server/auth";
 import { credentialStamp, discardSession, revokeIfCredentialChanged, sessionCookieName } from "@/server/credential-stamp";
+import { openLastWorkspace } from "@/server/last-workspace";
 import { checkLogin, checkSignup } from "@/server/rate-limit";
 import { clientIp, field, isTimeZone, nameField, safeNext } from "@/server/request";
 import { invitedEmailFor, registerAccount } from "@/server/signup";
@@ -56,12 +57,14 @@ export async function logIn(_prev: FormState, form: FormData): Promise<FormState
 /**
  * True when better-auth signed the user in, false when it refused the credentials; anything else is a real failure.
  * A password change that committed while the login was verifying revokes the new session and counts as a refusal.
+ * A session that stands opens the workspace the person last used.
  */
 async function credentialsAccepted(email: string, password: string): Promise<boolean> {
   const stamp = await credentialStamp(email);
   let token: string;
+  let userId: string;
   try {
-    ({ token } = await getAuth().api.signInEmail({ body: { email, password }, headers: await headers() }));
+    ({ token, user: { id: userId } } = await getAuth().api.signInEmail({ body: { email, password }, headers: await headers() }));
   } catch (err) {
     if (isAPIError(err)) return false;
     throw err;
@@ -75,6 +78,7 @@ async function credentialsAccepted(email: string, password: string): Promise<boo
     throw err;
   }
   if (revoked) await clearSessionCookie();
+  else await openLastWorkspace(token, userId);
   return !revoked;
 }
 
