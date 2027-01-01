@@ -1,7 +1,6 @@
 // Shared e2e accounts (CLK-42). Each Playwright worker makes one account and every test in that worker reuses its session
-// (storageState). Isolation comes from a fresh
-// workspace per test: the fixture creates it in the throwaway database and makes it the session's active workspace,
-// so each test starts from an empty workspace it owns.
+// (storageState). Isolation comes from a fresh workspace per test: the fixture creates it in the throwaway database and
+// makes it the session's active workspace, so each test starts from an empty workspace it owns.
 //
 // Use `test` from here for anything that only needs "a signed-in owner". A second user (an invited member) is
 // `signInNewPerson()`; `signUp()` is only for tests about signing up. Log out only from your own account, never this one.

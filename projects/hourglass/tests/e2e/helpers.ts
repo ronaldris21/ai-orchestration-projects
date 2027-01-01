@@ -70,7 +70,8 @@ export async function watchFor(page: Page, selector: string) {
 
 /**
  * A new person who can log in with PASSWORD and owns a workspace (none with `workspace: null`, as someone who joins by an
- * invite has none), at no sign-up: sign-ups are rate limited, and a run has a budget of them (scripts/lib/signup-budget.ts). The account is written the way the seed writes one.
+ * invite has none), at no sign-up: sign-ups are rate limited, and a run has a budget of them
+ * (scripts/lib/signup-budget.ts). The account is written the way the seed writes one.
  */
 export async function addPerson(db: postgres.Sql, opts: { name?: string; email?: string; workspace?: string | null; timezone?: string } = {}) {
   const email = opts.email ?? uniqueEmail("seeded");
