@@ -40,7 +40,7 @@ const changesTimes = ({ startAt, endAt }: EntryEdit) => startAt !== undefined ||
  * keeps on screen a row the list no longer has.
  */
 function refused(dispatch: Dispatch<EditAction>, entry: EntryView, { view, server, typed }: RowChange, r: { error: string; current?: ShownTimes }): string {
-  if (!changesTimes(server)) dispatch({ type: "revert", id: entry.id, view });
+  if (!changesTimes(server)) dispatch({ type: "revert", id: entry.id, view, had: entry.tags });
   const { current } = r;
   if (current?.endAt) dispatch({ type: "patch", id: entry.id, patch: spanView(current.startAt, current.endAt) });
   return current && typed !== undefined ? `${r.error} You typed "${typed}".` : r.error;

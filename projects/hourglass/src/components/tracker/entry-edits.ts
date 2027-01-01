@@ -1,4 +1,5 @@
 import type { EntryView } from "./entry-row";
+import { tagChange } from "./picker-options";
 
 /**
  * What the user has done to the list in this tab, shown before the server confirms it: field changes, entries taken out,
@@ -19,7 +20,7 @@ export type EditAction =
   | { type: "remove"; id: string }
   | { type: "restore"; id: string }
   | { type: "add"; entry: EntryView; after: string }
-  | { type: "revert"; id: string; view: Partial<EntryView> }
+  | { type: "revert"; id: string; view: Partial<EntryView>; had?: EntryView["tags"] }
   | ListRead;
 
 /** A read of the list from `since` on is on screen; `asked` is the edits as they were when it was asked for. */
@@ -44,12 +45,27 @@ function forget(state: Edits, { asked, entries, since }: ListRead): Edits {
   return { ...state, patched, seen, added };
 }
 
+type Tags = EntryView["tags"];
+
+/**
+ * The row's tags with a refused pick undone: without what it added (`had` to `picked`), with what it removed, so another
+ * pick's tags stay (CLK-433). Undefined when that is what the row started with: the list's show.
+ */
+function tagsLeft(shown: Tags, had: Tags, picked: Tags, first: Tags | undefined): Tags | undefined {
+  const { add, remove } = tagChange(had, picked);
+  const left = [...shown.filter((t) => !add.includes(t.id) && !remove.includes(t.id)), ...had.filter((t) => remove.includes(t.id))];
+  const own = first && tagChange(first, left);
+  return own && own.add.length + own.remove.length === 0 ? undefined : left;
+}
+
 /**
  * A refused save takes back its own values, leaving the list's to show. A value written again since stays. With nothing of
  * its own left, the row is no longer kept when the list lets it go.
  */
-function revert(state: Edits, id: string, view: Partial<EntryView>): Edits {
-  const left = Object.entries(state.patched[id] ?? {}).filter(([key, value]) => value !== view[key as keyof EntryView]);
+function revert(state: Edits, id: string, view: Partial<EntryView>, had: Tags | undefined): Edits {
+  const own = { ...state.patched[id] };
+  if (own.tags && view.tags) own.tags = tagsLeft(own.tags, had ?? view.tags, view.tags, state.seen[id]?.tags);
+  const left = Object.entries(own).filter(([key, value]) => value !== undefined && value !== view[key as keyof EntryView]);
   const patched = { ...state.patched, [id]: Object.fromEntries(left) };
   if (left.length > 0) return { ...state, patched };
   const seen = { ...state.seen };
@@ -73,7 +89,7 @@ export function editsReducer(state: Edits, action: EditAction): Edits {
     case "add":
       return { ...state, added: [...state.added, { entry: action.entry, after: action.after }] };
     case "revert":
-      return revert(state, action.id, action.view);
+      return revert(state, action.id, action.view, action.had);
     case "read":
       return forget(state, action);
   }

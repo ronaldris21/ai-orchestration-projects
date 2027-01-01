@@ -39,6 +39,7 @@ const BASE = [
   "src/db/client.ts",
   "src/db/schema/app-meta.ts",
   "src/db/schema/auth.ts",
+  "src/db/schema/email-outbox.ts",
   "src/db/schema/login-attempts.ts",
   "src/db/schema/workspaces.ts",
   "src/db/target-guard.ts",
@@ -95,6 +96,7 @@ const BASE = [
   "src/server/sessions.ts",
   "src/server/signup.ts",
   "src/server/team.ts",
+  "src/server/workspace-purge.ts",
   "src/server/workspaces.ts",
 ];
 /** The product's files inside a base folder: the download of one's entries, and the workspace's rates and currency. */
@@ -121,6 +123,12 @@ const KNOWN: Record<string, string> = {
   "src/instrumentation-node.ts -> src/server/tombstone-purge.ts": "part 3, jobs",
   "src/lib/format/formatter.ts -> src/lib/time/index.ts": "part 2, productFormatter",
   "src/lib/format/preferences.ts -> src/lib/time/index.ts": "part 2, PRODUCT_PREFERENCES",
+  "src/server/workspace-purge.ts -> src/db/schema/billable-rates.ts": "part 3, jobs: the product lists its tables to purge",
+  "src/server/workspace-purge.ts -> src/db/schema/clients-projects.ts": "part 3, jobs: the product lists its tables to purge",
+  "src/server/workspace-purge.ts -> src/db/schema/tags.ts": "part 3, jobs: the product lists its tables to purge",
+  "src/server/workspace-purge.ts -> src/db/schema/time-entries.ts": "part 3, jobs: the product lists its tables to purge",
+  "src/server/workspace-purge.ts -> src/db/schema/time-entry-tombstones.ts": "part 3, jobs: the product lists its tables to purge",
+  "src/server/workspace-purge.ts -> src/server/tombstone-purge.ts": "part 3, jobs",
 };
 
 const within = (list: readonly string[], file: string) => list.some((entry) => (entry.endsWith("/") ? file.startsWith(entry) : file === entry));

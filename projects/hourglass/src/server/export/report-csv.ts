@@ -55,9 +55,12 @@ export async function detailedCsv(input: Parameters<typeof getDetailedExport>[0]
   return result.ok ? { ok: true, value: { from: input.from, to: input.to } } : result;
 }
 
-/** Each group, then its sub-groups, as the expanded table shows them. A row with no sub-group is the group's total. */
+/**
+ * Each group, then its sub-groups, in the expanded table's order. A row with no sub-group is the group's total. Where the
+ * table folds descriptions into "Other", the file lists every one.
+ */
 export async function summaryCsv(input: SummaryInput, add: AddRows): Covered {
-  const result = await getSummaryReport(input);
+  const result = await getSummaryReport(input, { everyDescription: true });
   if (!result.ok) return result;
   const { totalSeconds, groups } = result.value;
   const row = (group: string, sub: string, seconds: number) => [group, sub, clock(seconds), hours(seconds), formatPercent(seconds, totalSeconds)];
