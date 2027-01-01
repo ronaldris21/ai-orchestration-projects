@@ -96,6 +96,7 @@ stale-build-run	stale-standalone-build,evidence-from-another-commit	projects/hou
 stale-page-write-other-workspace	stale-tab-write,write-without-workspace-check,page-read-mixes-workspaces	projects/hourglass/tests/unit/workspace-guard.test.ts (every action and route calls getContext()), projects/hourglass/tests/e2e/two-workspaces.spec.ts (release gate)
 stale-role-check	role-read-before-lock,request-role-trusted-in-write	projects/hourglass/tests/unit/current-role.test.ts (a function in src/server that trusts the request's role is listed), projects/hourglass/tests/integration/settings-role.test.ts
 stale-url-read	-	none
+test-mailbox-in-production	-	projects/hourglass/src/server/mailer.test.ts, projects/hourglass/src/instrumentation.test.ts, projects/hourglass/tests/unit/compose-email.test.ts
 test-provider-in-production	test-key-in-production	projects/hourglass/src/server/plan.test.ts, projects/hourglass/src/server/billing/settings.test.ts, projects/hourglass/tests/unit/compose-billing.test.ts
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 ticket-id-collision	duplicate-ticket-id,highest-plus-one-id	ai-setup/bin/ai-next-id (locked allocation), ai-setup/bin/ai-ticket-guard (hook), ai-setup/tests/ai-next-id-cases.sh

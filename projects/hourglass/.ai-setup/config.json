@@ -50,6 +50,8 @@
     "src/server/credential-stamp.ts",
     "src/server/last-workspace.ts",
     "src/server/email/",
+    "src/server/mailer.ts",
+    "src/app/api/mailbox/",
     "src/server/email-proof.ts",
     "src/server/rate-limit.ts",
     "src/server/request.ts",

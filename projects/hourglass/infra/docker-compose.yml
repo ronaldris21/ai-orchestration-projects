@@ -70,7 +70,7 @@ services:
     <<: *app
     image: hourglass:${HOURGLASS_TEST_TAG:-none}
     env_file: ../.env.testing
-    environment: { APP_ENV: testing, NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-test:5432", APP_URL: "http://localhost:3100", BETTER_AUTH_URL: "http://localhost:3100" }
+    environment: { APP_ENV: testing, NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-test:5432", APP_URL: "http://localhost:3100", BETTER_AUTH_URL: "http://localhost:3100", EMAIL_TRANSPORT: mailbox }
     ports: ["127.0.0.1:3100:3000"]
     depends_on: { db-test: { condition: service_healthy } }
     mem_limit: 768m

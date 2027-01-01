@@ -73,7 +73,7 @@ Rule: an invite is valid only while its sender may still give its role (`mayInvi
 
 ## Email (CLK-452)
 
-Rule: a message holds an address and often a link that opens an account, so nobody reads either from a log, an error, the database or a backup. `src/server/email/` builds, seals and sends; the rest of the app imports only its index. Nothing uses it yet: the settings, the senders and the mailbox come in the next parts.
+Rule: a message holds an address and often a link that opens an account, so nobody reads either from a log, an error, the database or a backup. `src/server/email/` builds, seals and sends; the rest of the app imports only its index. `src/server/mailer.ts` is the only file that reads its settings. Production has no transport until the owner sets one, and no feature sends a message yet.
 
 | area | threat | control | test (`src/server/email/`, `tests/integration/`) |
 |---|---|---|---|
@@ -81,15 +81,21 @@ Rule: a message holds an address and often a link that opens an account, so nobo
 | link | A forged `Host` header or a wrong setting sends the person to another site | The link must start with the app's configured origin, compared after parsing. The error doesn't repeat it | `message.test.ts` "refuses the link" |
 | waiting message | Someone reads the database or a backup | AES-256-GCM with a key derived from the app's secret. The address is stored only as an HMAC. The content is deleted once the message is sent or given up, and a CHECK refuses a settled row that still has it | `seal.test.ts` "shows nothing of the message"; `email-outbox.test.ts` "no column of a waiting row" |
 | waiting message | A sealed message is copied onto another row | The row id is part of the encryption | `seal.test.ts` "can't be opened on another row" |
-| settings | The test mailbox, which anyone can read, is on in production | It is refused unless the caller allows it for this environment | `settings.test.ts` "gives the mailbox only where" |
+| mailbox | The test mailbox, which anyone can read, is on in production | An allow-list of environments; production, an unset and an unknown one are refused, and the server doesn't start. Compose sets it for app-dev and app-test only | `src/server/mailer.test.ts` "where the mailbox is allowed"; `src/instrumentation.test.ts`; `tests/unit/compose-email.test.ts` |
+| mailbox | The page that reads it answers where there is none | A 404 unless the transport is the mailbox | `src/app/api/mailbox/route.test.ts` "is not there without the mailbox" |
 | settings | The deploy rehearsal, which runs on a copy of real data, sends that mail again | Every transport is refused there | `settings.test.ts` "refuses every transport in the deploy rehearsal" |
-| settings | An incomplete setup looks healthy and loses mail, or an error shows a key | The app refuses the settings and names them, never a value. The address must be https | `settings.test.ts` |
+| settings | An incomplete setup looks healthy and loses mail, or an error shows a key | The app refuses the settings and names them, never a value. The address must be https | `settings.test.ts`; `src/instrumentation.test.ts` |
+| provider key | It goes to another server, or over an open connection | One configured `https` address. A redirect is an error, not followed, so the key and the message go nowhere else | `http-sender.test.ts`; `settings.test.ts` "refuses a wrong" |
+| provider key | It reaches the log | No error or line shows a setting's value, and the log removes the values of settings whose name says key | `mailer.test.ts` "shows no value"; `src/lib/error-log.test.ts` "secretValues" |
+| health | The public health answer tells a stranger which provider is used, or how much mail waits or fails | It says `ok` or `late` and nothing else. The rest is in the log | `mailer.test.ts` "mailHealth"; `tests/e2e/health.spec.ts` |
+| sender | Invisible characters turn the sender's name around | They are refused in `EMAIL_FROM` | `settings.test.ts` "refuses a wrong" |
 | sending | The provider is slow or down, and a request or a transaction waits for it | The message is a row of the caller's transaction. A worker sends it with no transaction open, 10 s at most, and tries again until it expires | `email-worker.test.ts` "a sender that never answers" |
-| sending | The process dies after sending, or two processes run during a swap, and a message goes out twice | A claim skips rows another worker holds and leases its own for 60 s. Every attempt uses the row id as the idempotency key, and a late answer can't change a newer attempt | `email-worker.test.ts` "two workers and a crash" |
-| sending | A provider's answer repeats the address, and it reaches the log or a column | Only a code and an id of our own shape are kept | `email-worker.test.ts` "no log line, status or column" |
+| sending | The process dies after sending, or two processes run during a swap, and a message goes out twice | A claim skips rows another worker holds and leases its own for 60 s. Every attempt uses the row id as the idempotency key, and a late answer can't change a newer attempt. A send may take at most half the lease | `email-worker.test.ts` "two workers and a crash", "the lease" |
+| sending | A message expires while it is being sent, and another process marks it failed | It is left alone until the lease ends | `email-worker.test.ts` "a message that expires" |
+| sending | A provider's answer repeats the address, and it reaches the log or a column | Only a code and an id of our own shape are kept, and a log line takes nothing else | `email-worker.test.ts` "no log line, status or column"; `src/lib/error-log.test.ts` "emailLine"; `tests/integration/mailer.test.ts` |
 | limits | The app is used to flood someone's inbox, or one kind of message uses up the provider's quota | Per address 5 an hour and 10 a day, counted under a lock in Postgres, and a cap per kind. The numbers are the caller's | `email-outbox.test.ts` "limits" |
 
-Accepted: requests in flight can pass the cap per kind by a few, because that count takes no lock.
+Accepted: requests in flight can pass the cap per kind by a few, because that count takes no lock. Delivery is at least once: after a lost answer the message is sent again under the same key, and the provider drops the second. Anybody who reaches app-test or app-dev can read its mailbox; both hold demo data and listen on loopback only.
 
 ## Workspace settings (CLK-352)
 
