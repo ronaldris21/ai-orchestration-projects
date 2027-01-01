@@ -157,7 +157,7 @@ new; echo mine > "$r/.claude/rules/mine.md"; echo mine > "$r/notes.txt"; echo mi
 check "untracked work outside kickoff's files stays out, and is named" eval '[ $rc = 0 ] && lacks notes.txt && lacks .claude/rules/mine.md && lacks .claude/agents.md && grep -qF notes.txt "$tmp/out" && grep -qF .claude/rules/mine.md "$tmp/out"'
 
 # ---- env files: named, never committed
-for f in .env .env.local .envrc prod.env projects/demo/.env.testing projects/demo/web/.env projects/demo/web/prod.env human-required/open/.env.prod \
+for f in .env .env.local .envrc prod.env projects/demo/.env.testing projects/demo/.env.d.ts projects/demo/web/.env projects/demo/web/prod.env human-required/open/.env.prod \
          ".env.local/a.txt" "projects/demo/my dir/.env.local"; do
   new; mkdir -p "$(dirname "$r/$f")"; echo dummy > "$r/$f"; git -C "$r" add -f -- "$f"
   refuses 4 "staged env file $f" "env file" "$(printf '%q' "$f")"
@@ -176,7 +176,7 @@ echo dummy > "$r/projects/demo/prod.env"; git -C "$r" add -f projects/demo/prod.
 refuses 4 "an env file added to the script's own commit" "projects/demo/prod.env"
 
 # ---- key files and env names with a suffix: the same list, whatever the letter case
-keys=(id_rsa id_dsa id_ecdsa id_ed25519 server.pem service.key cert.p12 cert.pfx credentials.json .npmrc .netrc prod.env.local prod.env.bak up/ID_RSA up/Server.PEM up/Prod.Env.Local)
+keys=(id_rsa id_dsa id_ecdsa id_ed25519 server.pem service.key cert.p12 cert.pfx credentials.json .npmrc .netrc prod.env.local prod.env.bak prod.env.js up/ID_RSA up/Server.PEM up/Prod.Env.Local)
 for where in projects/demo human-required/open; do
   new; mkdir -p "$r/$where/up"; for f in "${keys[@]}"; do echo dummy > "$r/$where/$f"; done
   refuses 4 "key files and env names with a suffix in $where" .npmrc "pull request" "${keys[@]/#/$where/}"
@@ -187,7 +187,7 @@ for f in "${keys[@]}"; do
   new; mkdir -p "$r/projects/demo/up"; echo dummy > "$r/projects/demo/$f"; run; rc=$?
   check "$f alone is refused" eval '[ $rc = 4 ] && [ -z "$(refs "$r")$(refs "$o")" ]'
 done
-alike=(projects/demo/{id_rsa.pub,prod.env.example,next-env.d.ts,monkey.ts,keys.json})
+alike=(projects/demo/{id_rsa.pub,prod.env.example,next-env.d.ts,process.env.d.ts,test.env.ts,monkey.ts,keys.json})
 new; for f in "${alike[@]}"; do echo x > "$r/$f"; done; run; rc=$?
 check "names that only look alike are committed" eval '[ $rc = 0 ] && lines "$(git -C "$r" ls-tree -r --name-only main)" "${alike[@]}"'
 check "and listed before the push" lines "$(sed '/new branch/,$d' "$tmp/out")" "${alike[@]}"

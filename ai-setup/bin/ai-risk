@@ -3,8 +3,9 @@
 # An ID (CLK-12) names the one <ID>-*.md or <ID>.md in AI_SETUP_TICKETS, in any mix of upper and lower case.
 # Prints one word, "high" or "normal", and for "high" the reason on stderr. High when the ticket says `risk: high`, when
 # its `touches:` or a path changed in <git-range> (e.g. origin/dev...HEAD, in the current repository) matches an entry of
-# "riskPaths", or when the list or the diff cannot be read. The list is config.json as on origin/dev (_ai-lib.sh), so
-# neither the checkout nor the branch being graded can change it. Nothing is fetched here.
+# "riskPaths", or when the list or the diff cannot be read. The list is config.json as on origin/dev, or on the local dev
+# of a project without a remote (ai_tips in _ai-lib.sh), so neither the checkout nor the branch being graded can change
+# it. Nothing is fetched here.
 # Exit: with --diff, 1 when high and the ticket log has no standing PLAN APPROVED line; otherwise 0. 2, with one line on
 # stderr and no grade: any other arguments, an unknown or ambiguous ID, or no readable ticket file.
 # Callers treat every answer but "normal" as not normal.
@@ -36,12 +37,13 @@ dir=$(cd "$(dirname "$ticket")" && pwd) || exit 2
 
 why=""
 if ! paths=$(ai_risk_paths "$dir" 2>&1); then
-  why="cannot read riskPaths from origin/dev: ${paths//$'\n'/ }"
+  ai_read_tips "$dir"
+  why="cannot read riskPaths from ${tips}dev: ${paths//$'\n'/ }"
 fi
 if [ -z "$why" ] && [ -n "$range" ]; then
   # --no-renames grades a moved file under both names; -z and --no-relative keep every path whole and from the root.
-  if changed=$(git diff --no-renames --no-relative --name-only -z "$range" -- 2>/dev/null | tr '\0' '\n'); then
-    why=$(ai_risk_hit "$(sed -E 's#^projects/[^/]+/##' <<<"$changed")" "$paths")
+  if changed=$(git diff --no-renames --no-relative --name-only -z "$range" -- 2>/dev/null | tr '\0' '\n' | sed -E 's#^projects/[^/]+/##'); then
+    why=$(ai_risk_hit "$changed" "$paths")
   else
     err=$(git diff --name-only "$range" -- 2>&1 >/dev/null)
     why="cannot read the diff $range: ${err%%$'\n'*}"

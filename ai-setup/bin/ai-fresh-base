@@ -14,17 +14,23 @@
 #          approval is a log line `- <date> · <reviewer|orchestrator…> · PLAN APPROVED…` that no later reviewer
 #          `PLAN CHANGES` line supersedes. Checked first, so 3 wins over 1 and 2.
 #   exit 4  cannot tell: a fetch, git read or ai-risk failed. A failed read is never "fresh".
+# In a project without a remote (ai_tips in _ai-lib.sh) both are its local branches, and nothing is fetched.
 # AI_FRESH_BASE_NO_FETCH=1 skips the fetch (ai-review-gate fetched with a time limit and treats a failure as deny).
 # Any nonzero exit means "not ready": callers that only test for zero stay correct.
 # Silent breaks (clean merge, broken behaviour) are why exit 1 needs a CI re-run.
 set -euo pipefail
 . "$(dirname "$0")/_ai-lib.sh"
-cant() { echo "ai-fresh-base: cannot tell: $*" >&2; exit 4; }
-head=${1:?branch or sha}; base=${2:-origin/dev}; base=origin/${base#origin/}
-[ -n "${AI_FRESH_BASE_NO_FETCH:-}" ] || err=$(git fetch -q origin 2>&1) || cant "git fetch origin failed, so the refs may be stale; retry. git said: ${err//$'\n'/ }"
+ai_read_tips "$PWD"
+cant() { echo "ai-fresh-base: cannot tell: $*${why:+ ($why)}" >&2; exit 4; }
+head=${1:?branch or sha}; base=${2:-origin/dev}; base=${base#origin/}; base=$tips${base#refs/heads/}
+name=${1#origin/}; name=${name#refs/heads/}
+# ai_tips judged this folder's repository, so git must read that one too, whatever the environment says.
+[ "$tips" = origin/ ] || unset $(git rev-parse --local-env-vars)
+[ "$tips" = refs/heads/ ] || [ -n "${AI_FRESH_BASE_NO_FETCH:-}" ] || err=$(git fetch -q origin 2>&1) || cant "git fetch origin failed, so the refs may be stale; retry. git said: ${err//$'\n'/ }"
+if [ "$tips" = refs/heads/ ]; then
+  ! git show-ref -q --verify "refs/heads/$name" || head=refs/heads/$name
 # Prefer the remote tip: a local branch copy may be stale.
-git rev-parse -q --verify "origin/$head^{commit}" >/dev/null && head="origin/$head"
-name=${1#origin/}
+elif git rev-parse -q --verify "origin/$head^{commit}" >/dev/null; then head="origin/$head"; fi
 if [[ "$name" =~ ^t/([A-Za-z][A-Za-z0-9]*-[0-9]+([A-Za-z][A-Za-z0-9]*)?)(-|$) ]]; then
   id=${BASH_REMATCH[1]}
   tdir=${AI_SETUP_TICKETS:-}
