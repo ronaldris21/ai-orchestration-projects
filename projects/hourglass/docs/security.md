@@ -87,6 +87,44 @@ Rule: a change to rates, the currency or the workspace name is judged by the rol
 | a person's rate | It crosses a role change on the same two people and they deadlock | Both membership rows are locked in one statement ordered by `user_id` | `settings-role.test.ts` "in user_id order" (both directions) |
 | any change | A new function trusts the role read at the start of the request | It fails the unit check unless listed with its reason | `tests/unit/current-role.test.ts` |
 
+## Billing (CLK-456)
+
+Rule: the payment provider is the record. We keep a copy, changed only by what its API answers to us. Nobody loses anything without the provider's word, and no table, log line or error holds a card, an address, a name or an event's content. `src/server/billing/` is the module; `src/server/plan.ts` is the only way to it. No provider is connected yet.
+
+| area | threat | control | test |
+|---|---|---|---|
+| plan | A customer from before billing loses something | `legacyBefore` is null, so every workspace keeps everything. Once set, the date may move later, never earlier | `src/config/billing.test.ts` "every workspace is on Early customer"; `tests/integration/billing-store.test.ts` "a workspace from before the migration keeps everything" |
+| plan | Somebody is charged and the app doesn't show it | `planState` carries a subscription that can still be charged, also for a workspace that keeps everything | `src/lib/billing/plan.test.ts` "is shown while it can be charged" |
+| plan | A billing query fails, and nobody can join an early customer's workspace | `memberLimit` answers "no limit" for it without reading the subscriptions | `billing-store.test.ts` "also when its subscriptions can't be read" |
+| plan | Our price list lacks a price that somebody pays | The best plan we sell | `plan.test.ts` "a price we don't know" |
+| copy | A late answer undoes a newer one | Each question to the provider takes a number first, and an answer is saved only over a lower one | `billing-store.test.ts` "an older ticket arrives last"; "two at once" |
+| copy | A subscription is moved to another workspace | `workspace_id` is never updated | `billing-store.test.ts` "the same subscription with another workspace" |
+| copy | A workspace is deleted, and nobody knows that a card is still charged | The subscription stays, without a workspace | `billing-store.test.ts` "outlives its workspace"; `workspace-purge.test.ts` "is removed with everything in it" |
+| tables | Personal data gets into them | There is no column for it | `billing-store.test.ts` "is exactly this" |
+| settings | The test provider gives plans away in production | An allow-list of environments; an unknown one is refused, and the server doesn't start (`src/instrumentation.test.ts`). Compose gives app-prod no billing setting | `src/server/plan.test.ts` "refuses the test provider"; `tests/unit/compose-billing.test.ts` |
+| settings | A test key in production, or a live key elsewhere | The key's prefix is compared with the environment | `src/server/billing/settings.test.ts` "fits only where live is" |
+| settings | An error shows a key | Errors name settings, never values. The log also removes both secrets | `settings.test.ts` "without showing it"; `src/lib/error-log.test.ts` |
+| settings | The deploy rehearsal, which runs on a copy of real data, calls a provider | Every provider is refused there | `settings.test.ts` "refuses every provider in the deploy rehearsal" |
+
+## Stripe (CLK-462)
+
+Rule: an event counts only when Stripe signed its exact bytes with our secret in the last 5 minutes, and even then it only says which subscription to ask about. What Stripe answers counts only in the documented shape and in the mode (test or live) of our settings. The adapter is `src/server/billing/providers/stripe*.ts`.
+
+| area | threat | control | test (`src/server/billing/providers/`) |
+|---|---|---|---|
+| event | A forged or changed event | HMAC-SHA256 over the time and the raw bytes, compared in constant time. Nothing is parsed before | `stripe-webhook.test.ts` "the signature", with values made by the `openssl` command; "parses nothing before the check" |
+| event | A real event is sent again later | 300 s in both directions; the time is part of what is signed | "s after it was signed"; "a newer time in the header" |
+| event | A weaker signature scheme is accepted | Only `v1` counts | "doesn't count" |
+| event | Events are lost while the secret is changed | Any of several `v1` may match | "accepts one of several v1" |
+| event | A real event in a shape we don't know is dropped in silence | An error in our log, not a refusal as if it weren't signed. Stripe sends it again either way, as after every answer but a 2xx | "signed, but …" |
+| event, answer | Test data reaches production, or the other way round | `livemode` is compared in every event and every answer; the key's prefix at the boot | "the other mode", both ways; `settings.test.ts` |
+| answer | Stripe changes a field or a status and somebody gets or loses a plan | The version is pinned, every answer is checked with zod, an unknown status is an error | `stripe.test.ts` "refuses …" |
+| key | A live key lies in an environment where money isn't real, unused and unnoticed | Outside production a live key stops the boot whatever `BILLING_PROVIDER` says. In production with billing off it doesn't: that is the emergency switch | `settings.test.ts` "a live key" |
+| request | The key is sent to another host | The host is a constant, and a redirect is an error | `stripe-http.test.ts` "follows no redirect" (real servers) |
+| request | An id from outside changes the address of a request | An id must look like one before it becomes part of a path | `stripe.test.ts` "asks nothing for an id like" |
+| key | The key leaks and does more than we need | A restricted key (`docs/operations.md`, "Turning Stripe on") | the owner's step |
+| logs | A key, an address or Stripe's own text in a log or an error | Errors have a code from a closed list and no `cause`; the adapter logs nothing | `stripe.test.ts` "S27", with canaries |
+
 ## Deleting a workspace (CLK-444)
 
 Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Only the deletion of its owner's account sets the date yet (below).

@@ -572,8 +572,10 @@ an account sets the date, a minute ahead, for the workspaces that person owned a
   `tombstone_purge` line is written after it, so that line's `ms` includes both.
 - **Order**: the members and invites go first, then the data, children before parents. So a version that does not know
   `purge_at` can't open a workspace that is partly removed.
-- **What stays**: people and their logins, who belong to no one workspace (`docs/security.md`, "Deleting an account"), and `email_outbox`. A message there has no
-  workspace, its text is deleted once it is sent or given up, and its row goes after 30 days.
+- **What stays**: people and their logins, who belong to no one workspace (`docs/security.md`, "Deleting an account"), and
+  `email_outbox`. A message there has no workspace, its text is deleted once it is sent or given up, and its row goes after
+  30 days. Also a workspace's rows in `billing_subscriptions`, without the workspace: ids, a status, amounts and dates,
+  because somebody is charged until the provider has stopped.
 - **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
   own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.
 - **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
@@ -585,6 +587,45 @@ an account sets the date, a minute ahead, for the workspaces that person owned a
 - **Not covered**: nothing alerts on a purge that keeps failing yet (owed by CLK-445), and a future row-level-security
   policy (CLK-105) must let the purge work on the workspace it removes.
 
+## Email (CLK-452)
+
+The email module (`src/server/email/`) sends through one HTTP provider. **It is off until the settings below are set**, and agents never turn it on
+for production: that is the owner's step. The running app does not read these settings yet (CLK-452's wiring part adds that).
+
+| setting in `.env.<env>` | meaning |
+|---|---|
+| `EMAIL_TRANSPORT` | empty or unset: off. `http`: a provider. `mailbox`: a local mailbox for tests, never in production. |
+| `EMAIL_FROM` | `mail@example.com` or `Name <mail@example.com>`, on a domain the provider has verified. A name with one of `( ) < > [ ] : ; @ \ , . "` goes in double quotes, with the whole value in single quotes in the file: `EMAIL_FROM='"Acme, Inc." <mail@example.com>'` |
+| `EMAIL_HTTP_URL` | the provider's send endpoint, `https://` only. For Resend: `https://api.resend.com/emails` |
+| `EMAIL_HTTP_KEY` | the provider's API key. A key that may only send is enough. |
+
+The sender speaks the shape of [Resend's "send email" call](https://resend.com/docs/api-reference/emails/send-email): one
+POST with a bearer key and an `Idempotency-Key`. It never follows a redirect, and it never stores the provider's words:
+of a refusal it reads the status, of a success the message id.
+
+**Turn it on (owner):** create the provider account and a send-only key, add the provider's DNS records for the sending
+domain, turn its **open and click tracking off** (tracking rewrites the links in a message), put the four settings in
+`.env.<env>`, check them, then deploy.
+
+**Check the settings:** `pnpm email:check --env <env> --to <your own address>` sends one message with the settings in that
+file, from this checkout, and prints no setting (only a usage error repeats what you typed). **Agents never run it against
+production**: like turning email on, that is the owner's step. It exits 0 when the provider accepted the message (check that
+it arrives), 1 when it did not say so, 2 when the command was wrong. The settings it names when it refuses are the ones to fix.
+After `timeout`, `network` or `bad-answer` the message may have been sent: look for it before you run the check again,
+because every run sends a new one.
+
+| code | what to look at |
+|---|---|
+| `http-401`, `http-403` | the key, or a sending domain that is not verified |
+| `http-400`, `http-413`, `http-422` | the provider refuses the message itself, most often `EMAIL_FROM`. Not tried again. |
+| `http-429` | the provider's rate limit or quota |
+| other `http-<status>` | `EMAIL_HTTP_URL`, or a fault at the provider |
+| `network` | the address can't be reached, the connection broke, or it answers with a redirect |
+| `timeout` | no answer within 10 s |
+| `bad-answer` | a success status without a message id, or with more than 64 KB: `EMAIL_HTTP_URL` is probably not the send endpoint |
+
+**Turn it off:** remove `EMAIL_TRANSPORT` from `.env.<env>` and deploy.
+
 ## Bidi control cleanup (CLK-155)
 
 The input boundary strips bidirectional embedding, override and isolate controls (U+202A-U+202E, U+2066-U+2069) from
@@ -594,6 +635,20 @@ one, so running it twice changes nothing. A name whose stripped form would colli
 environment in one transaction (production only by the owner, after a backup):
 `psql -1 -f scripts/sql/strip-bidi-controls.sql`. Still dirty afterwards (names that collided):
 `select id, name from clients where name ~ '[\u202A-\u202E\u2066-\u2069]'` (same for `projects` and `tags`).
+
+## Billing (CLK-456)
+
+Off everywhere today: no environment sets `BILLING_PROVIDER`, so every workspace keeps everything and no page makes an extra query. To switch it off again at any time, empty that setting and deploy.
+
+| setting | value |
+|---|---|
+| `BILLING_PROVIDER` | empty (off), `fake` or `stripe`. `fake` is the test provider, allowed only where `APP_ENV` is development, testing, e2e or preview. `stripe` is refused until CLK-462 |
+| `BILLING_FAKE_STARTS_AT` | with `fake`: an instant like `2031-01-31T00:00:00Z`. Workspaces created from then on have to choose a plan. Empty: nobody has to |
+| `STRIPE_SECRET_KEY` | a live key in production, a test key anywhere else |
+| `STRIPE_WEBHOOK_SECRET` | the signing secret of the webhook address |
+| `STRIPE_PRICES` | `team_monthly=<id>,team_yearly=<id>`: every price in `src/config/billing.ts` once. Older ids of a price follow after `\|`; the first is the one we sell |
+
+A missing, wrong or forbidden setting stops the boot with `refusing to start:` and the setting's name, never its value. The deploy's health check then keeps the version that runs. The deploy rehearsal works on a copy of production's data, so it gets no billing setting and refuses one.
 
 ## Rate limits (CLK-83)
 
@@ -622,6 +677,57 @@ environment in one transaction (production only by the owner, after a backup):
 - **Testing**: personas and QA share one domain's 20 sign-ups per 15 minutes, so use distinct domains, or a consumer one,
   for heavy sign-up testing. Throwaway servers (`e2e`, `preview`) run the higher `e2e` profile.
 - Per-IP limits wait for CLK-114, which needs a real edge in front of the app.
+
+## Turning Stripe on (CLK-462)
+
+Nothing talks to Stripe until `BILLING_PROVIDER` is `stripe`. These steps are the owner's: agents never open the dashboard or type a key. Do them in a sandbox with its own test keys first, then again in live mode. Stripe can only deliver events to a public HTTPS address, so production needs one before the live round.
+
+The facts below are from docs.stripe.com, read on 2026-12-31 for API version `2026-12-16.endive`, the version every request names (`src/server/billing/providers/stripe-http.ts`).
+
+1. **Product and prices.** One product with one monthly and one yearly price, per unit, licensed (not metered, not tiered). Not in ISK or UGX: Stripe counts those with two decimals and we count them without, so the page would show a hundred times the amount.
+2. **Payment methods.** Cards only, with the wallets that use a card. Stripe makes no second attempt with some others, and the subscription then goes straight to what step 3 sets for "all retries failed".
+3. **Failed payments** (Billing, Revenue recovery, Retries). We promise 21 days on the plan after a failed payment (`GRACE_DAYS` in `src/lib/billing/plan.ts`), so Stripe may not end or pause a subscription before that:
+
+   | setting | value | why |
+   |---|---|---|
+   | Smart Retries | on, up to 8 retries within **1 month** | The default, 2 weeks, would end the plan a week early. 3 weeks is 21 days from Stripe's first failure, and ours start a moment later |
+   | If all retries for a payment fail | **Cancel the subscription** | By then the plan has lapsed anyway. "Leave past-due" would go on charging somebody who has no plan |
+   | When the first payment attempt for a renewal fails | do **not** pause | A paused subscription has no plan, from the first day |
+
+   No custom retry schedule and no automation that changes these. A payment that works between day 21 and the end of the month brings the plan back by itself. Stripe doesn't retry a card issued in India: the first run on the test account (CLK-478) checks what happens to its subscription.
+4. **Checkout settings.** Leave "limit customers to one subscription" off: Stripe recognizes a customer by the email address, and one person may pay for two workspaces. We refuse a second subscription for the same workspace ourselves. Turn **Adaptive Pricing off** in the payment settings: it lets a customer pay in the local currency, at a higher price, while our Plan page shows the price's own currency.
+5. **Customer portal.** Cancel subscription: on, at the end of the billing period. Payment methods, billing information and invoice history: on. Switch plan, update quantities and pause subscriptions: **off**. We set the number of people, and a pause would take the plan away.
+6. **Key.** A restricted key (`rk_…`), never the full one (`sk_…`). The dashboard calls it "Create secret key": choose custom permissions there, not full access, and only these:
+
+   | permission | for |
+   |---|---|
+   | Checkout Sessions: write | starting a purchase |
+   | Customer portal: write | opening the portal |
+   | Subscriptions: write (includes read, and the items) | reading them, the number of people, stopping the renewal |
+   | Prices: read (`plan_read`) | a purchase names a price |
+
+7. **Webhook endpoint.** Address `<app>/api/billing/webhook/stripe`, API version `2026-12-16.endive`, snapshot events (not thin ones), and exactly these five: `customer.subscription.created`, `.updated`, `.deleted`, `.paused`, `.resumed`. If that version isn't offered any more, take the newest: of an event we read only the id, type, date, mode and the subscription's id. The version of our own requests doesn't depend on it.
+8. **Settings**, in the environment's own file: `BILLING_PROVIDER` (`stripe`), `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICES` (`team_monthly=<price id>,team_yearly=<price id>`). Then deploy. A missing or wrong one stops the boot and is named, never shown. A test key is refused in production, and a live key everywhere else.
+
+**Turning billing off in an emergency:** empty `BILLING_PROVIDER` and deploy. The other settings may stay: in production a live key doesn't stop the boot then, and nothing uses it. Outside production a live key always stops it, also with billing off or on the test provider, because it has no business there.
+
+**A new price for the same plan:** create it at Stripe and put its id first, the old one after a `|`: `team_monthly=<new id>|<old id>`. The first is sold, and who pays the old one keeps the plan.
+
+**Changing the webhook secret:** at Stripe, "Roll secret" on the endpoint, and let the old one expire after up to 7 days, not at once. Until then Stripe signs every event with both, and we accept either. Put the new one in `STRIPE_WEBHOOK_SECRET` and deploy before the old one expires. Events that were refused in between are sent again by Stripe, or from its dashboard.
+
+**Changing the key:** create a second one with the same permissions, set `STRIPE_SECRET_KEY`, deploy, and expire the old one only when the new version runs.
+
+**What an error says.** A `ProviderError` has one of our codes, never Stripe's text, which can hold an address or a part of the key. Stripe's own page for the request (Workbench, Logs) has the rest.
+
+| code | meaning | what to do |
+|---|---|---|
+| `timeout`, `network` | no answer within 10 s, or none at all. Stripe may have done it | nothing: it is tried again |
+| `http-401`, `http-403` | wrong or expired key, or one without the permission | step 6 |
+| `http-409`, `http-429` | the same purchase is being started twice, or too many requests | nothing: it is tried again |
+| other `http-…` | refused, or Stripe has a fault | look at the request at Stripe |
+| `bad-answer` | an answer or a signed event without the documented shape. Our copy stays as it was | check the endpoint's API version and that it sends snapshot events; then it is a bug of ours |
+| `wrong-mode` | an answer from the other mode: test data where money is real, or the other way round | the key belongs to another environment. An event of the other mode has no code: it is refused like one that isn't signed |
+| `bad-id` | an id that can't be one of Stripe's. Nothing was asked | a bug of ours |
 
 ## Security headers (CLK-84, CLK-204)
 `next.config.ts` (`SECURITY_HEADERS`) sends these on pages, API routes, 404s, static files, the proxy's redirects and the

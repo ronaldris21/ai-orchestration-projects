@@ -44,6 +44,7 @@ image-env-drift	dockerfile-env-app-setting,compose-csp-setting	projects/hourglas
 interrupt-recovery-race	-	none
 item-hidden-or-covered	entry-behind-another,clipped-label	projects/hourglass/tests/e2e/ui-check/ui-check.spec.ts, projects/hourglass/tests/unit/ui-check.test.ts
 late-answer-steals-focus	-	projects/hourglass/tests/e2e/clients.spec.ts (an answer that arrives after typing or clicking leaves focus where it is)
+late-answer-undoes-newer	provider-answer-out-of-order,subscription-moves-workspace	projects/hourglass/tests/integration/billing-store.test.ts
 lenient-deploy-options	ignored-argument-defaults-to-production	projects/hourglass/scripts/lib/command-args.test.ts
 lint-misses-dynamic-import	template-literal-dynamic-import,lint-test-covers-one-shape	projects/clockify/eslint.config.mjs
 live-slot-returned	-	$AI_SETUP_ROOT/bin/ai-merge (test: ai-setup/tests/ai-merge-cases.sh)
@@ -91,6 +92,7 @@ stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-ba
 stale-build-run	stale-standalone-build,evidence-from-another-commit	projects/hourglass/scripts/lib/build-stamp.ts (needsBuild), projects/hourglass/scripts/lib/build-stamp.test.ts
 stale-role-check	role-read-before-lock,request-role-trusted-in-write	projects/hourglass/tests/unit/current-role.test.ts (a function in src/server that trusts the request's role is listed), projects/hourglass/tests/integration/settings-role.test.ts
 stale-url-read	-	none
+test-provider-in-production	test-key-in-production	projects/hourglass/src/server/plan.test.ts, projects/hourglass/src/server/billing/settings.test.ts, projects/hourglass/tests/unit/compose-billing.test.ts
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 ticket-id-collision	duplicate-ticket-id,highest-plus-one-id	ai-setup/bin/ai-next-id (locked allocation), ai-setup/bin/ai-ticket-guard (hook), ai-setup/tests/ai-next-id-cases.sh
 time-column-type-drift	timestamp-without-time-zone,non-integer-seconds	projects/hourglass/tests/integration/schema-workspace-id.test.ts
