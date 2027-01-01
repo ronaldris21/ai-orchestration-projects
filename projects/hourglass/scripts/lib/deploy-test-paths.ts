@@ -53,6 +53,7 @@ export const DEPLOY_PATHS: readonly string[] = [
   "src/server/auth", // the rehearsal's write smoke signs up and in
   "src/lib/time/", // imported by the tracker-list regression spec
   "src/lib/dates/", // the zone maths src/lib/time re-exports
+  "src/lib/billing/types.ts", // imported by the schema
   "src/lib/csp.ts", // imported by the CSP smoke spec
   "src/lib/app-origin.ts", // imported by the proxy
   "src/lib/tombstone-retention.ts", // imported by `pipeline status`, which preview-stop spawns

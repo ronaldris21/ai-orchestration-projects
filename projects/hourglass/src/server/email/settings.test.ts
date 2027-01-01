@@ -35,6 +35,13 @@ describe("readEmailSettings", () => {
     }
   });
 
+  it.each(["mail@example.com", "Acme <mail@example.com>", "Acme<mail@example.com>", "<mail@example.com>", '"Acme, Inc." <no-reply+app@mail.example.co>', "Équipe Acme <bonjour@exemple.fr>", "O'Brien & Sons-Team! <a@example.com>", '"Acme (sales): [EU]; a\\b@c <d>" <a@example.com>', '"Acme \\"The\\" Co" <a@example.com>'])(
+    "takes %s as the sender",
+    (from) => {
+      expect(read({ ...http, EMAIL_FROM: from })).toMatchObject({ from });
+    },
+  );
+
   it("names everything that is missing at once", () => {
     expect(refusal({ EMAIL_TRANSPORT: "http" })).toMatch(/EMAIL_HTTP_URL, EMAIL_HTTP_KEY, EMAIL_FROM/);
   });
@@ -47,6 +54,33 @@ describe("readEmailSettings", () => {
     ["EMAIL_HTTP_KEY", `${CANARY} two`],
     ["EMAIL_FROM", CANARY],
     ["EMAIL_FROM", `a@example.com\n${CANARY}`],
+    // A sender the provider can't read ends every message in a final refusal, so the app must not start with one.
+    ["EMAIL_FROM", `Acme <${CANARY}@example.com`],
+    ["EMAIL_FROM", `Acme ${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme ${CANARY}@example.com`],
+    ["EMAIL_FROM", `Acme <<${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme <${CANARY}@example.com>>`],
+    ["EMAIL_FROM", `Acme <${CANARY}@example.com> x`],
+    ["EMAIL_FROM", `Acme <${CANARY} x@example.com>`],
+    ["EMAIL_FROM", `Acme <${CANARY}@x@example.com>`],
+    ["EMAIL_FROM", `Acme <${CANARY}@>`],
+    ["EMAIL_FROM", "Acme <@example.com>"],
+    ["EMAIL_FROM", "Acme <>"],
+    ["EMAIL_FROM", `${CANARY}@example.com, b@example.com`],
+    ["EMAIL_FROM", `A <${CANARY}@example.com>, B <b@example.com>`],
+    // A name with one of `( ) < > [ ] : ; @ \ , . "` is read as something else unless it is quoted.
+    ["EMAIL_FROM", `Acme, Inc. <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme Inc. <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme (sales) <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme: sales <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme; sales <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme [sales] <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme \\ sales <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `"Acme <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `Acme" <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `"Acme\\" <${CANARY}@example.com>`],
+    ["EMAIL_FROM", `"${CANARY}@example.com`],
+    ["EMAIL_FROM", `Acme <"${CANARY}@example.com>`],
     ["EMAIL_TRANSPORT", CANARY],
     ["EMAIL_TRANSPORT", "HTTP"],
   ])("refuses a wrong %s without showing it", (name, value) => {

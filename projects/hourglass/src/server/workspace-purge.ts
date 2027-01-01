@@ -31,6 +31,8 @@ export const PURGE_ORDER: readonly { table: PgTable; batch: number }[] = [
 export const LEFT_TO_CASCADE: Readonly<Record<string, string>> = {
   time_entry_tags: "goes with its time entry (primary key starts with time_entry_id)",
   workspace_currency_changes: "a history the app only adds to and reads, a few rows per workspace",
+  billing_checkouts: "purchases somebody started, a few rows per workspace",
+  billing_subscriptions: "kept on purpose, with workspace_id set to null: until the provider has stopped, somebody is still charged",
 };
 
 /** bigint of "hrglwspg": distinct from the migration, seed and tombstone purge lock keys. */
