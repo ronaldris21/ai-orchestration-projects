@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deepImports, importsOf, isTest, read, READS_ENV, splitCode } from "../../../tests/unit/support/module-boundary";
+import { deepImports, importsOf, importTarget, isTest, read, READS_ENV, splitCode } from "../../../tests/unit/support/module-boundary";
 
 // The next product takes these folders as they are (README.md), so they may know nothing about this one, only an
 // adapter may know its provider, and the rest of the app may reach the server side only through its index.
@@ -7,8 +7,9 @@ const SERVER = "src/server/billing/";
 const SHARED = "src/lib/billing/";
 const { own, outside } = splitCode([SERVER, SHARED]);
 
-const ALLOWED = /^(server-only|node:(?!process$)[\w/]+|drizzle-orm(\/[\w-]+)*|zod|@\/db\/schema\/billing|@\/lib\/billing\/[\w-]+|@\/lib\/money|\.\/[\w-]+(\/[\w-]+)*)$/;
-const foreignImports = (code: string) => importsOf(code).filter((i) => !ALLOWED.test(i));
+const ALLOWED = /^(server-only|node:(?!process$)[\w/]+|drizzle-orm(\/[\w-]+)*|zod|@\/db\/schema\/billing|@\/lib\/money)$/;
+const foreignImports = (code: string, file = `${SERVER}provider.ts`) =>
+  importsOf(code).filter((i) => !ALLOWED.test(i) && ![SERVER, SHARED].some((folder) => importTarget(i, file).startsWith(folder)));
 const PRODUCT_WORD = /hourglass|clockify|timer|tracker|billable|timesheet|time[ _-]?entr/i;
 const PROVIDER_WORD = /stripe|paddle/i;
 const mayNameProvider = (file: string) => file === `${SERVER}settings.ts` || PROVIDER_WORD.test(file.split("/").at(-1) ?? "");
@@ -22,7 +23,7 @@ describe("the billing folders know nothing about the product", () => {
 
   it.each(own)("%s", (file) => {
     const code = read(file);
-    expect(foreignImports(code)).toEqual([]);
+    expect(foreignImports(code, file)).toEqual([]);
     expect(code).not.toMatch(PRODUCT_WORD);
     expect(code).not.toMatch(READS_ENV);
     if (!mayNameProvider(file)) expect(code).not.toMatch(PROVIDER_WORD);
@@ -71,6 +72,23 @@ describe("the scans see what they should", () => {
     'export type { A } from "./provider";',
   ])("an allowed import: %s", (code) => {
     expect(foreignImports(code)).toEqual([]);
+  });
+
+  // An adapter lives in providers/ and needs what is one folder up. The index stays out: it imports the adapters.
+  it.each([
+    [`${SERVER}provider.ts`, "./settings", true],
+    [`${SERVER}provider.ts`, "./providers/fake", true],
+    [`${SERVER}provider.ts`, "../../lib/billing/plan", true],
+    [`${SERVER}providers/fake.ts`, "../provider", true],
+    [`${SERVER}providers/fake.ts`, "./fake-pages", true],
+    [`${SERVER}providers/fake.ts`, "@/server/billing/provider", true],
+    [`${SERVER}provider.ts`, "../auth", false],
+    [`${SERVER}provider.ts`, "../billing-notes", false],
+    [`${SERVER}providers/fake.ts`, "../../auth", false],
+    [`${SERVER}providers/fake.ts`, "..", false],
+    [`${SERVER}providers/fake.ts`, "@/server/billing", false],
+  ])("in %s, %s is allowed: %s", (file, spec, allowed) => {
+    expect(foreignImports(`import { a } from "${spec}";`, file)).toEqual(allowed ? [] : [spec]);
   });
 
   it.each(["// Hourglass", "startTimer()", "billable", "a time entry", "time_entries", "timeEntries"])("a product word: %s", (code) => {

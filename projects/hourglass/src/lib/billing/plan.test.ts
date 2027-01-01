@@ -40,8 +40,9 @@ describe.each(STATUSES)("a subscription that is %s", (status) => {
     expect(isLive(one)).toBe(LIVE[status]);
   });
 
-  it("gives its plan only when it pays", () => {
-    expect(stateOf([one])).toMatchObject(PAYS[status] ? { plan: { key: "small" }, source: "paid" } : { plan: { key: "free" }, source: "free", notice: { kind: "lapsed" } });
+  it("gives its plan only when it pays, and says that it ended only when it had begun", () => {
+    const ended = status === "incomplete" ? { notice: null, subscription: null } : { notice: { kind: "lapsed" }, subscription: one };
+    expect(stateOf([one])).toMatchObject(PAYS[status] ? { plan: { key: "small" }, source: "paid" } : { plan: { key: "free" }, source: "free", ...ended });
   });
 
   it("changes nothing for a workspace from before the date", () => {
@@ -121,6 +122,11 @@ describe("several subscriptions", () => {
 
   it("with none that pays, the newest one explains why", () => {
     expect(both({ status: "canceled" }, { status: "unpaid", createdAt: daysFromNow(-1) })).toMatchObject({ plan: "free", subscription: "b", notice: { kind: "lapsed" } });
+  });
+
+  it("a first payment that fails doesn't hide the plan that ended, or its date", () => {
+    const ended = { status: "canceled", cancelAt: daysFromNow(-9), periodEnd: daysFromNow(-9) } as const;
+    expect(both(ended, { status: "incomplete", createdAt: daysFromNow(-1) })).toEqual({ plan: "free", source: "free", subscription: "a", notice: { kind: "lapsed", until: daysFromNow(-9) } });
   });
 });
 

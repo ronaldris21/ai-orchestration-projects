@@ -24,10 +24,13 @@ export function importsOf(code: string): string[] {
   return [...named, ...computed];
 }
 
-/** The imports of `file` that reach past the index of `folder` ("src/server/x/"). */
-export function deepImports(code: string, file: string, folder: string): string[] {
-  const target = (spec: string) => (spec.startsWith("@/") ? `src/${spec.slice(2)}` : spec.startsWith(".") ? posix.join(posix.dirname(file), spec) : spec);
-  return importsOf(code).filter((spec) => target(spec).startsWith(folder));
+/** The path that an import in `file` leads to, from the project's root. A package stays as it is. */
+export function importTarget(spec: string, file: string): string {
+  if (spec.startsWith("@/")) return posix.join("src", spec.slice(2));
+  return spec.startsWith(".") ? posix.join(posix.dirname(file), spec) : spec;
 }
+
+/** The imports of `file` that reach past the index of `folder` ("src/server/x/"). */
+export const deepImports = (code: string, file: string, folder: string): string[] => importsOf(code).filter((spec) => importTarget(spec, file).startsWith(folder));
 
 export const READS_ENV = /\bprocess\s*\??\.\s*env\b|\bprocess\s*(\?\.)?\s*\[|=\s*process\b/;
