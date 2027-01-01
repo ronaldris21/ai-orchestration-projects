@@ -55,12 +55,13 @@ Rule: the payment provider is the record. We keep a copy, changed only by what i
 |---|---|---|---|
 | plan | A customer from before billing loses something | `legacyBefore` is null, so every workspace keeps everything. Once set, the date may move later, never earlier | `src/config/billing.test.ts` "every workspace is on Early customer"; `tests/integration/billing-store.test.ts` "a workspace from before the migration keeps everything" |
 | plan | Somebody is charged and the app doesn't show it | `planState` carries a subscription that can still be charged, also for a workspace that keeps everything | `src/lib/billing/plan.test.ts` "is shown while it can be charged" |
+| plan | A billing query fails, and nobody can join an early customer's workspace | `memberLimit` answers "no limit" for it without reading the subscriptions | `billing-store.test.ts` "also when its subscriptions can't be read" |
 | plan | Our price list lacks a price that somebody pays | The best plan we sell | `plan.test.ts` "a price we don't know" |
 | copy | A late answer undoes a newer one | Each question to the provider takes a number first, and an answer is saved only over a lower one | `billing-store.test.ts` "an older ticket arrives last"; "two at once" |
 | copy | A subscription is moved to another workspace | `workspace_id` is never updated | `billing-store.test.ts` "the same subscription with another workspace" |
 | copy | A workspace is deleted, and nobody knows that a card is still charged | The subscription stays, without a workspace | `billing-store.test.ts` "outlives its workspace" |
 | tables | Personal data gets into them | There is no column for it | `billing-store.test.ts` "is exactly this" |
-| settings | The test provider gives plans away in production | An allow-list of environments; an unknown one is refused. Compose gives app-prod no billing setting | `src/server/plan.test.ts` "refuses the test provider"; `tests/unit/compose-billing.test.ts` |
+| settings | The test provider gives plans away in production | An allow-list of environments; an unknown one is refused, and the server doesn't start (`src/instrumentation.test.ts`). Compose gives app-prod no billing setting | `src/server/plan.test.ts` "refuses the test provider"; `tests/unit/compose-billing.test.ts` |
 | settings | A test key in production, or a live key elsewhere | The key's prefix is compared with the environment | `src/server/billing/settings.test.ts` "fits only where live is" |
 | settings | An error shows a key | Errors name settings, never values. The log also removes both secrets | `settings.test.ts` "without showing it"; `src/lib/error-log.test.ts` |
 | settings | The deploy rehearsal, which runs on a copy of real data, calls a provider | Every provider is refused there | `settings.test.ts` "refuses every provider in the deploy rehearsal" |
