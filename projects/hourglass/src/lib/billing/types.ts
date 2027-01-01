@@ -29,6 +29,8 @@ export type Subscription = {
   trialEnd: Date | null;
   periodEnd: Date | null;
   cancelAt: Date | null;
+  /** When the provider says it ended, which can be before the period's end. */
+  endedAt: Date | null;
   pastDueSince: Date | null;
   createdAt: Date;
 };
