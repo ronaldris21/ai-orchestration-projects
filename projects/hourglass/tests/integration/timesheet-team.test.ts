@@ -4,15 +4,15 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import { createWorkspace } from "@/server/workspaces";
 
 type Caller = { userId: string; workspaceId: string };
 const session = vi.hoisted(() => ({ read: (): unknown => null }));
 vi.mock("@/server/auth", () => ({ getAuth: () => ({ api: { getSession: async () => session.read() } }) }));
-// Every request comes from a page that shows the workspace its session is in: getContext() asks it to say so.
-vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-action-workspace": (requests.getStore() ?? signedIn).workspaceId }) }));
+// Every request comes from a page that shows the workspace its session is in, unless a test says what it shows.
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-action-workspace": shown ?? (requests.getStore() ?? signedIn).workspaceId }) }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
@@ -27,6 +27,7 @@ const db = drizzle(sql, { schema });
 
 const requests = new AsyncLocalStorage<Caller>();
 let signedIn: Caller;
+let shown: string | undefined;
 session.read = () => {
   const { userId, workspaceId } = requests.getStore() ?? signedIn;
   return { user: users.get(userId), session: { id: "s", activeWorkspaceId: workspaceId } };
@@ -36,6 +37,7 @@ const users = new Map<string, typeof schema.user.$inferSelect>();
 beforeAll(() => {
   process.env.DATABASE_URL = inject("databaseUrl");
 });
+afterEach(() => void (shown = undefined));
 afterAll(async () => {
   await sql.end();
 });
@@ -134,15 +136,20 @@ describe("a manager who loses the right", () => {
   it.each([
     ["demoted", demote],
     ["removed", remove],
-  ])("is refused on the next request once %s", async (_, lose) => {
+  ])("is refused on the next request once %s", async (how, lose) => {
     const { admin, sam } = await team();
     // Removed from here, the session falls back to the admin's other workspace, where Sam is nobody.
-    await createWorkspace(db, admin.userId, "Own");
+    const own = await createWorkspace(db, admin.userId, "Own");
     signedIn = admin;
     expect(await open(sam.userId)).toMatchObject({ teammate: { userId: sam.userId } });
     expect(await save(sam.userId, "1")).toMatchObject({ ok: true });
     const [kept] = await entries(sam);
     await lose(admin);
+    if (how === "removed") {
+      // A page that still shows the workspace they were removed from reads nothing (CLK-379); one drawn since shows theirs.
+      await expect(open(sam.userId)).rejects.toMatchObject({ digest: "WORKSPACE_CHANGED" });
+      shown = own;
+    }
     expect(await open(sam.userId)).toBeNull();
     expect(await save(sam.userId, "3", seen([kept!.id], 3600))).toEqual(NOT_FOUND);
     expect((await entries(sam)).map((e) => e.durationSeconds)).toEqual([3600]);
