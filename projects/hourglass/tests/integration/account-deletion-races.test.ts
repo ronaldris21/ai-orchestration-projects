@@ -16,7 +16,7 @@ const { acceptInviteForSession, createWorkspaceForSession, updateMyProfile } = a
 const { getAuth } = await import("@/server/auth");
 const { changeRole, removeMember, renameWorkspace } = await import("@/server/members");
 const { changeMyPassword } = await import("@/server/sessions");
-const { deleteEntry, restoreEntry, startTimer } = await import("@/server/time-entries");
+const { createEntry, deleteEntry, entryTransaction, restoreEntry, startTimer } = await import("@/server/time-entries");
 const { createWorkspace } = await import("@/server/workspaces");
 const { logIn } = await import("@/app/(auth)/actions");
 
@@ -89,6 +89,16 @@ describe("a request of the same person behind the deletion", () => {
   it("a timer does not start", async () => {
     current.ctx = contextOf(zelda, team, "admin");
     expect(await whileDeleting(() => startTimer({ description: "late" }))).toEqual({ error: expect.any(Error) as Error });
+    expect(await db.$count(timeEntries)).toBe(0);
+  });
+
+  const added = { startAt: secondsAgo(7200), endAt: secondsAgo(3600) };
+  it.each([
+    ["an entry they add by hand", () => contextOf(zelda, team, "admin"), () => createEntry(added)],
+    ["an entry an admin adds for them", () => contextOf(olga, team, "owner"), () => entryTransaction((writes) => writes.create(added), zelda.id)],
+  ])("%s is not saved", async (_, as, add) => {
+    current.ctx = as();
+    expect(await whileDeleting(add)).toMatchObject({ value: { ok: false, code: "not_found" } });
     expect(await db.$count(timeEntries)).toBe(0);
   });
 
