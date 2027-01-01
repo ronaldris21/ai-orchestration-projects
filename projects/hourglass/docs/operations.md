@@ -564,25 +564,33 @@ in the same file. `<main>` is the main checkout, whose env files are used where 
 
 1. **Before.** `docker inspect -f '{{.Image}}' clockify-<db>-1` equals
    `docker image inspect -f '{{.Id}}' postgres:18-alpine`. If not, stop: this would also be a Postgres update.
-2. **Quiet (`db-test` only).** No deploy, no cd cycle, no CI, no preview: tell the other agents first, pause the cd loop
-   (`pnpm pipeline status` shows a live one on its `cd:` line; `docs/deploy.md`), wait until
+2. **Quiet.** For both databases, pause the cd loop: a development deploy that meets `db-dev` going down fails, and cd
+   doesn't try a failed commit again. `pnpm pipeline status` shows a live loop on its `cd:` line. `pnpm pipeline cd:uninstall`
+   stops only the launchd agent. A loop that a shell wrapper keeps alive: read its pid in `.ai-setup/runs/cd/cd-live.json`, find
+   the wrapper with `ps -o pid,ppid,command`, stop the wrapper first and then the loop (SIGINT), between two passes, and check
+   that both are gone. For `db-test` also: no deploy, no CI, no preview. Tell the other agents first, wait until
    `"$AI_SETUP_ROOT/bin/ai-load-gate" --wait -- true` passes, and check that this prints nothing:
    ```sh
    docker exec clockify-db-test-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select application_name from pg_stat_activity where application_name like '\''hglock %'\''"'
    ```
-3. **Look.** The command of step 4 with `--dry-run` added names `clockify-<db>-1` and nothing else.
+3. **Look.** Run the command of step 4 with `--dry-run` after `up`. Its container lines name `clockify-<db>-1` only (also
+   under a temporary name, `<12 hex>_clockify-<db>-1`). A warning about stopped orphan containers (`clockify-mcp-*`,
+   `clockify-pgmcp-*`) is expected. **Never follow its hint to add `--remove-orphans`, and never add `-y`.** Stop if a
+   container line names another container, if a network or volume line appears, or if it asks to recreate a volume.
 4. **Do.**
    ```sh
-   docker compose --project-directory <main>/projects/hourglass/infra -f <slot>/projects/hourglass/infra/docker-compose.yml \
+   docker compose --project-directory <main>/projects/hourglass/infra \
+     -f <slot>/projects/hourglass/infra/docker-compose.yml -f <slot>/projects/hourglass/infra/docker-compose.app-dev.yml \
      up --detach --no-deps --pull never --timeout 60 --wait <db>
    ```
-   `--timeout 60` matters: a container made before CLK-68 has a stop timeout of 1 s, which can cut Postgres off while it
+   Both files, because with the first alone the running `app-dev` counts as an orphan. `--timeout 60` matters: a container made before CLK-68 has a stop timeout of 1 s, which can cut Postgres off while it
    shuts down.
 5. **After.** `docker inspect -f '{{json .HostConfig.LogConfig}} {{.Config.StopTimeout}}' clockify-<db>-1` prints
    `json-file` with `max-size` 10m and `max-file` 5, and 60. `docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' clockify-<db>-1`
-   prints `clockify_<db>`. `docker logs clockify-<db>-1` has no "not properly shut down". `pnpm mem check` is green, and
-   :3000 (for `db-test`, :3100) answers `/api/health`. Resume the cd loop if step 2 paused it, and note the result in the
-   ticket.
+   prints `clockify_<db>`. `docker logs clockify-<db>-1` has no "not properly shut down". In `pnpm mem check`, run in
+   `<slot>/projects/hourglass`, the lines of `db-dev` and `db-test` say `ok`; `app-prod` can be a MISMATCH until its next
+   production deploy, so don't expect exit 0. :3000 (for `db-test`, :3100) answers `/api/health`. Start the same cd loop
+   again, check the `cd:` line of `pnpm pipeline status`, and note the result in the ticket.
 
 **Back:** revert the commit and do the same steps again (also when `--wait` fails). The data is in the volume either way,
 and the old container's log goes with the old container.
