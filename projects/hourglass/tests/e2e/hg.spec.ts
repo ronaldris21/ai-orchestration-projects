@@ -2,10 +2,10 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { expect, test } from "./fixtures/csp";
+import { expect, SIGNED_OUT, test } from "./fixtures/account";
 import { CI_E2E_SERVER } from "../../scripts/lib/e2e-server";
 import { startStandalone } from "../../scripts/lib/server";
-import { PASSWORD, signUp } from "./helpers";
+import { addPerson, PASSWORD, signInNewPerson } from "./helpers";
 
 const exec = promisify(execFile);
 const PROJECT_ROOT = join(import.meta.dirname, "..", "..");
@@ -31,6 +31,7 @@ function runId(label: string) {
 }
 
 test.describe("desktop: pnpm hg", () => {
+  test.use(SIGNED_OUT); // each test logs in its own person, in the browser or through hg
   test.setTimeout(120_000);
   const runs: string[] = [];
   test.afterAll(() => {
@@ -56,7 +57,7 @@ test.describe("desktop: pnpm hg", () => {
     expect(json.access).toBe("write");
   });
 
-  test("T6: reaches a server configured under a *.localhost name: doctor, a page through the proxy, and a login", async ({ page }) => {
+  test("T6: reaches a server configured under a *.localhost name: doctor, a page through the proxy, and a login", async ({ db }) => {
     const server = await startStandalone({ databaseUrl: process.env.E2E_APP_DATABASE_URL ?? "", ...CI_E2E_SERVER, sharedDatabase: true, host: "hourglass.localhost", quiet: true });
     try {
       const run = runId("named");
@@ -67,7 +68,7 @@ test.describe("desktop: pnpm hg", () => {
       const shown = await hg("goto", "/login", "--then", "snapshot", "--aria");
       expect(shown.json.ok).toBe(true);
       expect((shown.json.steps as { aria?: string }[])[1].aria).toContain('heading "Log in"');
-      const { email } = await signUp(page, { workspace: "Named Sandbox" });
+      const { email } = await addPerson(db, { workspace: "Named Sandbox" });
       const login = await hg("login", "--email", email);
       expect(login.json).toMatchObject({ ok: true, command: "login", email, workspace: "Named Sandbox" });
       expect(login.json.url).toBe(`${server.url}/tracker`);
@@ -105,11 +106,11 @@ test.describe("desktop: pnpm hg", () => {
     expect(readFileSync(path, "utf8")).not.toContain(fieldSecret);
   });
 
-  test("concurrent calls on one session wait for each other and both finish", async ({ page }) => {
+  test("concurrent calls on one session wait for each other and both finish", async ({ db }) => {
     const run = runId("parallel");
     runs.push(run);
     const hg = hgRunner(run);
-    const { email } = await signUp(page, { workspace: "Breaker Sandbox" });
+    const { email } = await addPerson(db, { workspace: "Breaker Sandbox" });
     expect((await hg("login", "--email", email)).json.ok).toBe(true);
     const [a, b] = await Promise.all([hg("goto", "/clients"), hg("goto", "/projects")]);
     expect(a.json).toMatchObject({ ok: true, workspace: "Breaker Sandbox" });
@@ -119,11 +120,11 @@ test.describe("desktop: pnpm hg", () => {
     expect([a.json.url, b.json.url]).toContain(after.json.url);
   });
 
-  test("login, then snapshot, timer state, a chained edit and a screenshot in a sandbox workspace", async ({ page }, testInfo) => {
+  test("login, then snapshot, timer state, a chained edit and a screenshot in a sandbox workspace", async ({ page, db }, testInfo) => {
     const run = runId("sandbox");
     runs.push(run);
     const hg = hgRunner(run);
-    const { email } = await signUp(page, { workspace: "Breaker Sandbox" });
+    const { email } = await signInNewPerson(page, db, { workspace: "Breaker Sandbox" });
 
     const login = await hg("login", "--email", email);
     expect(login.code).toBe(0);
@@ -153,11 +154,11 @@ test.describe("desktop: pnpm hg", () => {
     expect(existsSync(path)).toBe(true);
   });
 
-  test("refuses mutating commands in a customer workspace and allows read-only ones", async ({ page }) => {
+  test("refuses mutating commands in a customer workspace and allows read-only ones", async ({ page, db }) => {
     const run = runId("customer");
     runs.push(run);
     const hg = hgRunner(run);
-    const { email } = await signUp(page, { workspace: "Nomad Dev" });
+    const { email } = await signInNewPerson(page, db, { workspace: "Nomad Dev" });
 
     const login = await hg("login", email);
     expect(login.json).toMatchObject({ ok: true, workspace: "Nomad Dev", customerWorkspace: true });
@@ -194,11 +195,11 @@ test.describe("desktop: pnpm hg", () => {
     await expect(page.getByTestId("settings-workspace-name")).toHaveText("Nomad Dev");
   });
 
-  test("refuses fill on the timer bar's autosaving Description in a customer workspace, and nothing is written", async ({ page }) => {
+  test("refuses fill on the timer bar's autosaving Description in a customer workspace, and nothing is written", async ({ page, db }) => {
     const run = runId("customer-timer");
     runs.push(run);
     const hg = hgRunner(run);
-    const { email } = await signUp(page, { workspace: "Nomad Dev" });
+    const { email } = await signInNewPerson(page, db, { workspace: "Nomad Dev" });
 
     await page.goto("/tracker");
     const bar = page.getByTestId("timer-bar");
@@ -220,12 +221,12 @@ test.describe("desktop: pnpm hg", () => {
     await expect(bar.getByRole("button", { name: "Stop" })).toBeVisible();
   });
 
-  test("invite a member with select, accept it in a second session, then cancel and confirm the remove dialog", async ({ page }) => {
+  test("invite a member with select, accept it in a second session, then cancel and confirm the remove dialog", async ({ db }) => {
     const run = runId("dialog");
     runs.push(run);
     const owner = hgRunner(run);
     const member = hgRunner(run, "b");
-    const { email } = await signUp(page, { workspace: "Breaker Sandbox" });
+    const { email } = await addPerson(db, { workspace: "Breaker Sandbox" });
     expect((await owner("login", "--email", email)).json.ok).toBe(true);
 
     const memberEmail = `member-${Date.now()}@sandbox.hourglass.test`;
@@ -241,13 +242,9 @@ test.describe("desktop: pnpm hg", () => {
     const invitePath = /\/invite\/[\w-]+/.exec(String((invite.json.steps as { aria?: string }[])[5].aria))?.[0];
     expect(invitePath).toBeTruthy();
 
-    const join = await member(
-      "goto", invitePath!,
-      "--then", "click", "--role", "link", "--name", "Create an account to join",
-      "--then", "fill", "--label", "Your name", "--value", "Mem",
-      "--then", "fill", "--label", "Password", "--value", PASSWORD, "--submit",
-      "--then", "click", "--role", "button", "--name", "Accept invite",
-    );
+    await addPerson(db, { name: "Mem", email: memberEmail, workspace: null });
+    expect((await member("login", "--email", memberEmail)).json.ok).toBe(true);
+    const join = await member("goto", invitePath!, "--then", "click", "--role", "button", "--name", "Accept invite");
     expect(join.json).toMatchObject({ ok: true });
     expect((join.json.steps as { workspace: string }[]).at(-1)).toMatchObject({ workspace: "Breaker Sandbox", url: expect.stringMatching(/\/tracker$/) });
 

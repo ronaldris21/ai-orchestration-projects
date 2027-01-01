@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, type Request } from "@playwright/test";
+import { hashPassword } from "better-auth/crypto";
 import type postgres from "postgres";
+import { CREDENTIAL_ID_SUFFIX } from "../../src/db/seed/ids";
 
 export const PASSWORD = "correct-horse-42";
 
@@ -66,7 +68,38 @@ export async function watchFor(page: Page, selector: string) {
   return () => page.evaluate(() => "wasShown" in window);
 }
 
-/** Signs up a brand-new user with their own workspace and waits for the tracker. */
+/**
+ * A new person who can log in with PASSWORD and owns a workspace (none with `workspace: null`, as someone who joins by an
+ * invite has none), at no sign-up: sign-ups are rate limited, and a run has a budget of them (scripts/lib/signup-budget.ts). The account is written the way the seed writes one.
+ */
+export async function addPerson(db: postgres.Sql, opts: { name?: string; email?: string; workspace?: string | null; timezone?: string } = {}) {
+  const email = opts.email ?? uniqueEmail("seeded");
+  const name = opts.name ?? "Test User";
+  const workspace = opts.workspace === undefined ? "Test Workspace" : opts.workspace;
+  // As sign-up does, take the time zone of this run's browser, unless the test sets its own.
+  const timezone = opts.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const userId = crypto.randomUUID();
+  const hash = await hashPassword(PASSWORD);
+  await db.begin(async (tx) => {
+    await tx`insert into "user" (id, name, email, timezone) values (${userId}, ${name}, ${email}, ${timezone})`;
+    await tx`insert into account (id, account_id, provider_id, user_id, password) values (${userId + CREDENTIAL_ID_SUFFIX}, ${userId}, 'credential', ${userId}, ${hash})`;
+    if (workspace === null) return;
+    const [made] = await tx<{ id: string }[]>`insert into workspaces (name) values (${workspace}) returning id`;
+    await tx`insert into workspace_members (workspace_id, user_id, role) values (${made!.id}, ${userId}, 'owner')`;
+  });
+  return { userId, email, name, workspace };
+}
+
+/** A person from addPerson, logged in on `page` and on their tracker. */
+export async function signInNewPerson(page: Page, db: postgres.Sql, opts: Parameters<typeof addPerson>[1] = {}) {
+  const person = await addPerson(db, opts);
+  await page.goto("/login");
+  await logIn(page, person.email);
+  await expect(page).toHaveURL(/\/tracker$/);
+  return person;
+}
+
+/** Signs up a brand-new user with their own workspace and waits for the tracker. Only for tests of signing up: see addPerson. */
 export async function signUp(page: Page, opts: { name?: string; email?: string; workspace?: string } = {}) {
   const email = opts.email ?? uniqueEmail("user");
   const name = opts.name ?? "Test User";
