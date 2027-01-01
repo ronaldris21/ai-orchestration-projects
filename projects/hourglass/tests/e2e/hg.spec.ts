@@ -57,7 +57,7 @@ test.describe("desktop: pnpm hg", () => {
   });
 
   test("T6: reaches a server configured under a *.localhost name: doctor, a page through the proxy, and a login", async ({ page }) => {
-    const server = await startStandalone({ databaseUrl: process.env.E2E_DATABASE_URL ?? "", ...CI_E2E_SERVER, host: "hourglass.localhost", quiet: true });
+    const server = await startStandalone({ databaseUrl: process.env.E2E_APP_DATABASE_URL ?? "", ...CI_E2E_SERVER, host: "hourglass.localhost", quiet: true });
     try {
       const run = runId("named");
       runs.push(run);

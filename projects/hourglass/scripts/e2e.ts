@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import postgres from "postgres";
 import { CREDENTIAL_ID_SUFFIX } from "../src/db/seed/ids";
 import { needsBuild } from "./lib/build-stamp";
+import { serverRoleProblem } from "./lib/app-role";
 import { createMigratedThrowawayDb } from "./lib/db";
 import { PROJECT_ROOT } from "./lib/env";
 import { lastFailedRefusal, runKeepingList } from "./lib/last-failed";
@@ -44,18 +45,23 @@ if (needsBuild(PROJECT_ROOT)) {
 const db = await createMigratedThrowawayDb("ci");
 let code = 1;
 try {
-  const server = await startStandalone({ databaseUrl: db.url, ...CI_E2E_SERVER, quiet: true });
+  const server = await startStandalone({ databaseUrl: db.appUrl, ...CI_E2E_SERVER, quiet: true });
   try {
     console.log(`e2e: server ${server.url}, database ${db.name}`);
     code = runKeepingList(PROJECT_ROOT, args, (env) => {
       const run = spawnSync("playwright", ["test", ...args], {
         cwd: PROJECT_ROOT,
         stdio: "inherit",
-        env: { ...process.env, ...env, E2E_BASE_URL: server.url, E2E_DATABASE_URL: db.url },
+        env: { ...process.env, ...env, E2E_BASE_URL: server.url, E2E_DATABASE_URL: db.url, E2E_APP_DATABASE_URL: db.appUrl },
       });
       return run.status ?? 1;
     });
     await reportSignUps(db.url);
+    const wrongRole = await serverRoleProblem(db.url, server.url, db.appRole);
+    if (wrongRole) {
+      console.error(`e2e: ${wrongRole}`);
+      code ||= 1;
+    }
   } finally {
     await server.stop();
   }

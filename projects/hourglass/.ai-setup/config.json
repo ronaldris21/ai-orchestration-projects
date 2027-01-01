@@ -24,6 +24,7 @@
     "scripts/lib/migrations.ts",
     "scripts/lib/migration-sql.ts",
     "scripts/lib/db.ts",
+    "scripts/lib/app-role.ts",
     "src/db/target-guard.ts",
     "scripts/lib/db-targets.ts",
     "scripts/mcp-postgres.sh",

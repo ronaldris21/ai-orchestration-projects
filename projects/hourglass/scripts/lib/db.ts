@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import postgres from "postgres";
+import { APP_GRANTS, APP_ROLE, type AppGrants, RUN_ROLE_NAME, convergeAppRole, createRunRole, runRoleOf } from "./app-role";
 import { registerCleanup } from "./cleanup";
 import { PROJECT_ROOT, readEnvFile } from "./env";
 import { type AppliedMigration, type ApplyOptions, applyPending } from "./migrate";
@@ -57,8 +58,29 @@ export async function runMigrations(
   }
 }
 
+/**
+ * Migrates a database the app is served from, then makes the app role's grants match their map and proves it (app-role.ts).
+ * It throws when the grants can't be made to match, so a deploy stops before its swap. Everything but the callers listed in
+ * migrate-callers.test.ts migrates through here.
+ */
+export async function migrateDatabase(
+  url: string,
+  opts: Parameters<typeof runMigrations>[1] & { role?: string; grants?: AppGrants } = {},
+): ReturnType<typeof runMigrations> {
+  const result = await runMigrations(url, opts);
+  const sql = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    await convergeAppRole(sql, opts.role ?? APP_ROLE, opts.grants ?? APP_GRANTS);
+  } finally {
+    await sql.end();
+  }
+  return result;
+}
+
 export type ThrowawayKind = "ci" | "preview";
 export type ThrowawayDb = { name: string; url: string; drop: () => Promise<void> };
+/** `url` connects as the owner, for fixtures; `appUrl` as the run's own restricted role, for the app server. */
+export type MigratedThrowawayDb = ThrowawayDb & { appRole: string; appUrl: string };
 
 /** `ci_<epoch ms>_<hex>` / `preview_<epoch ms>_<hex>`. The timestamp lets the sweeper age out orphans. */
 export const THROWAWAY_NAME = /^(ci|preview)_(\d{13})_[0-9a-f]{6}$/;
@@ -104,23 +126,27 @@ export async function createThrowawayDb(kind: ThrowawayKind, tag?: OwnerTag): Pr
   // drop(), and the signal handler must wait for an in-flight drop rather than exit underneath it.
   let dropping: Promise<void> | undefined;
   const drop = () => {
-    dropping ??= withAdmin((sql) => sql.unsafe(`drop database if exists "${name}" with (force)`)).then(() => unregister());
+    dropping ??= withAdmin(async (sql) => {
+      await sql.unsafe(`drop database if exists "${name}" with (force)`);
+      await sql.unsafe(`drop role if exists "${runRoleOf(name)}"`); // its grants went with the database
+    }).then(() => unregister());
     return dropping;
   };
   const unregister = registerCleanup(drop);
   return { name, url: u.toString(), drop };
 }
 
-/** A throwaway database with all migrations applied. */
-export async function createMigratedThrowawayDb(kind: ThrowawayKind, tag?: OwnerTag): Promise<ThrowawayDb> {
+/** A throwaway database with all migrations applied and a login role of its own that has the app's grants. */
+export async function createMigratedThrowawayDb(kind: ThrowawayKind, tag?: OwnerTag): Promise<MigratedThrowawayDb> {
   const db = await createThrowawayDb(kind, tag);
   try {
     await runMigrations(db.url);
+    const { role, url } = await createRunRole(db.url, db.name);
+    return { ...db, appRole: role, appUrl: url };
   } catch (err) {
     await db.drop();
     throw err;
   }
-  return db;
 }
 
 /** Which worktree and branch a preview belongs to, so `preview --stop` can find its own databases and no others. */
@@ -180,7 +206,24 @@ export function sweepDecision(c: SweepCandidate, p: SweepPolicy): "drop" | strin
   return age > p.unownedMaxAgeMs ? "drop" : "no owner record, kept until the unowned cutoff";
 }
 
-export type SweepResult = { dropped: string[]; kept: { name: string; reason: string }[] };
+export type SweepResult = { dropped: string[]; kept: { name: string; reason: string }[]; droppedRoles: string[] };
+
+/**
+ * Drops run roles past the age cutoff whose database is gone: this sweep dropped it, or the process that did died in
+ * between. A role is made after its database, so one without a database never gets one; one statement reads both lists.
+ */
+async function dropOrphanRoles(sql: postgres.Sql, madeBefore: number, only?: readonly string[]): Promise<string[]> {
+  const orphans = await sql<{ rolname: string }[]>`
+    select rolname::text from pg_roles r
+    where rolname ~ ${RUN_ROLE_NAME.source} and not exists (select from pg_database where datname = left(r.rolname, -4))`;
+  const dropped: string[] = [];
+  for (const { rolname } of orphans) {
+    if (Number(/\d{13}/.exec(rolname)?.[0]) >= madeBefore || (only && !only.some((db) => runRoleOf(db) === rolname))) continue;
+    await sql.unsafe(`drop role if exists "${rolname}"`);
+    dropped.push(rolname);
+  }
+  return dropped;
+}
 
 /**
  * Drops orphaned `ci_*` / `preview_*` databases on the testing server (see sweepDecision). A victim is first closed to
@@ -201,7 +244,7 @@ export async function sweepOrphanDbs(
       select d.datname, shobj_description(d.oid, 'pg_database') as comment,
              (select count(*)::int from pg_stat_activity a where a.datname = d.datname) as connections
       from pg_database d where d.datname ~ '^(ci|preview)_'`;
-    const result: SweepResult = { dropped: [], kept: [] };
+    const result: SweepResult = { dropped: [], kept: [], droppedRoles: [] };
     for (const r of rows) {
       if (opts.only && !opts.only.includes(r.datname)) continue;
       const owner = parseOwner(r.comment);
@@ -223,6 +266,8 @@ export async function sweepOrphanDbs(
         result.kept.push({ name: r.datname, reason: `drop aborted: ${err instanceof Error ? err.message : String(err)}` });
       }
     }
+    // A matched sweep (`preview --stop`) may only touch its own databases, so only their roles.
+    result.droppedRoles = await dropOrphanRoles(sql, policy.now - policy.maxAgeMs, opts.match ? result.dropped : opts.only);
     return result;
   });
 }

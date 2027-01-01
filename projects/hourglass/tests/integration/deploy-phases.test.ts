@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { probeAppRole } from "../../scripts/lib/app-role";
 import { registerCleanup } from "../../scripts/lib/cleanup";
 import { type ThrowawayDb, createMigratedThrowawayDb, createThrowawayDb } from "../../scripts/lib/db";
 import { envUrl, testingDbUrl, testingDbUrlInNetwork, withSql } from "../../scripts/lib/deploy/database";
@@ -255,6 +256,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
         expect(code).toBe(0);
         expect(run.out()).toContain("first deploy of stand-in production, declared");
         expect(run.out()).toContain("declared first deploy, so no old app to rehearse");
+        expect(await withSql(empty.url, (sql) => probeAppRole(sql)), "the deploy left the app role matching its map").toEqual([]);
         expect(shaOfImage(await runningImage(app))).toBe(head12);
         expect(lastRecord()).toContain("\tok\t");
       } finally {
