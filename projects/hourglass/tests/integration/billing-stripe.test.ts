@@ -154,7 +154,10 @@ it("S27: the key, the secret, an address, an amount and Stripe's words are in no
   stripeSays({ ...subscription(ADDRESS), id: "sub_2b" });
   await send("evt_foreign");
   await send("evt_shape", event("evt_shape", { type: ADDRESS }));
+  // Unsigned ones get one line a minute, and the tests above have sent some.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 120_000 });
   await post(event("evt_forged"), `t=${now()},v1=${CANARY}`);
+  vi.useRealTimers();
 
   const logged = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
   expect(logged.map((l) => [l.evt, l.code])).toEqual([
