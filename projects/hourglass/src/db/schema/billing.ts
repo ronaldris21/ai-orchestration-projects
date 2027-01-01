@@ -32,6 +32,21 @@ export const billingCheckouts = pgTable(
   ],
 );
 
+/**
+ * The one checkout of a workspace that can still be paid, or was paid and isn't in our copy yet. Closing one deletes its
+ * row here, by `checkout_id`; the row in `billing_checkouts` stays. The primary key keeps the rule, whatever the code does.
+ */
+export const billingOpenCheckouts = pgTable("billing_open_checkouts", {
+  workspaceId: uuid("workspace_id")
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  /** No action on delete: a checkout that is still open can't be removed. */
+  checkoutId: uuid("checkout_id")
+    .notNull()
+    .unique()
+    .references(() => billingCheckouts.id),
+});
+
 export const billingSubscriptionStatus = pgEnum("billing_subscription_status", STATUSES);
 
 /** Gives each question to the provider its number. An answer is kept only if no later question was answered first. */

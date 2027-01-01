@@ -22,7 +22,7 @@ const foreignImports = (code: string, file = `${SERVER}provider.ts`) => importsO
 const PRODUCT_WORD = /hourglass|clockify|timer|tracker|billable|timesheet|time[ _-]?entr/i;
 const PROVIDER_WORD = /stripe|paddle/i;
 const mayNameProvider = (file: string) => file === `${SERVER}settings.ts` || PROVIDER_WORD.test(file.split("/").at(-1) ?? "");
-const TABLE = /\bbilling(Checkouts|Subscriptions|Events)\b|\bbilling_(checkouts|subscriptions|events|sync_seq)\b/;
+const TABLE = /\bbilling(Checkouts|OpenCheckouts|Subscriptions|Events)\b|\bbilling_(checkouts|open_checkouts|subscriptions|events|sync_seq)\b/;
 
 describe("the billing folders know nothing about the product", () => {
   it("finds the files it guards", () => {
@@ -47,7 +47,7 @@ describe("the rest of the app", () => {
   // The workspace purge lists the tables it leaves to the database, each with its reason. It has no query on them.
   it("never names the tables, except as a key in the purge's list", () => {
     const purge = "src/server/workspace-purge.ts";
-    const withoutKeys = (f: string) => (f === purge ? read(f).replace(/^ {2}billing_(checkouts|subscriptions): "[^"\n]+",$/gm, "") : read(f));
+    const withoutKeys = (f: string) => (f === purge ? read(f).replace(/^ {2}billing_(checkouts|open_checkouts|subscriptions): "[^"\n]+",$/gm, "") : read(f));
     expect(outside.filter((f) => !isTest(f) && !f.startsWith("src/db/schema/") && (TABLE.test(withoutKeys(f)) || OWN_TABLE.test(read(f))))).toEqual([]);
   });
 });
@@ -157,7 +157,7 @@ describe("the scans see what they should", () => {
     expect(code).toMatch(OWN_TABLE);
   });
 
-  it.each(["db.select().from(billingSubscriptions)", "sql`delete from billing_events`", "nextval('billing_sync_seq')"])("a table: %s", (code) => {
+  it.each(["db.select().from(billingSubscriptions)", "sql`delete from billing_events`", "tx.delete(billingOpenCheckouts)", "from billing_open_checkouts", "nextval('billing_sync_seq')"])("a table: %s", (code) => {
     expect(code).toMatch(TABLE);
   });
 });

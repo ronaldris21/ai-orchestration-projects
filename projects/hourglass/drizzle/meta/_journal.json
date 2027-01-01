@@ -141,6 +141,13 @@
       "when": 1798796626613,
       "tag": "0019_billing_fake",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798801976393,
+      "tag": "0020_billing_open_checkouts",
+      "breakpoints": true
     }
   ]
 }
