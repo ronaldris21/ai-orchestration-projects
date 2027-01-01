@@ -23,7 +23,7 @@ export function ToolbarRowSkeleton({ testId, date }: { testId?: string; date?: R
 
 function TotalsSkeleton() {
   return (
-    <div data-testid="summary-totals" className="flex h-7 w-full items-center gap-6">
+    <div data-testid="summary-totals" className="flex h-7 w-full items-center gap-6 max-sm:h-11">
       <Skeleton className="h-6 w-28" />
       <Skeleton className="h-5 w-28" />
     </div>
