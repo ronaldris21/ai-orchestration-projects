@@ -28,8 +28,27 @@ async function tabTo(page: Page, names: string[]) {
   }
 }
 
+/** CLK-485: the first Tab lands on the header's logo, a link named Hourglass to `/` with a ring. */
+async function tabToLogo(page: Page, path: string) {
+  await page.goto(path);
+  await page.keyboard.press("Tab");
+  const logo = page.getByRole("banner").getByRole("link", { name: "Hourglass", exact: true });
+  await expect(logo).toBeFocused();
+  await expect(logo).toHaveAttribute("href", "/");
+  expect(await ringed(logo)).toBe(true);
+  return logo;
+}
+
 test("signed in, both pages open and say they are drafts", async ({ page }) => {
   for (const { path, title } of PAGES) await opens(page, path, title);
+});
+
+test("signed in, the header logo leads back to the tracker", async ({ page }) => {
+  for (const { path } of PAGES) {
+    await (await tabToLogo(page, path)).press("Enter");
+    await expect(page).toHaveURL(/\/tracker$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Time tracker");
+  }
 });
 
 test.describe("signed out", () => {
@@ -43,6 +62,24 @@ test.describe("signed out", () => {
       await expect(page.getByText("Run by: Not set yet")).toBeVisible();
     }
   });
+
+  test("the header logo leads to the landing page", async ({ page }) => {
+    for (const { path } of PAGES) {
+      await (await tabToLogo(page, path)).click();
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByRole("heading", { level: 1 })).toContainText("Know where your time went");
+    }
+  });
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    for (const width of [375, 1440]) {
+      test(`the header logo is a named link with a ring at ${width}px (${colorScheme})`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme });
+        await page.setViewportSize({ width, height: 800 });
+        for (const { path } of PAGES) await tabToLogo(page, path);
+      });
+    }
+  }
 
   test("the landing page's footer links to both", async ({ page }) => {
     for (const { title, path } of PAGES) {
