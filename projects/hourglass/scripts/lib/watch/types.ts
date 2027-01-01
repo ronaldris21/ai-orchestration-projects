@@ -45,6 +45,7 @@ export type TopicState = {
   facts: Fact[];
   /** Set while a fault waits for its second pass, and while it is open. */
   firstSeenAt: string | null;
+  /** Open: quiet since when. Waiting for its second pass: set by one quiet pass, and a second one forgets the fault. */
   quietSince: string | null;
   openedAt: string | null;
   toldAt: string | null;

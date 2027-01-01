@@ -116,7 +116,8 @@ function onFault(before: TopicState, reading: FaultReading, now: Date): TopicSta
 }
 
 function onQuiet(t: TopicState, canClose: boolean, now: Date): TopicState {
-  if (!t.open) return { ...t, firstSeenAt: null };
+  // Forgotten only at the second quiet pass in a row: else a fault seen at every other pass would never be told.
+  if (!t.open) return t.quietSince === null ? { ...t, quietSince: now.toISOString() } : { ...t, firstSeenAt: null, quietSince: null };
   const quietSince = t.quietSince ?? now.toISOString();
   const cameBack = t.closedAt !== null && t.openedAt !== null && Date.parse(t.openedAt) - Date.parse(t.closedAt) < REOPEN_MS;
   if (!canClose || age(quietSince, now) < (cameBack ? LONG_QUIET_MS : QUIET_MS)) return { ...t, quietSince };
