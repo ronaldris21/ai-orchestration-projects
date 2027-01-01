@@ -160,3 +160,22 @@ export async function typeDates(page: Page, dates: Record<string, string>) {
   for (const [label, date] of Object.entries(dates)) await dialog.getByLabel(label, { exact: true }).fill(date);
   await dialog.getByLabel(Object.keys(dates).at(-1)!, { exact: true }).press("Enter");
 }
+
+/** A report's export button, whatever it counts. */
+export const exportButton = (page: Page) => page.getByRole("link", { name: /^Export (all )?[\d,]+ (entry|entries|groups?)$/ });
+
+/** Holds every non-prefetch RSC request for a path that `matches` until the returned release is called. */
+export async function holdRsc(page: Page, matches: (pathname: string) => boolean) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => matches(url.pathname),
+    async (route) => {
+      const headers = route.request().headers();
+      if (headers["rsc"] !== "1" || headers["next-router-prefetch"]) return route.continue();
+      await gate;
+      await route.continue().catch(() => {});
+    },
+  );
+  return release;
+}

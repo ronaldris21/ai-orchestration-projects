@@ -28,9 +28,9 @@ const STICKY_END =
 const BAND_FILL = "bg-[color-mix(in_srgb,var(--muted)_50%,var(--card))]";
 const BODY_FILL = "bg-card transition-colors duration-(--duration-fast) group-hover:bg-[color-mix(in_srgb,var(--accent)_50%,var(--card))]";
 
-type Props = { report: WeeklyReport; group: WeeklyGroup; filtered: boolean; fmt: Formatter; grouping: React.ReactNode };
+type Props = { report: WeeklyReport; group: WeeklyGroup; filtered: boolean; fmt: Formatter; grouping: React.ReactNode; action: React.ReactNode };
 
-export function WeeklyGrid({ report, group, filtered, fmt, grouping }: Props) {
+export function WeeklyGrid({ report, group, filtered, fmt, grouping, action }: Props) {
   const empty = report.rows.length === 0;
   // One tree, empty or filled: the grouping controls keep their place in it, so changing them keeps the focus on them
   // even when the answer empties or fills the week.
@@ -39,9 +39,11 @@ export function WeeklyGrid({ report, group, filtered, fmt, grouping }: Props) {
       data-testid={empty ? undefined : "weekly-grid"}
       className={empty ? "flex flex-col gap-3" : "group/days @container overflow-hidden rounded-lg border bg-card shadow-xs"}
     >
-      <div className={empty ? undefined : "flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-3 py-2 sm:px-4"}>
+      <div className={empty ? undefined : "flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-2 sm:px-4"}>
         {empty ? null : <Total seconds={report.totalSeconds} fmt={fmt} />}
-        {grouping}
+        {/* On a phone the export stays beside the total and the grouping takes the next line. */}
+        <div className={empty ? undefined : "flex flex-1 justify-end max-sm:order-last max-sm:basis-full max-sm:justify-start"}>{grouping}</div>
+        {empty ? null : action}
       </div>
       {empty ? <Empty filtered={filtered} /> : <Days report={report} group={group} fmt={fmt} />}
     </ScrollCues>
