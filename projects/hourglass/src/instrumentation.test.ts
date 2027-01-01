@@ -57,3 +57,43 @@ describe("an email setting at boot", () => {
     expect(calls.startMail).toHaveBeenCalledOnce();
   });
 });
+
+describe("the sign-in methods at boot", () => {
+  const product = { methods: { password: false, google: true, emailLink: false }, confirmEmail: true };
+  /** The app with another product's choice, and everything it wrote to stderr. */
+  async function boot(config: object, env: Record<string, string>) {
+    vi.resetModules();
+    vi.doMock("@/config/sign-in", () => ({ SIGN_IN: config }));
+    for (const [name, value] of Object.entries({ GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "", ...env })) vi.stubEnv(name, value);
+    const lines: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((line) => (lines.push(String(line)), true));
+    vi.spyOn(console, "error").mockImplementation((line) => void lines.push(String(line)));
+    const failure = await (await import("./instrumentation")).register().then(() => null, (err: Error) => err.message);
+    vi.doUnmock("@/config/sign-in");
+    return { failure, out: lines.join("\n") };
+  }
+
+  it.each([
+    ["none that works", {}, /GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET/],
+    ["half of Google's settings", { GOOGLE_CLIENT_ID: "canary-id" }, /GOOGLE_CLIENT_SECRET/],
+  ])("%s stops the server, and names the settings without a value", async (_what, env, names) => {
+    const { failure, out } = await boot(product, env);
+    expect(failure).toMatch(names);
+    expect(calls.exitBoot).toHaveBeenCalledOnce();
+    expect(calls.startPurger).not.toHaveBeenCalled();
+    expect(out).toMatch(/refusing to start: /);
+    expect(out).toMatch(names);
+    expect(out).not.toContain("canary");
+  });
+
+  it("a part without its settings is off, with one line that names them", async () => {
+    const { failure, out } = await boot({ methods: { password: true, google: true, emailLink: false }, confirmEmail: true }, {});
+    expect(failure).toBeNull();
+    const off = out.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line.evt === "sign_in_off");
+    expect(off).toEqual([
+      expect.objectContaining({ level: "warn", part: "google", missing: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] }),
+      expect.objectContaining({ level: "warn", part: "confirmEmail", missing: ["EMAIL_TRANSPORT"] }),
+    ]);
+    expect(calls.startPurger).toHaveBeenCalledOnce();
+  });
+});

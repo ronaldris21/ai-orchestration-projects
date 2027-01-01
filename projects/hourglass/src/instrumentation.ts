@@ -4,8 +4,8 @@ import { rateLimitProfile } from "@/lib/rate-limit-profile";
 
 const nodeRuntime = () => process.env.NEXT_RUNTIME === "nodejs";
 
-// Runs once when the server starts. A misconfigured limiter profile, billing or email setting stops the
-// boot instead of serving with weak limits, giving plans away or losing mail.
+// Runs once when the server starts. A misconfigured limiter profile, billing, email or sign-in setting stops the
+// boot instead of serving with weak limits, giving plans away, losing mail or letting nobody in.
 // Next only logs an error thrown here and keeps the process up, so exit explicitly.
 export async function register() {
   if (nodeRuntime()) (await import("./instrumentation-node")).installLogging();
@@ -13,6 +13,7 @@ export async function register() {
     rateLimitProfile(process.env);
     if (nodeRuntime()) await (await import("./instrumentation-node")).checkBilling();
     if (nodeRuntime()) await (await import("./instrumentation-node")).checkMail();
+    if (nodeRuntime()) await (await import("./instrumentation-node")).checkSignIn();
   } catch (err) {
     console.error(`hourglass: refusing to start: ${err instanceof Error ? err.message : String(err)}`);
     if (nodeRuntime()) (await import("./instrumentation-node")).exitBoot();

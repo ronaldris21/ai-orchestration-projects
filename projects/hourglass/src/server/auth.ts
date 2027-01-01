@@ -10,8 +10,10 @@ import { appBaseUrl, sessionCookiePrefix, trustedOrigins } from "@/lib/app-origi
 import * as schema from "@/db/schema";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { passwordChange } from "./auth-password";
+import { signInMethodGuard } from "./auth-routes";
 import { mayOpenSession, refuseDeletedPerson } from "./email-proof";
 import { refuseReservedEmail } from "./reserved-email";
+import { signIn } from "./sign-in-methods";
 
 type UrlEnv = Readonly<Record<string, string | undefined>>;
 
@@ -37,7 +39,7 @@ function createAuth() {
     trustedOrigins: trustedOrigins(base),
     secret: process.env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(getDb(), { provider: "pg", schema }),
-    emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128, autoSignIn: true },
+    emailAndPassword: { enabled: signIn().password.on, minPasswordLength: 8, maxPasswordLength: 128, autoSignIn: true },
     user: {
       additionalFields: {
         timezone: { type: "string", required: false, defaultValue: "UTC", input: true },
@@ -72,7 +74,7 @@ function createAuth() {
     },
     // Our actions delay repeated failed logins per email + IP (src/server/rate-limit.ts); there is no public HTTP surface to limit here.
     rateLimit: { enabled: false },
-    plugins: [passwordChange(), nextCookies()],
+    plugins: [signInMethodGuard(), passwordChange(), nextCookies()],
   });
 }
 

@@ -14,6 +14,12 @@ test("health says that email is all right, and nothing more about it", async ({ 
     .toBe("ok");
 });
 
+test("health says which ways to sign in are on, and names no setting", async ({ request }) => {
+  const res = await request.get("/api/health");
+  expect((await res.json()).signIn).toEqual({ password: "on", google: "off", emailLink: "off", confirmEmail: "on" });
+  expect(await res.text()).not.toMatch(/GOOGLE|EMAIL_/);
+});
+
 test("health reports the last tombstone purge", async ({ request }) => {
   let lastDrainedAt: unknown = null;
   await expect
