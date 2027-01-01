@@ -8,6 +8,12 @@ describe("the plans of this product", () => {
     expect(catalogProblems(CATALOG)).toEqual([]);
   });
 
+  // "Worst to best" decides which of two plans an early customer with a subscription gets, so nothing may come after it.
+  it("has no plan that is better than the early customers'", () => {
+    expect(CATALOG.plans.at(-1)?.key).toBe("early");
+    expect(CATALOG.legacy).toBe("early");
+  });
+
   // Selling starts by setting this date once (CLK-466). After that it may move later, never earlier: a workspace
   // created before it was promised everything for good. Change this line only together with that ticket.
   it("has no start date yet", () => {

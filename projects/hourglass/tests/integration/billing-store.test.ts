@@ -7,7 +7,7 @@ import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import { saveSubscription, subscriptionsOf, takeTicket, type ProviderSubscription } from "@/server/billing";
-import { workspacePlan } from "@/server/plan";
+import { memberLimit, workspacePlan } from "@/server/plan";
 import { createThrowawayDb, MIGRATIONS_DIR, runMigrations, type ThrowawayDb } from "../../scripts/lib/db";
 import { untilBlockedBy } from "./helpers/barrier";
 import { beforeMigration } from "./helpers/migration-fixture";
@@ -30,7 +30,7 @@ beforeAll(async () => {
   } finally {
     before.remove();
   }
-  const [row] = await sql<{ id: string }[]>`insert into workspaces (name, created_at) values (${OLD_CUSTOMER.name}, ${OLD_CUSTOMER.createdAt}) returning id`;
+  const [row] = await sql<{ id: string }[]>`insert into workspaces (name, created_at) values (${OLD_CUSTOMER.name}, ${OLD_CUSTOMER.createdAt.toISOString()}::timestamptz) returning id`;
   oldWorkspace = row!.id;
   expect((await sql`select to_regclass('billing_subscriptions') as t`)[0]!.t).toBeNull();
   await runMigrations(own.url);
@@ -226,7 +226,8 @@ describe("the plan of a workspace", () => {
     expect(await plan(oldWorkspace)).toEqual(EVERYTHING);
     sellingSince("2026-12-05T08:00:01Z");
     expect(await plan(oldWorkspace)).toEqual(EVERYTHING);
-    expect((await sql`select name, created_at from workspaces where id = ${oldWorkspace}`)[0]).toEqual({ name: OLD_CUSTOMER.name, created_at: OLD_CUSTOMER.createdAt });
+    const [row] = await db.select({ name: workspaces.name, createdAt: workspaces.createdAt }).from(workspaces).where(eq(workspaces.id, oldWorkspace));
+    expect(row).toEqual(OLD_CUSTOMER);
   });
 
   it("a workspace made today keeps everything too, until a date is set", async () => {
@@ -254,5 +255,26 @@ describe("the plan of a workspace", () => {
   it("is an error for a workspace that is gone", async () => {
     sellingSince("2026-12-05T08:00:00Z");
     await expect(plan(crypto.randomUUID())).rejects.toThrow("no longer exists");
+    await expect(memberLimit(db, crypto.randomUUID())).rejects.toThrow("no longer exists");
+  });
+
+  it("limits the people of a new one until it pays, also when asked in a transaction", async () => {
+    sellingSince("2026-12-05T08:00:00Z");
+    const ws = await makeWorkspace(new Date("2026-12-05T08:00:00Z"));
+    expect(await db.transaction((tx) => memberLimit(tx, ws))).toBe(2);
+    await save(answer(), ws);
+    expect(await memberLimit(db, ws)).toBeNull();
+  });
+
+  it("an older workspace has no limit, also when its subscriptions can't be read", async () => {
+    sellingSince("2026-12-05T08:00:01Z");
+    const limits = await db.transaction(async (tx) => {
+      await tx.execute("alter table billing_subscriptions rename to billing_subscriptions_gone");
+      const limit = await memberLimit(tx, oldWorkspace);
+      await expect(tx.transaction((inner) => workspacePlan(inner, { id: oldWorkspace }))).rejects.toThrow();
+      await tx.execute("alter table billing_subscriptions_gone rename to billing_subscriptions");
+      return limit;
+    });
+    expect(limits).toBeNull();
   });
 });

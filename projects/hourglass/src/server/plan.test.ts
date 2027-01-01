@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { billingSettings, workspacePlan } from "./plan";
+import { billingSettings, memberLimit, workspacePlan } from "./plan";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -17,6 +17,7 @@ describe("workspacePlan without a provider", () => {
     vi.stubEnv("BILLING_PROVIDER", "");
     const state = await workspacePlan(untouched, { id: "any" });
     expect(state).toMatchObject({ source: "legacy", plan: { key: "early", gives: { maxMembers: null } }, notice: null });
+    expect(await memberLimit(untouched, "any")).toBeNull();
   });
 
   it("asks the database once there is one", async () => {

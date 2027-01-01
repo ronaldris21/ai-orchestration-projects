@@ -8,8 +8,13 @@ const SHARED = "src/lib/billing/";
 const { own, outside } = splitCode([SERVER, SHARED]);
 
 const ALLOWED = /^(server-only|node:(?!process$)[\w/]+|drizzle-orm(\/[\w-]+)*|zod|@\/db\/schema\/billing|@\/lib\/money)$/;
-const foreignImports = (code: string, file = `${SERVER}provider.ts`) =>
-  importsOf(code).filter((i) => !ALLOWED.test(i) && ![SERVER, SHARED].some((folder) => importTarget(i, file).startsWith(folder)));
+/** The shared folder is for client code too, so it can't reach the server's. Nobody inside needs the index: it imports them. */
+function staysInside(spec: string, file: string): boolean {
+  const target = importTarget(spec, file);
+  if (spec.includes("${") || /^src\/server\/billing\/index\b/.test(target)) return false;
+  return target.startsWith(SHARED) || (target.startsWith(SERVER) && file.startsWith(SERVER));
+}
+const foreignImports = (code: string, file = `${SERVER}provider.ts`) => importsOf(code).filter((i) => !ALLOWED.test(i) && !staysInside(i, file));
 const PRODUCT_WORD = /hourglass|clockify|timer|tracker|billable|timesheet|time[ _-]?entr/i;
 const PROVIDER_WORD = /stripe|paddle/i;
 const mayNameProvider = (file: string) => file === `${SERVER}settings.ts` || PROVIDER_WORD.test(file.split("/").at(-1) ?? "");
@@ -55,6 +60,7 @@ describe("the scans see what they should", () => {
     'const a = await import("@/server/auth");',
     "const a = await import(`@/server/${name}`);",
     "const a = await import(name);",
+    "const a = await import(`./${name}`);",
     "const a = require('next/server');",
     'import {\n  a,\n} from "next/headers";',
   ])("a foreign import: %s", (code) => {
@@ -86,6 +92,10 @@ describe("the scans see what they should", () => {
     [`${SERVER}provider.ts`, "../billing-notes", false],
     [`${SERVER}providers/fake.ts`, "../../auth", false],
     [`${SERVER}providers/fake.ts`, "..", false],
+    [`${SERVER}providers/fake.ts`, "../index", false],
+    [`${SHARED}plan.ts`, "./types", true],
+    [`${SHARED}plan.ts`, "@/server/billing/store", false],
+    [`${SHARED}plan.ts`, "../../server/billing/store", false],
     [`${SERVER}providers/fake.ts`, "@/server/billing", false],
   ])("in %s, %s is allowed: %s", (file, spec, allowed) => {
     expect(foreignImports(`import { a } from "${spec}";`, file)).toEqual(allowed ? [] : [spec]);
