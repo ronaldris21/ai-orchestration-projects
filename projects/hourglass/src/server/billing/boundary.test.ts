@@ -8,8 +8,9 @@ const SHARED = "src/lib/billing/";
 const { own, outside } = splitCode([SERVER, SHARED]);
 
 const ALLOWED = /^(server-only|node:(?!process$)[\w/]+|drizzle-orm(\/[\w-]+)*|zod|@\/db\/schema\/billing|@\/lib\/money)$/;
-const foreignImports = (code: string, file = `${SERVER}provider.ts`) =>
-  importsOf(code).filter((i) => !ALLOWED.test(i) && ![SERVER, SHARED].some((folder) => importTarget(i, file).startsWith(folder)));
+const INDEX = /^src\/server\/billing\/(index(\.\w+)?)?$/;
+const isOwn = (target: string) => !INDEX.test(target) && [SERVER, SHARED].some((folder) => target.startsWith(folder));
+const foreignImports = (code: string, file = `${SERVER}provider.ts`) => importsOf(code).filter((i) => !ALLOWED.test(i) && !isOwn(importTarget(i, file)));
 const PRODUCT_WORD = /hourglass|clockify|timer|tracker|billable|timesheet|time[ _-]?entr/i;
 const PROVIDER_WORD = /stripe|paddle/i;
 const mayNameProvider = (file: string) => file === `${SERVER}settings.ts` || PROVIDER_WORD.test(file.split("/").at(-1) ?? "");
@@ -86,7 +87,12 @@ describe("the scans see what they should", () => {
     [`${SERVER}provider.ts`, "../billing-notes", false],
     [`${SERVER}providers/fake.ts`, "../../auth", false],
     [`${SERVER}providers/fake.ts`, "..", false],
+    [`${SERVER}providers/fake.ts`, "../", false],
+    [`${SERVER}providers/fake.ts`, "../index", false],
+    [`${SERVER}providers/fake.ts`, "../index.ts", false],
     [`${SERVER}providers/fake.ts`, "@/server/billing", false],
+    [`${SERVER}providers/fake.ts`, "@/server/billing/index", false],
+    [`${SERVER}provider.ts`, "./index", false],
   ])("in %s, %s is allowed: %s", (file, spec, allowed) => {
     expect(foreignImports(`import { a } from "${spec}";`, file)).toEqual(allowed ? [] : [spec]);
   });

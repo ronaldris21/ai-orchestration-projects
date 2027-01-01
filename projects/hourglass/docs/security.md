@@ -87,6 +87,25 @@ Rule: a change to rates, the currency or the workspace name is judged by the rol
 | a person's rate | It crosses a role change on the same two people and they deadlock | Both membership rows are locked in one statement ordered by `user_id` | `settings-role.test.ts` "in user_id order" (both directions) |
 | any change | A new function trusts the role read at the start of the request | It fails the unit check unless listed with its reason | `tests/unit/current-role.test.ts` |
 
+## Stripe (CLK-462)
+
+Rule: an event counts only when Stripe signed its exact bytes with our secret in the last 5 minutes, and even then it only says which subscription to ask about. What Stripe answers counts only in the documented shape and in the mode (test or live) of our settings. The adapter is `src/server/billing/providers/stripe*.ts`.
+
+| area | threat | control | test (`src/server/billing/providers/`) |
+|---|---|---|---|
+| event | A forged or changed event | HMAC-SHA256 over the time and the raw bytes, compared in constant time. Nothing is parsed before | `stripe-webhook.test.ts` "the signature", with values made by the `openssl` command; "parses nothing before the check" |
+| event | A real event is sent again later | 300 s in both directions; the time is part of what is signed | "s after it was signed"; "a newer time in the header" |
+| event | A weaker signature scheme is accepted | Only `v1` counts | "doesn't count" |
+| event | Events are lost while the secret is changed | Any of several `v1` may match | "accepts one of several v1" |
+| event | A real event in a shape we don't know is dropped in silence | An error in our log, not a refusal as if it weren't signed. Stripe sends it again either way, as after every answer but a 2xx | "signed, but …" |
+| event, answer | Test data reaches production, or the other way round | `livemode` is compared in every event and every answer; the key's prefix at the boot | "the other mode", both ways; `settings.test.ts` |
+| answer | Stripe changes a field or a status and somebody gets or loses a plan | The version is pinned, every answer is checked with zod, an unknown status is an error | `stripe.test.ts` "refuses …" |
+| key | A live key lies in an environment where money isn't real, unused and unnoticed | Outside production a live key stops the boot whatever `BILLING_PROVIDER` says. In production with billing off it doesn't: that is the emergency switch | `settings.test.ts` "a live key" |
+| request | The key is sent to another host | The host is a constant, and a redirect is an error | `stripe-http.test.ts` "follows no redirect" (real servers) |
+| request | An id from outside changes the address of a request | An id must look like one before it becomes part of a path | `stripe.test.ts` "asks nothing for an id like" |
+| key | The key leaks and does more than we need | A restricted key (`docs/operations.md`, "Turning Stripe on") | the owner's step |
+| logs | A key, an address or Stripe's own text in a log or an error | Errors have a code from a closed list and no `cause`; the adapter logs nothing | `stripe.test.ts` "S27", with canaries |
+
 ## Deleting a workspace (CLK-444)
 
 Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Nothing in the app sets the date yet.
