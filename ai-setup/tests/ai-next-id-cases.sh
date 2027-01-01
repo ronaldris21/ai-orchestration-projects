@@ -110,6 +110,29 @@ check "ai-next-id still counts the superseded file's number" CLK-86 "$("$bin/ai-
 "$bin/ai-next-id" "$tmp/does-not-exist" >/dev/null 2>&1; check "a mistyped tickets dir is an error, not created" 2 $?
 [ ! -e "$tmp/does-not-exist" ] && ok "mistyped dir not created" || bad "mistyped dir was created"
 
+# Without a tickets dir the tracker is the current folder's; AI_SETUP_TICKETS naming another project's is refused.
+# repo <name> <prefix>: a git repository that holds one project; prints its path, resolved.
+repo() { git init -q "$tmp/$1"; mkdir -p "$tmp/$1/.ai-setup" "$tmp/$1/src"; echo "{\"ticketPrefix\":\"$2\"}" > "$tmp/$1/.ai-setup/config.json"; (cd "$tmp/$1" && pwd -P); }
+# from <folder> <AI_SETUP_TICKETS or -> <ai-next-id args...>: sets $out and $rc.
+from() { local d=$1 e=$2; shift 2
+  out=$(cd "$d" && unset AI_SETUP_TICKETS AI_SETUP_PROJECT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE && { [ "$e" = - ] || export AI_SETUP_TICKETS="$e"; } && "$bin/ai-next-id" "$@" 2>&1); rc=$?; }
+a=$(repo here AA); b=$(repo there BB); at=$a/.ai-setup/tickets bt=$b/.ai-setup/tickets; mkdir -p "$at" "$bt"
+from "$a/src" - "" one; check "an empty tickets dir: the current folder's tracker" "0 AA-1" "$rc $out"
+from "$a" -; check "no argument at all: the same, slug reserved" "0 AA-2" "$rc $out"
+[ -f "$at/AA-2-reserved.md" ] && ok "reserved in the current folder's tracker" || bad "AA-2 is not in $at"
+for args in "$bt" ""; do
+  from "$a" "$bt" "$args" x; label="AI_SETUP_TICKETS of another project, argument '${args:+its value}'"
+  check "$label: refused" 2 "$rc"
+  [[ "$out" == *"$bt"* && "$out" == *"$at"* ]] && ok "$label: both trackers are named" || bad "$label: '$out'"
+done
+check "nothing was reserved by a refusal" "2 0" "$(ls "$at" | grep -c .) $(ls "$bt" | grep -c .)"
+from "$a" "$bt" "$at" y; check "the current folder's tracker by path is accepted" "0 AA-3" "$rc $out"
+from "$a" "$at" "$at" z; check "AI_SETUP_TICKETS of the current project is accepted" "0 AA-4" "$rc $out"
+mkdir "$tmp/outside"
+from "$tmp/outside" "$bt" "$bt" w; check "outside any project the given tracker is used, as before" "0 BB-1" "$rc $out"
+from "$tmp/outside" - "" v; check "outside any project and without a tracker: exit 2" 2 "$rc"
+[[ "$out" == *"project folder"* ]] && ok "and it says where to run it" || bad "message: '$out'"
+
 if command -v jq >/dev/null; then
 # The hook fails open: only exit 1 with a reason denies.
 t=$(project fo CLK); touch "$t/CLK-5-a.md"
