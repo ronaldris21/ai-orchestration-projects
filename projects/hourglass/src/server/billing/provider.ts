@@ -38,9 +38,26 @@ export type Provider = {
   readWebhook(body: Uint8Array, headers: Headers, now: Date): WebhookEvent | null;
 };
 
-/** `code` is ours, never the provider's words: they can hold an address or a key. */
+const HTTP_STATUSES = [400, 401, 402, 403, 404, 409, 424, 429, 500, 502, 503, 504] as const;
+
+/**
+ * Everything that can go wrong, in our words.
+ * - `timeout`, `network`: no answer. It may have been done all the same.
+ * - `http-…`: refused, by the status of the answer. `http-409` and `http-429` are "busy, later".
+ * - `bad-answer`: an answer or a signed event without the documented shape.
+ * - `wrong-mode`: test data where money is real, or the other way round.
+ * - `bad-id`: an id that doesn't look like one, so nothing was asked.
+ */
+export type ProviderErrorCode = "timeout" | "network" | "bad-answer" | "wrong-mode" | "bad-id" | `http-${(typeof HTTP_STATUSES)[number]}` | "http-other";
+
+export function httpCode(status: number): ProviderErrorCode {
+  const known = HTTP_STATUSES.find((s) => s === status);
+  return known ? `http-${known}` : "http-other";
+}
+
+/** `code` is ours, never the provider's words: they can hold an address or a key. So there is no `cause` either. */
 export class ProviderError extends Error {
-  constructor(readonly code: string) {
+  constructor(readonly code: ProviderErrorCode) {
     super(`The payment provider failed: ${code}`);
     this.name = "ProviderError";
   }

@@ -160,7 +160,8 @@ describe("the event", () => {
   ])("signed, but %s: an error in our words", (_, body) => {
     const error = thrown(() => readSigned(body));
     expect(error).toBeInstanceOf(ProviderError);
-    expect(error).toMatchObject({ code: "bad-answer", cause: undefined });
+    expect(error).toMatchObject({ code: "bad-answer" });
+    expect(error).not.toHaveProperty("cause");
     expect(`${(error as Error).stack}`).not.toContain("canary7f3a");
   });
 
