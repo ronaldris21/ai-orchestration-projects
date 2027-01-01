@@ -106,10 +106,11 @@ describe("judge: no storms", () => {
     expect(w.told.map((n) => n.minute)).toEqual([0, DAY]);
   });
 
-  it("stays quiet about a fault that shows at every other pass", () => {
+  it("tells a fault that shows at every other pass, then as reminders", () => {
     const w = watch();
     w.every(0, DAY, (i) => [i % 2 === 0 ? fault() : ok()]);
-    expect(w.told).toEqual([]);
+    expect(w.kinds()).toEqual(["opened", "still", "still", "still", "still", "still"]);
+    expect(w.told.map((n) => n.minute)).toEqual([10, 250, 490, 730, 970, 1210]);
   });
 
   it("tells a look fault that flips at every pass at most twice a day", () => {
@@ -118,12 +119,16 @@ describe("judge: no storms", () => {
     expect(w.kinds()).toEqual(["opened"]);
   });
 
-  it("says nothing about a short swap", () => {
+  it("says nothing about one short swap, and forgets it at the second quiet pass in a row", () => {
     const w = watch();
     w.pass(0, fault());
     w.pass(5, ok());
-    w.pass(10, fault());
-    w.pass(15, ok());
+    expect(w.topic()).toMatchObject({ open: false });
+    w.pass(10, ok());
+    expect(w.topic()).toBeUndefined();
+    w.pass(15, fault());
+    w.pass(20, ok());
+    w.pass(25, ok());
     expect(w.told).toEqual([]);
   });
 
