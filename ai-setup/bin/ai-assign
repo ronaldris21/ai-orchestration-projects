@@ -33,7 +33,8 @@ fi
 # A high-risk ticket needs an approved plan before a builder takes it (same rule ai-fresh-base enforces later).
 refuse() { echo "ai-assign: $id$*" >&2; exit 1; }
 if ! ai_plan_approved "$f"; then
-  (cd "$dir" && bounded_fetch dev) || echo "ai-assign: cannot fetch dev; grading with origin/dev as last fetched" >&2
+  read -r tips _ <<<"$(ai_tips "$dir")"; [ "$tips" = refs/heads/ ] || tips=origin/
+  [ "$tips" = refs/heads/ ] || (cd "$dir" && bounded_fetch dev) || echo "ai-assign: cannot fetch dev; grading with origin/dev as last fetched" >&2
   out=$("$(dirname "$0")/ai-risk" "$f" 2>&1) || true
   case ${out%%$'\n'*} in
     normal) ;;
@@ -41,7 +42,7 @@ if ! ai_plan_approved "$f"; then
     *) refuse ": ai-risk gave no verdict, so it is not assigned: ${out//$'\n'/ }" ;;
   esac
   # No diff exists yet, so "normal" is worth only as much as touches: is precise.
-  paths=$(ai_risk_paths "$dir") || refuse ": cannot read riskPaths from origin/dev"
+  paths=$(ai_risk_paths "$dir") || refuse ": cannot read riskPaths from ${tips}dev"
   items=$(ai_touches "$f")
   [ -n "$items" ] || refuse ": touches: is empty. Name the files in touches:"
   while IFS= read -r item; do

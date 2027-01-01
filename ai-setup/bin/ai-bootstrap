@@ -2,8 +2,13 @@
 # Usage: ai-bootstrap [project-dir]   (default: current dir)
 # Copies ai-setup templates into a project folder and creates the shared folders. It never overwrites: a file that is
 # there is kept, and only lines or whole sections it lacks are appended. A second run changes nothing.
+# Exit 2, with nothing written: the folder's own name holds more than A-Za-z0-9._- (it goes into rule files and commands).
 set -euo pipefail
-proj="${1:-.}"; mkdir -p "$proj"; proj=$(cd "$proj" && pwd -P)
+proj="${1:-.}"
+good_name() { local LC_ALL=C; [[ ${1##*/} =~ ^[A-Za-z0-9._-]+$ ]] && return
+  printf 'ai-bootstrap: the project folder is called %q. Use only A-Za-z0-9._- in its name.\n' "${1##*/}" >&2; exit 2; }
+good_name "${proj%"${proj##*[!/]}"}"
+mkdir -p "$proj"; proj=$(cd "$proj" && pwd -P); good_name "$proj"
 root=$(git -C "$proj" rev-parse --show-toplevel)
 rel=$(git -C "$proj" rev-parse --show-prefix) # "" at the repository root, else "projects/<name>/"
 tpl="$(cd "$(dirname "$0")/.." && pwd)/templates" # this script's own, whatever AI_SETUP_ROOT says
@@ -20,7 +25,12 @@ section() { local md="$proj/CLAUDE.md" title; IFS= read -r title < "$tpl/$1"
 copy CLAUDE.md    CLAUDE.md
 section claude-environments.md
 section claude-enforcers.md
-copy config.json  .ai-setup/config.json
+remotes=$(git -C "$proj" remote)
+if [ -n "$remotes" ] || [ -e "$proj/.ai-setup/config.json" ]; then copy config.json .ai-setup/config.json
+else # the key tells the gates to read the local dev branch (ai_tips in _ai-lib.sh)
+  mkdir -p "$proj/.ai-setup"; { printf '{\n  "remote": "none",\n'; tail -n +2 "$tpl/config.json"; } > "$proj/.ai-setup/config.json"
+  echo 'add   .ai-setup/config.json, with "remote": "none"'
+fi
 copy classes.tsv  .ai-setup/classes.tsv
 # The rules, once per project at the repository root, with every paths: glob under the project's folder.
 under=$(printf '%s' "$rel" | sed 's/[&|\\]/\\&/g')

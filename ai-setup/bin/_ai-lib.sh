@@ -84,13 +84,66 @@ bounded_fetch() {
   return $rc
 }
 
-# Risk (ai-risk, ai-assign, ai-sync-tooling). The list is the one on origin/dev as last fetched: never the checkout's,
-# never the branch's own, never an older one on the PR's base.
-# ai_base_config <folder inside .ai-setup> -> that project's config.json at refs/remotes/origin/dev.
+# ai_tips <folder> -> one line, the prefix of the branches that the gates read in that folder's repository: "refs/heads/"
+# in a project without a remote, else "origin/ <why it is not local; empty when a remote is listed>". Always exit 0. Every
+# caller takes any other answer, an empty one too, for origin/:
+#   read -r tips why <<<"$(ai_tips "$dir")"; [ "$tips" = refs/heads/ ] || tips=origin/
+# Local is a fact of the committed history, so that removing a remote never turns it on. All of these must hold:
+#   a. git lists no remote;
+#   b. nothing is under refs/remotes/;
+#   c. the git folder is <main>/.git, no other repository is around <main> or around the folder, and no file cuts the history;
+#   d. every version of every .ai-setup/config.json on any ref says "remote": "none" (ai-bootstrap writes it), and there is one.
+# git and jq come from a fixed PATH with an empty environment: no variable and no option asks for the local answer.
+ai_tips() (
+  set +e; set -o pipefail; unset CDPATH
+  fixed() { /usr/bin/env -i PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin HOME=/var/empty GIT_NO_REPLACE_OBJECTS=1 "$@" 2>/dev/null; }
+  # The commit graph caches each commit's parents, so it is not asked.
+  repo() { fixed git -c core.commitGraph=false -C "$here" "$@"; }
+  no() { local why="$*"; printf 'origin/ %s\n' "${why//$'\n'/ }"; exit 0; }
+  here=$(cd "$1" 2>/dev/null && pwd -P) || no "there is no folder $1"
+  found=$(repo remote) || no "git cannot list the remotes of $here"
+  [ -z "$found" ] || no
+  found=$(repo for-each-ref --count=1 --format='%(refname)' refs/remotes) || no "git cannot list the refs"
+  [ -z "$found" ] || no "no remote is listed, but $found is left of one"
+  common=$(repo rev-parse --path-format=absolute --git-common-dir) && [ "${common##*/}" = .git ] && main=$(cd "${common%/.git}" && pwd -P) ||
+    no "no remote is listed, but the git folder is not <checkout>/.git"
+  for file in shallow info/grafts; do [ ! -e "$common/$file" ] || no "no remote is listed, but .git/$file cuts the history"; done
+  for dir in "$here" "$main"; do
+    own=""
+    while :; do
+      if [ -e "$dir/.git" ]; then
+        [ -z "$own" ] || [ "$dir" = "$main" ] || no "no remote is listed, but this is inside another repository, $dir"
+        own=1
+      fi
+      [ -n "$dir" ] || break
+      dir=${dir%/*}
+    done
+  done
+  # Both sides of every change, against each parent, at any path: a version counts wherever the project's folder was then.
+  versions=$(repo rev-list --all | repo diff-tree --stdin -r --root -m --no-renames --no-relative --no-commit-id --raw --no-abbrev \
+    -- ':(top,glob)**/.ai-setup/config.json' | fixed awk '{ for (i = 3; i <= 4; i++) if ($i !~ /^0+$/ && !seen[$i]++) print $i }') ||
+    no "no remote is listed, but git cannot read the history"
+  [ -n "$versions" ] || no "no remote is listed, but no .ai-setup/config.json is committed"
+  while IFS= read -r blob; do
+    repo cat-file blob "$blob" | fixed jq -es 'length == 1 and (.[0] | type == "object" and .remote == "none")' >/dev/null ||
+      no "no remote is listed, but a version of config.json was committed without \"remote\": \"none\": git log --all --find-object=$blob"
+  done <<<"$versions"
+  echo refs/heads/
+)
+
+# Risk (ai-risk, ai-assign, ai-sync-tooling). The list is the one on origin/dev as last fetched, or on the local dev of a
+# project without a remote (ai_tips): never the checkout's, never the branch's own, never an older one on the PR's base.
+# ai_base_config <folder inside .ai-setup> -> that project's config.json there.
 ai_base_config() (
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
   rel=$(git -C "$1" rev-parse --show-prefix) || exit 1
-  git -C "$1" show "refs/remotes/origin/dev:${rel%.ai-setup/*}.ai-setup/config.json"
+  read -r tips why <<<"$(ai_tips "$1")"; ref=refs/remotes/origin/dev
+  [ "$tips" != refs/heads/ ] || ref=refs/heads/dev
+  cfg=$(git -C "$1" show "$ref:${rel%.ai-setup/*}.ai-setup/config.json") || { [ -z "$why" ] || echo "($why)" >&2; exit 1; }
+  if [ "$ref" != refs/heads/dev ] && jq -e '.remote == "none"' <<<"$cfg" >/dev/null 2>&1; then
+    echo 'config.json there says "remote": "none", and this project has or had a remote: remove that key on dev' >&2; exit 1
+  fi
+  printf '%s\n' "$cfg"
 )
 # ai_risk_paths <folder inside .ai-setup> -> riskPaths, one entry per line; fails unless it is a list of non-empty strings
 # with at least one.
