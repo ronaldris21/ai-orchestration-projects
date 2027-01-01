@@ -152,6 +152,7 @@ async function planRefs(
   return { ok: true, set: { billable, ...(changed ? { projectId: patch.projectId } : {}) }, tagIds };
 }
 
+/** A transaction whose project or tag foreign-key failures come back as results (see refGuarded). */
 function refTransaction<R>(db: Db, fn: (tx: Tx) => Promise<R>): Promise<R | EntryResult<never>> {
   return refGuarded(() => db.transaction(fn));
 }
@@ -509,8 +510,9 @@ async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInp
 /**
  * Changes description, billable, start, end, project or tags of an entry the caller may act on. Setting an end on a
  * running timer stops it. A running timer's start can't move into the future or more than 999 hours back. A project
- * or tags left out stay as they are; `projectId: null` clears the project. A start or end change that makes the
- * entry overlap another of its owner's is not saved until the patch carries `confirmed: true` (`NeedsConfirmation`).
+ * or tags left out stay as they are; `projectId: null` clears the project, and `tags` names only what to add and remove.
+ * A start or end change that makes the entry overlap another of its owner's is not saved until the patch carries
+ * `confirmed: true` (`NeedsConfirmation`).
  */
 export async function updateEntry(id: string, patch: UpdateEntryPatch & { confirmed: true }): Promise<EntryResult<TimeEntry>>;
 export async function updateEntry(id: string, patch: UpdateEntryPatch): Promise<EntryResult<TimeEntry> | NeedsConfirmation>;

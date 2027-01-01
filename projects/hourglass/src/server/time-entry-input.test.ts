@@ -149,7 +149,7 @@ describe("project and tags in the inputs", () => {
     expect(runningTimerPatch.parse({ tags: { add: [], remove: [TAG_A] } })).toEqual({ tags: { add: [], remove: [TAG_A] } });
   });
 
-  it("leaves projectId and tagIds alone in a patch that doesn't send them (undefined means unchanged)", () => {
+  it("leaves projectId and tags alone in a patch that doesn't send them (undefined means unchanged)", () => {
     const v = updateEntryPatch.parse({ description: "x" });
     expect(v.projectId).toBeUndefined();
     expect(v.tags).toBeUndefined();

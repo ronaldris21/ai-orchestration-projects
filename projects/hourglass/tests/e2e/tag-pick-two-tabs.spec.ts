@@ -8,13 +8,13 @@ import { addEntry, theRow } from "./fixtures/stale";
 const savedTags = async (db: postgres.Sql, workspace: Workspace) =>
   (await db<{ name: string }[]>`select t.name from time_entry_tags l join tags t on t.id = l.tag_id where l.workspace_id = ${workspace.id} order by t.name`).map((r) => r.name);
 
-/** An entry tagged "Design", finished or a running timer, beside the unused tag "Urgent". */
-async function seed(db: postgres.Sql, workspace: Workspace, running: boolean) {
+/** The tags "Design" and "Urgent", and a finished entry or a running timer that has "Design" when `tagged`. */
+async function seed(db: postgres.Sql, workspace: Workspace, { running, tagged }: { running: boolean; tagged: boolean }) {
   const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
   const entry = await addEntry(db, workspace, "Review", hoursAgo(2), running ? null : hoursAgo(1));
   const tags = await db<{ id: string; name: string }[]>`insert into tags (workspace_id, name) values (${workspace.id}, 'Design'), (${workspace.id}, 'Urgent') returning id, name`;
   const design = tags.find((t) => t.name === "Design")!;
-  await db`insert into time_entry_tags (time_entry_id, tag_id, workspace_id) values (${entry}, ${design.id}, ${workspace.id})`;
+  if (tagged) await db`insert into time_entry_tags (time_entry_id, tag_id, workspace_id) values (${entry}, ${design.id}, ${workspace.id})`;
 }
 
 const picker = (place: Locator) => place.getByTestId("tag-picker");
@@ -39,8 +39,7 @@ const picks = [
 for (const { where, running, place } of places) {
   for (const { name, own, tag, kept } of picks) {
     test(`${name} on ${where} keeps the tag another tab added (CLK-433)`, async ({ page, browser, db, workspace }) => {
-      await seed(db, workspace, running);
-      if (!own) await db`delete from time_entry_tags where workspace_id = ${workspace.id}`;
+      await seed(db, workspace, { running, tagged: own });
       const before = own ? "Tags: Design. Change" : "Tags: none. Choose";
 
       // This tab's clock stops, so that the timer bar's read every 5 s can't come before its pick.
