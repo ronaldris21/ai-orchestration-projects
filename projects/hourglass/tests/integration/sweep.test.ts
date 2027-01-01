@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 import { type DbOwner, type ThrowawayDb, createThrowawayDb, sweepOrphanDbs } from "../../scripts/lib/db";
@@ -85,4 +86,23 @@ describe("orphan sweep and a reused owner pid (CLK-173)", () => {
     expect(await exists(reused.name)).toBe(false);
     expect(await exists(genuine.name)).toBe(true);
   }, 225_000);
+});
+
+describe("orphan sweep and run roles (CLK-85)", () => {
+  it("drops an old role whose database is gone, and keeps one that is young or whose database exists", async () => {
+    const live = await fresh();
+    const hex = randomBytes(3).toString("hex");
+    const gone = `ci_${Date.now() - 3 * 3600_000}_${hex}`;
+    const young = `ci_${Date.now()}_${hex}`;
+    const names = [live.name, gone, young];
+    for (const name of names) await admin.unsafe(`create role "${name}_app" login`);
+    try {
+      const result = await sweepOrphanDbs({ only: names });
+      expect(result).toMatchObject({ dropped: [], droppedRoles: [`${gone}_app`] });
+      const kept = await admin<{ rolname: string }[]>`select rolname::text from pg_roles where rolname in ${admin(names.map((n) => `${n}_app`))}`;
+      expect(kept.map((r) => r.rolname).sort()).toEqual([`${live.name}_app`, `${young}_app`].sort());
+    } finally {
+      for (const name of names) await admin.unsafe(`drop role if exists "${name}_app"`);
+    }
+  });
 });

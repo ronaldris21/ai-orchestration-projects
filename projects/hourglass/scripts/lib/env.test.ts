@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loopbackDatabaseUrl, maskSecrets, migrationBlockedReason } from "./env";
+import { loopbackDatabaseUrl, maskSecrets, migrationBlockedReason, registerSecret } from "./env";
 
 describe("maskSecrets", () => {
   it("hides the password in postgres URLs", () => {
@@ -15,6 +15,13 @@ describe("maskSecrets", () => {
 
   it("hides known secret values wherever they appear", () => {
     expect(maskSecrets("token=abcdef123456 end", ["abcdef123456"])).toBe("token=*** end");
+  });
+
+  it("hides a secret made at run time once it is registered", () => {
+    const made = "0f".repeat(32);
+    expect(maskSecrets(`role password ${made}`)).toContain(made);
+    registerSecret(made);
+    expect(maskSecrets(`role password ${made}, url postgres://r:${made}@h/d`)).toBe("role password ***, url postgres://r:***@h/d");
   });
 });
 
