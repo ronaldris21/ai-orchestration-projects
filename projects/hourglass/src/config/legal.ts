@@ -75,7 +75,7 @@ const KEPT: LegalRow[] = [
     kept: "The Undo button shows for 6 seconds. A copy is kept for 60 seconds, then removed from the database within 5 minutes while the app is running. Earlier backup copies still hold it.",
   },
   {
-    // INVITE_TTL_MS, revokeInvite and revokeInvitesFor: src/server/members.ts.
+    // INVITE_TTL_MS, revokeInvite and revokeInvitesFor: src/server/invites.ts.
     what: "Email addresses that are invited to a workspace",
     why: "To let that person join",
     kept: "The link works for 7 days. Revoking a pending invite removes it. The records of accepted and expired invites stay.",
@@ -118,7 +118,7 @@ const SEEN_BY: string[] = [
   "Everyone in a workspace can see the names and email addresses of its members, and its projects, clients and tags.",
   // accessible(): src/server/time-entries.ts; src/server/reports.ts; src/server/rates.ts.
   "Owners and admins can see, change and delete the time every member records there, and set billing rates. A member sees only their own time.",
-  // previewInvite: src/server/members.ts.
+  // previewInvite: src/server/invites.ts.
   "Anyone who has an invite link can see the name of the workspace and the address the invite is for.",
   // src/db/schema/index.ts: no column is hidden from whoever holds the database.
   "Whoever runs the service can read the database and its backup copies.",

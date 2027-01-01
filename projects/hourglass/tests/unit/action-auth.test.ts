@@ -98,7 +98,7 @@ describe("the server action and route walk", { timeout: 120_000 }, () => {
     "src/app/plant/actions.ts": `"use server";
       import { headers } from "next/headers";
       import { getContext as who, getSession } from "@/server/context";
-      import { listInvites } from "@/server/members";
+      import { listInvites } from "@/server/invites";
       import { restoreEntry } from "@/server/time-entries";
       const wrap = <T,>(fn: T) => fn;
       const getContext = async () => ({});

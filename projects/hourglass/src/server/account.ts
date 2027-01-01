@@ -6,8 +6,9 @@ import { getDb } from "@/db/client";
 import { session as sessionTable, user } from "@/db/schema";
 import type { Preferences } from "@/lib/format";
 import type { Session } from "./context";
+import { acceptInvite } from "./invites";
 import { rememberWorkspace } from "./last-workspace";
-import { acceptInvite, type Result } from "./members";
+import type { Result } from "./members";
 import { createWorkspace, listMemberships } from "./workspaces";
 
 async function setActiveWorkspace(s: Session, workspaceId: string) {

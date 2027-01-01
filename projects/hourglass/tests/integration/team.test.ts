@@ -4,7 +4,8 @@ import postgres from "postgres";
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 import { MEMBER_CHANGE_MESSAGES, type MemberChangeError } from "@/server/roles";
-import { acceptInvite, changeRole, createInvite, listInvites, listMembers, removeMember, renameWorkspace, revokeInvite, type TeamContext } from "@/server/members";
+import { acceptInvite, createInvite, listInvites, revokeInvite } from "@/server/invites";
+import { changeRole, listMembers, removeMember, renameWorkspace, type TeamContext } from "@/server/members";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
 
 const sql = postgres(inject("databaseUrl"), { max: 2, onnotice: () => {} });
