@@ -87,8 +87,8 @@ export function parseCspReport(body: string): CspViolation | null {
 }
 
 /** Reads the stream chunk by chunk and cancels it once more than `max` bytes have arrived; null then. */
-export async function readBounded(body: ReadableStream<Uint8Array> | null, max: number): Promise<string | null> {
-  if (!body) return "";
+export async function readBoundedBytes(body: ReadableStream<Uint8Array> | null, max: number): Promise<Uint8Array | null> {
+  if (!body) return new Uint8Array();
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -102,7 +102,12 @@ export async function readBounded(body: ReadableStream<Uint8Array> | null, max: 
     }
     chunks.push(value);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
+}
+
+export async function readBounded(body: ReadableStream<Uint8Array> | null, max: number): Promise<string | null> {
+  const bytes = await readBoundedBytes(body, max);
+  return bytes && new TextDecoder().decode(bytes);
 }
 
 /** First path segment starts with "__csp_probe-" (`pnpm csp:report --probe`'s positive control). */

@@ -237,6 +237,65 @@ export function accountDeletedLine({ userId, now, app }: { userId: string; now: 
   return fit({ level: "info", evt: "account_deleted", time: now.toISOString(), userId, app });
 }
 
+const BILLING_LEVEL = {
+  billing_synced: "info",
+  billing_retry: "warn",
+  billing_unsigned: "warn",
+  billing_gave_up: "error",
+  billing_unknown_subscription: "error",
+  billing_unknown_price: "error",
+  billing_failed: "error",
+  billing_attention: "error",
+} as const;
+const BILLING_ID = /^[\w-]{1,255}$/;
+const OUR_WORD = /^[A-Za-z0-9_-]{1,40}$/;
+
+export type BillingLineInput = {
+  event: {
+    evt: keyof typeof BILLING_LEVEL;
+    provider?: string;
+    eventId?: string;
+    subscriptionId?: string;
+    workspaceId?: string | null;
+    status?: string;
+    attempts?: number;
+    code?: string;
+    step?: string;
+    count?: number;
+    ms?: number;
+    gaveUpLastDay?: number;
+    unassignedLastDay?: number;
+    oldestDueSeconds?: number | null;
+  };
+  now: Date;
+  app: AppInfo;
+};
+
+/** What happened in billing (CLK-457): ids, counts and our own words. Never an amount, a customer, an address or the provider's text. */
+export function billingLine({ event: e, now, app }: BillingLineInput): string {
+  return fit({
+    level: BILLING_LEVEL[e.evt],
+    evt: e.evt,
+    time: now.toISOString(),
+    provider: matching(e.provider, OUR_WORD),
+    eventId: matching(e.eventId, BILLING_ID),
+    subscriptionId: matching(e.subscriptionId, BILLING_ID),
+    workspaceId: matching(e.workspaceId, BILLING_ID),
+    status: matching(e.status, OUR_WORD),
+    attempts: e.attempts ?? null,
+    code: matching(e.code, OUR_WORD),
+    step: matching(e.step, OUR_WORD),
+    count: e.count ?? null,
+    ms: e.ms ?? null,
+    ...(e.evt === "billing_attention" && {
+      gaveUpLastDay: e.gaveUpLastDay ?? null,
+      unassignedLastDay: e.unassignedLastDay ?? null,
+      oldestDueSeconds: e.oldestDueSeconds ?? null,
+    }),
+    app,
+  });
+}
+
 export type BlockedClass = "inline" | "eval" | "self" | "other-origin" | "extension" | "data" | "blob" | "none" | "other";
 export type CspViolation = {
   directive: string;
