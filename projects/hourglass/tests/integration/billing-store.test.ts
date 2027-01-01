@@ -52,7 +52,7 @@ let made = 0;
 const answer = (over: Partial<ProviderSubscription> = {}): ProviderSubscription => ({
   externalId: `sub_${++made}`, customerId: "cus_1", priceId: "price_1", reference: null, status: "active", seats: 3,
   unitAmountMinor: 500, currency: "USD", interval: "month",
-  trialEnd: null, periodEnd: new Date("2031-06-01T00:00:00Z"), cancelAt: null, createdAt: new Date("2031-05-01T00:00:00Z"), ...over,
+  trialEnd: null, periodEnd: new Date("2031-06-01T00:00:00Z"), cancelAt: null, endedAt: null, createdAt: new Date("2031-05-01T00:00:00Z"), ...over,
 });
 const save = async (sub: ProviderSubscription, workspaceId: string | null, ticket?: bigint, on: Parameters<typeof saveSubscription>[0] = db) =>
   saveSubscription(on, { provider: "test", ticket: ticket ?? (await takeTicket(db)), workspaceId, priceKey: "team_monthly", sub });
@@ -67,7 +67,7 @@ describe("the order of the answers", () => {
   it("an older ticket arrives last, and changes nothing", async () => {
     const ws = await makeWorkspace();
     const first = answer();
-    const second = { ...first, status: "canceled" as const, seats: 9, customerId: "cus_2" };
+    const second = { ...first, status: "canceled" as const, seats: 9, customerId: "cus_2", endedAt: new Date("2031-05-10T00:00:00Z") };
     const [one, two] = [await takeTicket(db), await takeTicket(db)];
 
     expect(await save(first, ws, one)).toBe("saved");
@@ -182,7 +182,7 @@ describe("what the tables hold", () => {
       billing_checkouts: "id workspace_id provider price_key seats trial_days external_id created_at expires_at",
       billing_events: "provider event_id type subscription_id occurred_at received_at due_at attempts finished_at outcome",
       billing_subscriptions:
-        "provider external_id workspace_id customer_id price_key status seats unit_amount_minor currency interval trial_end period_end cancel_at past_due_since synced_seq synced_at created_at seats_retry_at",
+        "provider external_id workspace_id customer_id price_key status seats unit_amount_minor currency interval trial_end period_end cancel_at ended_at past_due_since synced_seq synced_at created_at seats_retry_at",
     });
   });
 
@@ -241,6 +241,14 @@ describe("the plan of a workspace", () => {
     expect(await plan(ws)).toEqual({ plan: "free", source: "free", maxMembers: 2 });
     await save(answer(), ws);
     expect(await plan(ws)).toEqual({ plan: "team", source: "paid", maxMembers: null });
+  });
+
+  it("an early customer's subscription is shown, and changes nothing else", async () => {
+    sellingSince("2026-12-05T08:00:01Z");
+    const sub = answer();
+    await save(sub, oldWorkspace);
+    expect(await plan(oldWorkspace)).toEqual(EVERYTHING);
+    expect((await workspacePlan(db, { id: oldWorkspace })).subscription?.externalId).toBe(sub.externalId);
   });
 
   it("is an error for a workspace that is gone", async () => {

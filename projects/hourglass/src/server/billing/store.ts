@@ -35,6 +35,7 @@ function answer(i: Saved) {
     trialEnd: sub.trialEnd,
     periodEnd: sub.periodEnd,
     cancelAt: sub.cancelAt,
+    endedAt: sub.endedAt,
     syncedSeq: i.ticket,
     syncedAt: sql`now()`,
   };
@@ -82,6 +83,7 @@ export async function subscriptionsOf(db: BillingDb, workspaceId: string): Promi
       trialEnd: t.trialEnd,
       periodEnd: t.periodEnd,
       cancelAt: t.cancelAt,
+      endedAt: t.endedAt,
       pastDueSince: t.pastDueSince,
       createdAt: t.createdAt,
     })

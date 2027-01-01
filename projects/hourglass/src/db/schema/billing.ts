@@ -55,6 +55,7 @@ export const billingSubscriptions = pgTable(
     trialEnd: timestamp("trial_end", tz),
     periodEnd: timestamp("period_end", tz),
     cancelAt: timestamp("cancel_at", tz),
+    endedAt: timestamp("ended_at", tz),
     pastDueSince: timestamp("past_due_since", tz),
     syncedSeq: bigint("synced_seq", { mode: "bigint" }).notNull(),
     syncedAt: timestamp("synced_at", tz).notNull(),

@@ -28,18 +28,19 @@ export function billingSettings(): BillingSettings {
   return settings;
 }
 
-/** The catalog with the date that counts here. Without a provider nobody could pay, so everybody keeps everything. */
-function catalogInForce(): Catalog<Gives> {
-  const settings = billingSettings();
-  if (settings.provider === "off") return { ...CATALOG, legacyBefore: null };
-  return settings.provider === "fake" ? { ...CATALOG, legacyBefore: settings.startsAt ?? FAKE_STARTS_AT } : CATALOG;
-}
+/** The catalog with the date that counts for this provider. */
+const catalogFor = (settings: BillingSettings): Catalog<Gives> =>
+  settings.provider === "fake" ? { ...CATALOG, legacyBefore: settings.startsAt ?? FAKE_STARTS_AT } : CATALOG;
 
-/** Which plan a workspace is on. No query while every workspace keeps everything. */
+/**
+ * Which plan a workspace is on. Without a provider nobody can pay, so everybody keeps everything, without a query.
+ * With one the subscriptions are always read, so that a workspace that keeps everything still sees what it is charged for.
+ */
 export async function workspacePlan(db: Db | Tx, workspace: { id: string }): Promise<PlanState<Gives>> {
-  const catalog = catalogInForce();
+  const settings = billingSettings();
   const now = new Date();
-  if (catalog.legacyBefore === null) return planState(catalog, { createdAt: now, subscriptions: [] }, now);
+  if (settings.provider === "off") return planState({ ...CATALOG, legacyBefore: null }, { createdAt: now, subscriptions: [] }, now);
+  const catalog = catalogFor(settings);
   const [row] = await db.select({ createdAt: workspaces.createdAt }).from(workspaces).where(eq(workspaces.id, workspace.id));
   if (!row) throw new Error("This workspace no longer exists.");
   return planState(catalog, { createdAt: row.createdAt, subscriptions: await subscriptionsOf(db, workspace.id) }, now);

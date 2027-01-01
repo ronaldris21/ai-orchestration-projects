@@ -45,6 +45,7 @@ CREATE TABLE "billing_subscriptions" (
 	"trial_end" timestamp with time zone,
 	"period_end" timestamp with time zone,
 	"cancel_at" timestamp with time zone,
+	"ended_at" timestamp with time zone,
 	"past_due_since" timestamp with time zone,
 	"synced_seq" bigint NOT NULL,
 	"synced_at" timestamp with time zone NOT NULL,

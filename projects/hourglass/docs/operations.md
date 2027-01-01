@@ -528,6 +528,20 @@ environment in one transaction (production only by the owner, after a backup):
 `psql -1 -f scripts/sql/strip-bidi-controls.sql`. Still dirty afterwards (names that collided):
 `select id, name from clients where name ~ '[\u202A-\u202E\u2066-\u2069]'` (same for `projects` and `tags`).
 
+## Billing (CLK-456)
+
+Off everywhere today: no environment sets `BILLING_PROVIDER`, so every workspace keeps everything and no page makes an extra query. To switch it off again at any time, empty that setting and deploy.
+
+| setting | value |
+|---|---|
+| `BILLING_PROVIDER` | empty (off), `fake` or `stripe`. `fake` is the test provider, allowed only where `APP_ENV` is development, testing, e2e or preview. `stripe` is refused until CLK-462 |
+| `BILLING_FAKE_STARTS_AT` | with `fake`: an instant like `2031-01-31T00:00:00Z`. Workspaces created from then on have to choose a plan. Empty: nobody has to |
+| `STRIPE_SECRET_KEY` | a live key in production, a test key anywhere else |
+| `STRIPE_WEBHOOK_SECRET` | the signing secret of the webhook address |
+| `STRIPE_PRICES` | `team_monthly=<id>,team_yearly=<id>`: every price in `src/config/billing.ts` once. Older ids of a price follow after `\|`; the first is the one we sell |
+
+A missing, wrong or forbidden setting stops the boot with `refusing to start:` and the setting's name, never its value. The deploy's health check then keeps the version that runs. The deploy rehearsal works on a copy of production's data, so it gets no billing setting and refuses one.
+
 ## Rate limits (CLK-83)
 
 - **No client IP.** Docker Desktop delivers every connection, local or remote, from the network gateway, `TRUSTED_PROXY_HOPS`
