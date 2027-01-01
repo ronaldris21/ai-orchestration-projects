@@ -1,6 +1,6 @@
 // CLK-400: logging in again opens the workspace the person last used, as long as they are still a member of it. The
 // browser remembers it per person; these run the real login action against a browser's cookie jar.
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
@@ -186,7 +186,8 @@ describe("a workspace the person is not in is never opened", () => {
     const owner = await person();
     await joins(ann, owner.first);
     await account.switchActiveWorkspace(await session(ann), owner.first);
-    await db.delete(schema.workspaceMembers).where(eq(schema.workspaceMembers.workspaceId, owner.first));
+    const { workspaceId, userId } = schema.workspaceMembers;
+    await db.delete(schema.workspaceMembers).where(and(eq(workspaceId, owner.first), eq(userId, ann.id)));
 
     const active = await comesBack(ann);
 

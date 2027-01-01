@@ -30,6 +30,13 @@ describe("the remembered workspaces", () => {
     },
   );
 
+  it("reads text longer than five people need as empty", () => {
+    const long = `${person(1)}=${W1}&junk=${"x".repeat(1000)}`;
+
+    expect(lastWorkspace(long, person(1))).toBeNull();
+    expect(withLastWorkspace(long, person(2), W2)).toBe(`${person(2)}=${W2}`);
+  });
+
   it("drops what is not a workspace id when it writes", () => {
     expect(withLastWorkspace(`junk&${person(2)}=nope`, person(1), W1)).toBe(`${person(1)}=${W1}`);
   });
