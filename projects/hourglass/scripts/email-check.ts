@@ -1,6 +1,6 @@
 // pnpm email:check --env <environment> --to <address> (CLK-452, docs/operations.md "Email"): sends one message with the
-// settings in .env.<environment>, so a wrong key or an unverified domain shows before a deploy. It prints no setting and
-// no address.
+// settings in .env.<environment>, so a wrong key or an unverified domain shows before a deploy. It prints no setting; only
+// a usage error repeats what was typed.
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { httpSender, readEmailSettings, renderEmail } from "../src/server/email";
@@ -26,14 +26,14 @@ function parseArgs(args: readonly string[]): { env: AppEnv; to: string } | strin
 /** 0: the provider accepted the message. 1: it was not sent. 2: the command was wrong, and nothing was read. */
 export async function emailCheck(args: readonly string[], d: Deps = {}): Promise<number> {
   const { readEnv = readEnvFile, fetchFn, print = console.log } = d;
+  const secrets: string[] = [];
+  const say = (line: string) => print(maskSecrets(line, secrets));
   const parsed = parseArgs(args);
   if (typeof parsed === "string") {
-    print(`${parsed}\n${USAGE}`);
+    say(`${parsed}\n${USAGE}`);
     return 2;
   }
   const { env, to } = parsed;
-  const secrets: string[] = [];
-  const say = (line: string) => print(maskSecrets(line, secrets));
   try {
     const vars = readEnv(env);
     secrets.push(vars.EMAIL_HTTP_KEY?.trim() ?? "");

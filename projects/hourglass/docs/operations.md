@@ -520,7 +520,7 @@ processes on one database take turns and a locked row is retried on the next tic
 
 ## Email (CLK-452)
 
-The app can send mail through one HTTP provider. **It is off until the settings below are set**, and agents never turn it on
+The email module (`src/server/email/`) sends through one HTTP provider. **It is off until the settings below are set**, and agents never turn it on
 for production: that is the owner's step. The running app does not read these settings yet (CLK-452's wiring part adds that).
 
 | setting in `.env.<env>` | meaning |
@@ -531,15 +531,15 @@ for production: that is the owner's step. The running app does not read these se
 | `EMAIL_HTTP_KEY` | the provider's API key. A key that may only send is enough. |
 
 The sender speaks the shape of [Resend's "send email" call](https://resend.com/docs/api-reference/emails/send-email): one
-POST with a bearer key and an `Idempotency-Key`. It never follows a redirect, and it never reads or stores the provider's
-words, only the status and the message id.
+POST with a bearer key and an `Idempotency-Key`. It never follows a redirect, and it never stores the provider's words:
+of a refusal it reads the status, of a success the message id.
 
 **Turn it on (owner):** create the provider account and a send-only key, add the provider's DNS records for the sending
 domain, turn its **open and click tracking off** (tracking rewrites the links in a message), put the four settings in
 `.env.<env>`, check them, then deploy.
 
 **Check the settings:** `pnpm email:check --env <env> --to <your own address>` sends one message with the settings in that
-file, from this checkout, and prints no setting and no address. It exits 0 when the provider accepted the message (check that
+file, from this checkout, and prints no setting (only a usage error repeats what you typed). It exits 0 when the provider accepted the message (check that
 it arrives), 1 when nothing was sent, 2 when the command was wrong. The settings it names when it refuses are the ones to fix.
 
 | code | what to look at |

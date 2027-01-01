@@ -24,13 +24,10 @@ afterEach(() => closers.splice(0).forEach((close) => close()));
 /** The check with `vars` as the env file. Requests for the configured address are answered by a server on loopback. */
 async function check(vars: Record<string, string>, o: { args?: string[]; status?: number; body?: string } = {}) {
   const requests: { asked: string; body: string }[] = [];
-  const bodies: string[] = [];
   const read: string[] = [];
   const lines: string[] = [];
-  const server = createServer(async (req, res) => {
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    bodies.push(body);
+  const server = createServer((req, res) => {
+    req.resume();
     res.writeHead(o.status ?? 200).end(o.body ?? '{"id":"provider-1"}');
   });
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
@@ -38,19 +35,17 @@ async function check(vars: Record<string, string>, o: { args?: string[]; status?
     server.closeAllConnections();
     server.close();
   });
-  const asked: string[] = [];
   const code = await emailCheck(o.args ?? ARGS, {
     readEnv: (env) => {
       read.push(env);
       return vars;
     },
     fetchFn: (url, init) => {
-      asked.push(String(url));
+      requests.push({ asked: String(url), body: String(init?.body) });
       return fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, init);
     },
     print: (line) => lines.push(line),
   });
-  bodies.forEach((body, i) => requests.push({ asked: asked[i] ?? "", body }));
   return { code, requests, read, out: lines.join("\n") };
 }
 
