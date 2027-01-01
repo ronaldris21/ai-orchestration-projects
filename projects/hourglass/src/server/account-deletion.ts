@@ -146,8 +146,10 @@ async function deletePerson(proof: Proof): Promise<DeleteAccountResult> {
   return { ok: false, code: "busy" };
 }
 
+type Checked = CheckedPassword | { outcome: "ended" };
+
 /** A 401 means the session ended before the password was checked, so it is no failed attempt. */
-async function checkPassword(password: string, headers: Headers): Promise<CheckedPassword | { outcome: "ended" }> {
+async function checkPassword(password: string, headers: Headers): Promise<Checked> {
   try {
     return await getAuth().api.checkPassword({ body: { password }, headers });
   } catch (err) {
@@ -163,7 +165,7 @@ async function checkPassword(password: string, headers: Headers): Promise<Checke
 export async function deleteMyAccount(s: Session, password: string, deps: PasswordChangeDeps): Promise<DeleteAccountResult> {
   // Never anybody's password, so it is not hashed and the limiter doesn't count it.
   if (password.length === 0 || password.length > PASSWORD_MAX) return { ok: false, code: "wrong-password" };
-  let checked: Awaited<ReturnType<typeof checkPassword>> = { outcome: "wrong" };
+  let checked: Checked = { outcome: "wrong" };
   const attempt = async () => {
     checked = await checkPassword(password, deps.headers);
     return checked.outcome !== "wrong";
@@ -173,7 +175,7 @@ export async function deleteMyAccount(s: Session, password: string, deps: Passwo
   return finish(s, checked);
 }
 
-async function finish(s: Session, checked: Awaited<ReturnType<typeof checkPassword>>): Promise<DeleteAccountResult> {
+async function finish(s: Session, checked: Checked): Promise<DeleteAccountResult> {
   if (checked.outcome === "wrong") return { ok: false, code: "wrong-password" };
   if (checked.outcome === "ended") return { ok: false, code: "session-ended" };
   const result = await deletePerson({ userId: s.user.id, sessionId: s.sessionId, accountId: checked.accountId, verifiedHash: checked.verifiedHash });

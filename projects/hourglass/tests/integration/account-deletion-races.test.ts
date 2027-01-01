@@ -92,6 +92,26 @@ describe("a request of the same person behind the deletion", () => {
     expect(await db.$count(timeEntries)).toBe(0);
   });
 
+  it("a timer whose start came first is waited for, and stopped", async () => {
+    current.ctx = contextOf(zelda, team, "admin");
+    const [project] = await db.insert(schema.projects).values({ workspaceId: team, name: "Held", color: "#03a9f4" }).returning();
+    const device = await signIn(zelda);
+    let deleting: Promise<Settled> | undefined;
+    // The start has the timer lock and waits for its project. Without that lock the deletion would find no timer to stop.
+    const started = await whileHeld(
+      sql,
+      (tx) => tx`select 1 from projects where id = ${project!.id} for update`,
+      () => startTimer({ description: "just before", projectId: project!.id }),
+      async (starting) => {
+        deleting = settled(deleteAccount(device));
+        await untilBlockedBy(sql, starting, 1);
+      },
+    );
+    expect(started).toMatchObject({ ok: true });
+    expect(await deleting).toEqual({ value: { ok: true } });
+    expect(await runningTimers()).toEqual([]);
+  });
+
   it("an admin's undo does not bring their running timer back, and is answered as for somebody who left", async () => {
     current.ctx = contextOf(olga, team, "owner");
     const [running] = await db.insert(timeEntries).values({ workspaceId: team, userId: zelda.id, startedAt: secondsAgo(60) }).returning();
