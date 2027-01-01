@@ -26,7 +26,7 @@ judge_merges() { # <command> <hook cwd>
   left=$((secs - SECONDS)); [ "$left" -gt 0 ] || left=1
   why=$(ai_deadline "$left" merge_judge "$@"); case $? in     # every exit but 0 denies, so an error here cannot allow
     0) ;;
-    9) deny "${why:-ai-guard: a gh pr merge in this command was refused, and there is no room to write down why.}" ;;
+    9) deny "${why:-ai-guard: a gh pr merge in this command was refused, and its reason could not be kept.}" ;;
     137) deny "ai-guard: judging the gh pr merge in this command took over $secs s (a stalled gh, git or network), so it is denied. Retry with one merge per command and --match-head-commit <full sha>." ;;
     *) deny "ai-guard: could not judge the gh pr merge in this command, so it is denied: $why" ;;
   esac
@@ -38,8 +38,8 @@ input=$(cat)
 # Edit/Write/NotebookEdit only matter here when they name the load-gate state dir: skip jq for every other file.
 pre=${input%%'"tool_input"'*}
 if [[ "$pre" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"(Edit|Write|NotebookEdit)\" ]]; then [[ "$input" == *load-gate* || "$input" == *[Ss][Pp][Rr][Ii][Nn][Tt].[Jj][Ss][Oo][Nn]* ]] || exit 0; fi
-# No here-string and no here-document in this file: bash writes them to a temp file, and when that fails the reader does not
-# run, which would look like "nothing found". Text goes through a pipe or is split in memory, and a tool that fails denies.
+# No here-string and no here-document in this file (tests/ai-temp-file-cases.sh): a text that could not be read must never
+# look like one with nothing in it. Text goes through a pipe or is split in memory, and a tool that fails denies.
 cannot() { # <what> [next step]: denies without jq
   echo "ai-guard: cannot $1, so this tool call is denied. ${2:-If every call is denied, a person checks jq and this plugin in their own terminal.}" >&2; exit 2; }
 deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}' || { printf '%s\n' "$1" >&2; exit 2; }; exit 0; }

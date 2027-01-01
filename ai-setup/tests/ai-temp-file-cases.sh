@@ -101,7 +101,7 @@ both deny "a field that stands in for the command" "print or copy" "$(call Bash 
 both deny "a command of several lines" "print or copy" "$(bash_call $'\n\n  ls\n\ncat '"$E.dev"$'\n\n')"
 mkdir "$tmp/a"$'\n'"b"; : > "$tmp/a"$'\n'"b/treehouse.toml"; git init -q "$tmp/a"$'\n'"b"
 both deny "a folder with a newline in its name" "treehouse pool" "$(jq -n --arg d "$tmp/a"$'\n'"b" '{tool_name:"Bash",cwd:$d,tool_input:{command:"git worktree add ../x"}}')"
-touch "$main/*.md" "$main/a.md"
+touch "$tmp/a.md" "$tmp/b.md"   # where the guard runs
 both deny "a glob is a word, not files" "in main:[*.md]" "$(bash_call 'gh pr ready *.md')"
 
 # ---- 4. A guard that can't check denies, and says so
