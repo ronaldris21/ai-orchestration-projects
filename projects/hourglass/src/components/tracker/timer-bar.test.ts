@@ -84,7 +84,7 @@ describe("a refused Stop", () => {
     expect(description().value).toBe("Deep work");
     expect(said()).toBe(IN_ACME);
 
-    await pass(60_000); // twelve reads, all refused
+    await pass(60_000); // two reads, all refused
     expect(state()).toBe("running");
     expect(said()).toBe(IN_ACME);
     expect(router.refresh).not.toHaveBeenCalled();
@@ -135,7 +135,7 @@ describe("a refused Stop", () => {
     type("Next thing");
     await pass(1_000);
     vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer())); // back in Acme, through the other tab
-    await pass(5_000);
+    await pass(30_000);
     expect(description().value).toBe("Next thing");
     expect(said()).toBe(REPLACES_IT); // the only one: a second would throw
 
@@ -150,7 +150,7 @@ describe("a refused Stop", () => {
     await pass(1_000);
     await press("Dismiss");
     vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
-    await pass(5_000);
+    await pass(30_000);
     expect(said()).toBe(REPLACES_IT);
   });
 
@@ -180,7 +180,7 @@ describe("a refused Stop", () => {
     await pass(0);
     expect(description().value).toBe("Next thing");
     vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
-    await pass(5_000);
+    await pass(30_000);
     expect(screen.getByTestId("timer-still-running").textContent).toBe(REPLACES_IT);
   });
 
@@ -190,7 +190,7 @@ describe("a refused Stop", () => {
     await pass(1_000);
     expect(said()).toBe(IN_ACME);
     vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
-    await pass(5_000);
+    await pass(30_000);
     expect(said()).toBeNull();
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   });
@@ -338,13 +338,13 @@ describe("a description whose save failed (CLK-483)", () => {
 
   it("stays in the field, is said to be unsaved, and is saved once a read gets through", async () => {
     await cut();
-    await pass(10_000);
+    await pass(30_000);
     expect(description().value).toBe(TYPED);
     expect(note()).toMatch(/isn't saved/);
     expect(updateTimerAction).not.toHaveBeenCalled();
 
     server();
-    await pass(5_000);
+    await pass(30_000);
     expect(description().value).toBe(TYPED);
     expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", again(TYPED));
     expect(note()).toBeNull();
@@ -381,7 +381,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("is not written again when the save had arrived and only its answer was lost", async () => {
     await cut();
     server(TYPED);
-    await pass(5_000);
+    await pass(30_000);
     expect(updateTimerAction).not.toHaveBeenCalled();
     expect(note()).toBeNull();
   });
@@ -389,7 +389,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("is not written over one changed elsewhere until the person says so", async () => {
     await cut();
     const at = server("Theirs");
-    await pass(10_000);
+    await pass(60_000);
     fireEvent.blur(description());
     await pass(0);
     expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", again(TYPED)); // refused, and not sent again
@@ -406,7 +406,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("is written over one changed elsewhere by an edit made after that was said", async () => {
     await cut();
     const at = server("Theirs");
-    await pass(5_100);
+    await pass(30_100);
     expect(note()).toContain("Theirs");
     type("Mine after all");
     await pass(800);
@@ -432,7 +432,7 @@ describe("a description whose save failed (CLK-483)", () => {
     const at = server();
     let land = () => {};
     at.wait = new Promise<void>((done) => (land = done));
-    await pass(5_100); // a read finds the server again, and the typed text goes once more
+    await pass(30_100); // a read finds the server again, and the typed text goes once more
     type(`${TYPED}, done`);
     await pass(800);
     land();
@@ -494,7 +494,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("is not carried by Stop over one changed elsewhere, and can still be copied", async () => {
     await cut();
     const at = server("Theirs");
-    await pass(5_100); // a read finds the other description
+    await pass(30_100); // a read finds the other description
     stops();
     await press("Stop");
     await pass(0);
@@ -512,7 +512,7 @@ describe("a description whose save failed (CLK-483)", () => {
     expect(note()).toMatch(/isn't saved/);
     vi.mocked(updateTimerAction).mockClear();
     const at = server();
-    await pass(5_000);
+    await pass(30_000);
     expect(at.text).toBe(TYPED);
     expect(note()).toBeNull();
   });
@@ -520,7 +520,7 @@ describe("a description whose save failed (CLK-483)", () => {
   it("can be copied when a read finds that the timer has ended, until that is dismissed", async () => {
     await cut();
     vi.mocked(getTimerAction).mockResolvedValue(IDLE);
-    await pass(5_000);
+    await pass(30_000);
     expect(state()).toBe("idle");
     expect(dropped()).toContain(TYPED);
     expect(note()).toBeNull();
@@ -544,7 +544,7 @@ describe("a description whose save failed (CLK-483)", () => {
     render(bar(snapshot(timer())));
     type(TYPED);
     await pass(800);
-    await pass(10_000);
+    await pass(30_000);
     expect(description().value).toBe(TYPED);
     expect(note()).toContain("at most 3000 characters");
     expect(updateTimerAction).toHaveBeenCalledOnce();
@@ -579,7 +579,7 @@ describe("a description whose save failed (CLK-483)", () => {
     await pass(0);
     expect(note()).toBeNull();
     vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer({ description: "Theirs" })));
-    await pass(5_000);
+    await pass(30_000);
     expect(description().value).toBe("Theirs");
   });
 
@@ -615,7 +615,7 @@ describe("a description whose save failed (CLK-483)", () => {
     expect(description().value).toBe(TYPED);
     expect(note()).toMatch(/isn't saved/);
     server();
-    await pass(5_000);
+    await pass(30_000);
     expect(description().value).toBe(TYPED);
     expect(updateTimerAction).toHaveBeenLastCalledWith("a", again(TYPED));
     expect(note()).toBeNull();
@@ -638,7 +638,7 @@ it("a refused Start keeps the draft and reads nothing", async () => {
 
 it("a refused read, by the clock or on focus, changes nothing and says nothing", async () => {
   render(bar(snapshot(timer())));
-  await pass(5_000);
+  await pass(30_000);
   await act(async () => void window.dispatchEvent(new Event("focus")));
   expect(getTimerAction).toHaveBeenCalledTimes(2);
   expect(state()).toBe("running");
@@ -646,12 +646,62 @@ it("a refused read, by the clock or on focus, changes nothing and says nothing",
   expect(router.refresh).not.toHaveBeenCalled();
 });
 
+describe("the bar's read on a clock (CLK-75)", () => {
+  beforeEach(() => void vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer())));
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("comes twice a minute while the page is in view", async () => {
+    render(bar(snapshot(timer())));
+    await pass(60_000);
+    expect(getTimerAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not come while the page is hidden, and the page reads at once when it is in view again", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    render(bar(snapshot(timer())));
+    await pass(60_000);
+    expect(getTimerAction).not.toHaveBeenCalled();
+    visibility.mockReturnValue("visible");
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(getTimerAction).toHaveBeenCalledOnce();
+  });
+
+  it("is not waited for when the bar appears with a page it had before, which is one the router kept for Back", async () => {
+    const page = snapshot(timer());
+    render(bar(page));
+    await pass(0);
+    expect(getTimerAction).not.toHaveBeenCalled(); // a new page is from the server just now
+    cleanup();
+    render(bar(page));
+    await pass(0);
+    expect(getTimerAction).toHaveBeenCalledOnce();
+  });
+
+  it("is not waited for either when that page came to a bar already there, as after a refresh", async () => {
+    const refreshed = snapshot(timer({ description: "Refreshed" }));
+    const { rerender } = render(bar(snapshot(timer())));
+    rerender(bar(refreshed));
+    await pass(0);
+    expect(getTimerAction).not.toHaveBeenCalled();
+    cleanup();
+    render(bar(refreshed));
+    await pass(0);
+    expect(getTimerAction).toHaveBeenCalledOnce();
+  });
+
+  it("is not waited for on focus", async () => {
+    render(bar(snapshot(timer())));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(getTimerAction).toHaveBeenCalledOnce();
+  });
+});
+
 describe("tags changed while Start is on its way (CLK-433)", () => {
   it("are sent as what was added and removed, so that a tag added elsewhere meanwhile stays", async () => {
     let answer!: (r: Awaited<ReturnType<typeof startTimerAction>>) => void;
     vi.mocked(startTimerAction).mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)));
     vi.mocked(updateTimerAction).mockReset().mockResolvedValue({ ok: true, value: timer({ tags: [URGENT] }) });
-    render(bar(IDLE));
+    render(bar(snapshot(null))); // its own render: IDLE was shown by an earlier test
     await press("Toggle Design");
     await press("Start");
     await press("Toggle Design");

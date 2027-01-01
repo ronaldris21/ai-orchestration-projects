@@ -44,6 +44,7 @@
     "scripts/lib/cd/exec.ts",
     "scripts/lib/lock.ts",
     "scripts/lib/watch/",
+    "scripts/lib/backup/",
     "infra/",
     "src/server/auth",
     "src/server/sessions.ts",

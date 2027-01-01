@@ -117,6 +117,22 @@ async function describeHolder(sql: postgres.Sql, name: string): Promise<LockHold
   return row ? { backendPid: row.backend_pid, applicationName: row.application_name, since: row.since.toISOString() } : null;
 }
 
+/** Who holds the named lock, or null. Only looks: it takes nothing. Rejects when the server gives no answer in time. */
+export async function lockHolder(name: string, opts: { url?: string; timeoutMs?: number } = {}): Promise<LockHolder | null> {
+  const sql = postgres(opts.url ?? lockServerUrl(), { max: 1, onnotice: () => {} });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silent = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`no answer about lock "${name}"`)), opts.timeoutMs ?? CHECK_BUDGET_MS)));
+  try {
+    return await Promise.race([describeHolder(sql, name), silent]);
+  } finally {
+    clearTimeout(timer);
+    await sql.end({ timeout: 0 });
+  }
+}
+
+/** The same look at the deploy lock, for a job that stays out of a deploy's way. Only the deploy takes that lock. */
+export const deployLockHolder = (): Promise<LockHolder | null> => lockHolder(DEPLOY_LOCK);
+
 export function pgSession(url: string, tag?: string): SessionFactory {
   return (name, onClose) => {
     const sql = postgres(url, {
