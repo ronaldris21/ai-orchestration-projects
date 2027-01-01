@@ -10,7 +10,7 @@ export type Notice = { kind: "trial" | "ends" | "past_due" | "lapsed"; until: Da
 export type PlanState<E> = {
   plan: Plan<E>;
   source: "legacy" | "free" | "paid";
-  /** The one that pays. On `free`, the newest one that no longer does. */
+  /** The one that pays. On `free`, the newest one that no longer does; an incomplete one never did. */
   subscription: Subscription | null;
   notice: Notice | null;
 };
@@ -62,7 +62,8 @@ export function planState<E>(c: Catalog<E>, w: { createdAt: Date; subscriptions:
   const best = paying.sort((a, b) => rank(b.plan) - rank(a.plan))[0];
   if (best) return { plan: best.plan, source: "paid", subscription: best.s, notice: noticeOf(best.s, now) };
 
-  const last = byAge.at(-1) ?? null;
+  // An incomplete one never began: it ended nothing, and it must not hide the one that did.
+  const last = byAge.findLast((s) => s.status !== "incomplete") ?? null;
   return { plan: planNamed(c, c.free), source: "free", subscription: last, notice: last && noticeOf(last, now) };
 }
 
