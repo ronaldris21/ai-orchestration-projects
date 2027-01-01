@@ -194,6 +194,38 @@ export function workspacePurgeLine({ purge, err, ms, now, app }: WorkspacePurgeL
   });
 }
 
+const EMAIL_LEVEL = { email_sent: "info", email_retry: "warn", email_limited: "warn", email_failed: "error" } as const;
+export type EmailLineInput = {
+  evt: keyof typeof EMAIL_LEVEL;
+  id: string | null;
+  kind: string;
+  attempts: number;
+  code: string | null;
+  ms: number;
+  now: Date;
+  app: AppInfo;
+};
+
+/** One thing that happened to a message (CLK-452): its row id, its kind and a code of our own, never an address or a word of it. */
+export function emailLine({ evt, id, kind, attempts, code, ms, now, app }: EmailLineInput): string {
+  return fit({
+    level: EMAIL_LEVEL[evt],
+    evt,
+    time: now.toISOString(),
+    id: matching(id, /^[0-9a-f-]{36}$/),
+    kind: matching(kind, /^[a-z][a-z0-9-]{0,39}$/),
+    attempts,
+    code: matching(code, /^[a-z0-9-]{1,40}$/),
+    ms: Math.max(0, Math.round(ms)),
+    app,
+  });
+}
+
+/** A round of the email worker that failed as a whole, for example because the database is away. */
+export function emailTickLine({ err, now, app }: { err: unknown; now: Date; app: AppInfo }): string {
+  return fit({ level: failureLevel(err), evt: "email_tick", time: now.toISOString(), error: sanitizeError(err), app });
+}
+
 export type BlockedClass = "inline" | "eval" | "self" | "other-origin" | "extension" | "data" | "blob" | "none" | "other";
 export type CspViolation = {
   directive: string;

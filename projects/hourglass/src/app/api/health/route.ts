@@ -1,3 +1,4 @@
+import { emailStatus } from "@/server/email";
 import { checkDatabaseHealth } from "@/server/health";
 import { purgeStatus } from "@/server/tombstone-purge";
 
@@ -9,5 +10,5 @@ export async function GET() {
     version: process.env.APP_VERSION ?? "unknown",
   });
   const tombstonePurge = { lastDrainedAt: purgeStatus().lastDrainedAt };
-  return Response.json({ ...body, tombstonePurge }, { status: httpStatus, headers: { "cache-control": "no-store" } });
+  return Response.json({ ...body, tombstonePurge, email: emailStatus() }, { status: httpStatus, headers: { "cache-control": "no-store" } });
 }

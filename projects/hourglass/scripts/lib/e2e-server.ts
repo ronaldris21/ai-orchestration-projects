@@ -5,6 +5,7 @@
 export const E2E_SERVER_SETTINGS = {
   NODE_ENV: "production",
   HOURGLASS_CSP: "enforce",
+  EMAIL_TRANSPORT: "mailbox", // a spec reads what the app sent at /api/mailbox (tests/e2e/fixtures/mailbox.ts)
 } as const;
 
 /** How CI's e2e runs start their server (scripts/e2e.ts, tests/e2e/error-logging.spec.ts); the release gate takes its APP_ENV from here. */

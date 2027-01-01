@@ -8,6 +8,12 @@ test("GET /api/health reports the env, the build's git sha and a reachable datab
   expect(body.version).toMatch(/^[0-9a-f]{7,40}$/);
 });
 
+test("health reports the email worker: the mailbox, and a round that finished", async ({ request }) => {
+  await expect
+    .poll(async () => (await (await request.get("/api/health")).json()).email, { timeout: 15_000 })
+    .toMatchObject({ transport: "mailbox", failedLastDay: 0, lastTickAt: expect.any(String) });
+});
+
 test("health reports the last tombstone purge", async ({ request }) => {
   let lastDrainedAt: unknown = null;
   await expect

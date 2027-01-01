@@ -49,6 +49,7 @@ describe("startThrowawayApp", () => {
     expect(argv).toContain("--label hourglass.role=regression");
     expect(argv).toContain(`--label hourglass.owner-pid=${process.pid}`);
     expect(argv).toContain("-e APP_ENV=e2e");
+    expect(argv).toContain("-e EMAIL_TRANSPORT=mailbox");
     expect(argv).toContain("--memory 768m --memory-swap 768m");
     expect(argv).not.toContain("AUTH_RATE_LIMIT_PROFILE");
     const reh = fakeRun();
@@ -59,6 +60,7 @@ describe("startThrowawayApp", () => {
     expect(old).toContain("-e NODE_ENV=production");
     expect(old).not.toContain("HOURGLASS_CSP");
     expect(old).not.toMatch(/BILLING_|STRIPE_/);
+    expect(old).not.toContain("EMAIL_");
     expect(old).not.toContain("--memory");
   });
 

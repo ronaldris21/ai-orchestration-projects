@@ -505,6 +505,8 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
 {"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
 {"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
+{"level":"info","evt":"email_sent","time":"…","id":"<id|null>","kind":"reset-password","attempts":1,"code":null,"ms":182,"app":{…}}
+{"level":"error","evt":"email_tick","time":"…","error":{…},"app":{…}}
 ```
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
@@ -520,6 +522,9 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   nothing are silent. See "Tombstone purge" below.
 - `workspace_purge` (CLK-444): one line per run of the workspace purge that removed rows or failed (`warn` for a lock timeout,
   `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
+- `email_sent` (info), `email_retry` and `email_limited` (warn), `email_failed` (error) (CLK-452): one line per thing that happened
+  to a message: its row id, kind, `attempts`, a `code` of ours and `ms`. Never an address, a link or a word of the message.
+  `email_tick`: a round of the email worker failed as a whole, at most one line a minute. See "Email" below.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
 
@@ -575,12 +580,13 @@ sets the date yet.
 ## Email (CLK-452)
 
 The email module (`src/server/email/`) sends through one HTTP provider. **It is off until the settings below are set**, and agents never turn it on
-for production: that is the owner's step. The running app does not read these settings yet (CLK-452's wiring part adds that).
+for production: that is the owner's step. app-dev, app-test, e2e runs and previews use the local mailbox (below). The app reads the
+settings when it starts, in `src/server/mailer.ts`. One that is missing, wrong or not allowed stops the start, and the log names it.
 
 | setting in `.env.<env>` | meaning |
 |---|---|
 | `EMAIL_TRANSPORT` | empty or unset: off. `http`: a provider. `mailbox`: a local mailbox for tests, never in production. |
-| `EMAIL_FROM` | `mail@example.com` or `Name <mail@example.com>`, on a domain the provider has verified. A name with one of `( ) < > [ ] : ; @ \ , . "` goes in double quotes, with the whole value in single quotes in the file: `EMAIL_FROM='"Acme, Inc." <mail@example.com>'` |
+| `EMAIL_FROM` | `mail@example.com` or `Name <mail@example.com>`, on a domain the provider has verified. A name with one of `( ) < > [ ] : ; @ \ , . "` goes in double quotes, with the whole value in single quotes in the file: `EMAIL_FROM='"Acme, Inc." <mail@example.com>'`. Invisible characters are refused. |
 | `EMAIL_HTTP_URL` | the provider's send endpoint, `https://` only. For Resend: `https://api.resend.com/emails` |
 | `EMAIL_HTTP_KEY` | the provider's API key. A key that may only send is enough. |
 
@@ -596,7 +602,7 @@ domain, turn its **open and click tracking off** (tracking rewrites the links in
 file, from this checkout, and prints no setting (only a usage error repeats what you typed). **Agents never run it against
 production**: like turning email on, that is the owner's step. It exits 0 when the provider accepted the message (check that
 it arrives), 1 when it did not say so, 2 when the command was wrong. The settings it names when it refuses are the ones to fix.
-After `timeout`, `network` or `bad-answer` the message may have been sent: look for it before you run the check again,
+After `timeout`, `network`, `bad-answer` or an `http-5xx` the message may have been sent: look for it before you run the check again,
 because every run sends a new one.
 
 | code | what to look at |
@@ -609,7 +615,35 @@ because every run sends a new one.
 | `timeout` | no answer within 10 s |
 | `bad-answer` | a success status without a message id, or with more than 64 KB: `EMAIL_HTTP_URL` is probably not the send endpoint |
 
-**Turn it off:** remove `EMAIL_TRANSPORT` from `.env.<env>` and deploy.
+**Turn it off:** remove `EMAIL_TRANSPORT` from `.env.<env>` and deploy. What waits then is not sent, and fails at its expiry date.
+
+**The local mailbox** (`EMAIL_TRANSPORT=mailbox`) keeps the last 500 messages in the app's memory, until it restarts. Read one address with
+`GET /api/mailbox?to=<address>`, without a login: `{ "messages": [{ id, to, subject, text, html, at }] }`, newest first. Anybody who reaches
+the app can read it, so it is allowed only where `APP_ENV` is `development`, `testing`, `e2e` or `preview`. Anywhere else the app doesn't
+start, and the address is a 404. Compose sets it for app-dev and app-test. For `pnpm dev`, put it in `.env.development`.
+
+**Watch it:** `GET /api/health` has an `email` field, and `pnpm pipeline status` prints it as `email=<transport>` with what is wrong, if anything.
+It never changes the HTTP status. The two numbers are at most a minute old.
+
+| health field | `pipeline status` | meaning |
+|---|---|---|
+| `transport` | `email=off`, `mailbox` or `http` | what the running app uses. `email=?` is an image that predates the field |
+| `failedLastDay` | `failed=<n>` | messages given up in the last 24 hours |
+| `oldestDueSeconds` | `waiting=<n>s`, past 120 s | how long the longest-due message has waited past its time |
+| `lastTickAt` | `STALE <n>s`, past 120 s; `STARTING` before the first | the end of the worker's last round. A round comes every 2 s |
+
+**When messages fail or wait:**
+- `failed=`: find the `email_failed` lines. Their `code` is in the table above, or `expired` (it was tried until its expiry date; the `email_retry`
+  lines with the same `id` say why) or `unreadable` (see below). A failed message is not sent again: its content is gone, so the person asks
+  for a new one. `expired` can also mean that it was sent and the confirmation was lost.
+- `waiting=` with `email_retry` lines: the provider refuses or doesn't answer. Put right what the `code` says and deploy. Messages that have not
+  expired then go out by themselves.
+- `waiting=` with `email=off`: email was turned off while messages waited.
+- `STALE`: the worker can't reach the database (`email_tick` lines), or has stopped. If it stays, restart the app.
+- `email_limited`: an address passed 5 messages an hour or 10 a day, or a kind passed 200 an hour. Nothing was queued.
+
+**A new `BETTER_AUTH_SECRET`** makes every waiting message `unreadable`: it fails at once and can't be sent again. Nobody gets what was asked for
+in the minutes before the change.
 
 ## Bidi control cleanup (CLK-155)
 
