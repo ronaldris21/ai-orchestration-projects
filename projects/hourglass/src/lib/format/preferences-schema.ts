@@ -1,9 +1,7 @@
 import { z } from "zod";
-import { DATE_FORMATS, DURATION_FORMATS, type Preferences, TIME_FORMATS, WEEK_STARTS } from "./preferences";
+import { PREFERENCE_KEYS, PREFERENCE_LISTS, type Preferences } from "./preferences";
 
-export const preferencesSchema: z.ZodType<Preferences> = z.object({
-  weekStart: z.enum(WEEK_STARTS),
-  dateFormat: z.enum(DATE_FORMATS),
-  timeFormat: z.enum(TIME_FORMATS),
-  durationFormat: z.enum(DURATION_FORMATS),
-});
+/** Only the listed preferences come out: any other field of the input is dropped. */
+export const preferencesSchema = z.object(
+  Object.fromEntries(PREFERENCE_KEYS.map((key) => [key, z.enum(PREFERENCE_LISTS[key].values)])),
+) as unknown as z.ZodType<Preferences>;

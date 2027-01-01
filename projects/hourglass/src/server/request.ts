@@ -2,6 +2,7 @@ import "server-only";
 // Small helpers for server actions: client IP, safe redirect targets, form field reads.
 import { headers } from "next/headers";
 import { z } from "zod";
+import { HOME_HREF } from "@/config/home";
 import { line } from "@/lib/input";
 import { collapseName } from "@/lib/names";
 
@@ -37,7 +38,7 @@ const PROTOCOL_RELATIVE = /^\/[\/\\]/;
  * reject anything that decodes to a protocol-relative "//", then resolve it against a fixed origin, require that origin
  * to survive, and require the resolved path not to be protocol-relative either.
  */
-export function safeNext(value: unknown, fallback = "/tracker"): string {
+export function safeNext(value: unknown, fallback: string = HOME_HREF): string {
   const next = nextPath.safeParse(value).data;
   if (next === undefined || !next.startsWith("/") || next.includes("\\")) return fallback;
   let decoded: string;

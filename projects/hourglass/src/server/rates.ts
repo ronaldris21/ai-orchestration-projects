@@ -132,9 +132,12 @@ function personOf(scope: RateScope): string | undefined {
   return data && "userId" in data ? data.userId : undefined;
 }
 
-/** `changeSettings`, answering FORBIDDEN where it refuses. */
+/**
+ * `changeSettings`, answering FORBIDDEN where it refuses. `run` also gets the workspace's currency, read here, under the
+ * lock and in its transaction: a read from before the lock would miss the change that was waited for.
+ */
 const change = async <T extends object>(ctx: Context, run: (tx: Tx, currency: string) => Promise<T>, scope: RateScope = null): Promise<T | typeof FORBIDDEN> =>
-  (await changeSettings(getDb(), ctx, run, personOf(scope))) ?? FORBIDDEN;
+  (await changeSettings(getDb(), ctx, async (tx) => run(tx, (await readCurrency(tx, ctx))!), personOf(scope))) ?? FORBIDDEN;
 
 const startsOn = ({ from }: Rate, start: RateInput["from"], zone: string): boolean =>
   start === "beginning" ? from.getTime() === EARLIEST_ENTRY_TIME.getTime() : localDate(from, zone) === start;

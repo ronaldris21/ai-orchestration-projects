@@ -7,11 +7,9 @@ import type { DisplayPrefs } from "./preferences";
 const FormatContext = createContext<Formatter | null>(null);
 
 export function FormatProvider({ prefs, children }: React.PropsWithChildren<{ prefs: DisplayPrefs }>) {
-  const { timeZone, weekStart, dateFormat, timeFormat, durationFormat } = prefs;
-  const formatter = useMemo(
-    () => createFormatter({ timeZone, weekStart, dateFormat, timeFormat, durationFormat }),
-    [timeZone, weekStart, dateFormat, timeFormat, durationFormat],
-  );
+  // By value, not by identity: each server render passes a new object with the same preferences.
+  const key = JSON.stringify(prefs);
+  const formatter = useMemo(() => createFormatter(JSON.parse(key) as DisplayPrefs), [key]);
   return <FormatContext.Provider value={formatter}>{children}</FormatContext.Provider>;
 }
 
