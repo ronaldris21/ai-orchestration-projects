@@ -2,6 +2,26 @@
 
 One row per threat, with the control that stops it and the test that fails if the control is removed. Add a row when a ticket adds or changes a trust boundary.
 
+## How we know who you are
+
+**The browser holds a key, not an identity.** The session cookie is a random value with a signature (HMAC with `BETTER_AUTH_SECRET`). A page, server action or route handler that needs to know who is calling asks `getSession()`, mostly through `getContext()`: better-auth checks the signature, then looks the value up in the `session` table and refuses one that is not there or has expired. `getContext()` then reads the workspace and the **role from the database** (`resolveMembership`). The session row notes which workspace is active, and that counts only while you are a member of it. Once you are signed in, your user id and your role are never taken from anything else the browser sends. `src/proxy.ts` only looks whether a session cookie is there, to choose a page; it grants nothing.
+
+**Why this is at least as strong as a verified JWT.** A JWT is a statement the browser carries, believed until it expires. Ours is asked of the database again each time:
+
+| | verified JWT | our session |
+|---|---|---|
+| forging | needs the signing key | needs the secret **and** a value that is in the table |
+| log out, password change | the token stays good until it expires, or needs a list of withdrawn tokens | the session row is gone, so the next request with it is refused |
+| role change, removal from a workspace | the token keeps the old role until it expires | the role is read again, so the next request gets the new one, or none |
+| a mistake in checking | decoding instead of verifying lets anybody in | the cookie carries no claims to decode |
+| cost | no query | a few indexed queries on each signed-in request: the session, its user, the membership |
+
+better-auth's `cookieCache` would put a copy of the session in the browser and believe it for a while without asking the table, so a session that was ended would still be accepted until the copy expires. It stays off.
+
+**Tokens from others are verified, never only decoded.** The app accepts no signed token that somebody else issued: it has no sign-in through another provider and mounts none of better-auth's HTTP routes. Invite links and undo tokens are random values that we look up, not signed statements. The first signed token from outside, such as a provider's ID token, is accepted only after its signature (with a fixed algorithm), issuer, audience and expiry are verified, and its nonce when it signs somebody in. If another service ever has to trust us without our database, it gets a short-lived signed token and verifies the same things.
+
+`tests/unit/token-decoding.test.ts` refuses code in `src/` that decodes a token without verifying it, and the better-auth options that would bring such code in or keep a session in the browser. Its header says what it cannot see.
+
 ## Role changes and member removal (CLK-190)
 
 Rule (`memberChangeDenied` in `src/server/roles.ts`, one function for the server and the Team page): only the owner changes or removes admins. Admins change and remove members, and may step down or leave themselves. Nobody changes or removes the owner, and nobody grants ownership.
