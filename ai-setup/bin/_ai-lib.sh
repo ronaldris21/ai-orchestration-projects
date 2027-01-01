@@ -208,7 +208,8 @@ ai_busy() {
       [ "$(ai_ticket_field "$f" status)" = in-progress ] || continue
       id=$(ai_ticket_id "$f")
       ! grep -qixF -- "$id" <<<"$leased" || continue
-      at=$(sed -n 's/^- \([0-9-]\{10\} [0-9:]\{5\}\) · .*→ in-progress\. Assigned to.*/\1/p' "$f" | tail -1)
+      # The time is UTC: <date>T<time>Z, or <date> <time> in a line written before CLK-453.
+      at=$(sed -n 's/^- \([0-9-]\{10\}\)[ T]\([0-9:]\{5\}\)Z\{0,1\} · .*→ in-progress\. Assigned to.*/\1 \2/p' "$f" | tail -1)
       if [[ $at > $cutoff ]]; then printf '%s\n' "$id"; else idle="$idle $id"; fi
     done
     [ -z "$idle" ] || echo "ai-assign: not counted, in-progress with no builder lease and assigned over 30 minutes ago:$idle" >&2

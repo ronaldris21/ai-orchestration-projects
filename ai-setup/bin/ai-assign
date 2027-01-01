@@ -83,5 +83,5 @@ if [ "$count" -ge "$max" ]; then
 fi
 grep -q '^assignee:' "$f" || { echo "ai-assign: $id has no assignee: line" >&2; exit 1; }
 sed -i.bak -e "1,/^status:/s/^status:.*/status: in-progress/" -e "1,/^assignee:/s/^assignee:.*/assignee: $who/" "$f" && rm -f "$f.bak"
-printf -- '- %s · orchestrator · %s → in-progress. Assigned to %s.\n' "$(date -u '+%Y-%m-%d %H:%M')" "$old" "$who" >> "$f"
+printf -- '- %s · orchestrator · %s → in-progress. Assigned to %s.\n' "$(date -u +%Y-%m-%dT%H:%MZ)" "$old" "$who" >> "$f"
 echo "$id: $old → in-progress, assignee $who"
