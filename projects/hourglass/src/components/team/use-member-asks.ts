@@ -127,7 +127,7 @@ export function useMemberAsks(workspaceName: string, say: (message: string) => v
                   // The row is gone, and its neighbour may be too: joining spends all of the address's invites.
                   returnFocus.current = document.getElementById("invites-heading");
                   // Nothing is left to revoke, so the question takes back what it offered.
-                  setRequest((asked) => asked && { ...asked, description: "", confirmLabel: null });
+                  setRequest((asked) => asked && { ...asked, description: "", spent: true });
                 }
                 return r;
               },
