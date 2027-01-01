@@ -314,7 +314,6 @@ it("a refused read, by the clock or on focus, changes nothing and says nothing",
 });
 
 describe("the bar's read on a clock (CLK-75)", () => {
-  const inView = (state: DocumentVisibilityState) => vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
   beforeEach(() => void vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer())));
   afterEach(() => void vi.restoreAllMocks());
 
@@ -325,7 +324,7 @@ describe("the bar's read on a clock (CLK-75)", () => {
   });
 
   it("does not come while the page is hidden, and the page reads at once when it is in view again", async () => {
-    const visibility = inView("hidden");
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     render(bar(snapshot(timer())));
     await pass(60_000);
     expect(getTimerAction).not.toHaveBeenCalled();
