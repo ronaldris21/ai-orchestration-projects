@@ -194,6 +194,11 @@ export function workspacePurgeLine({ purge, err, ms, now, app }: WorkspacePurgeL
   });
 }
 
+/** A person deleted their account (CLK-447): their random id, never a name or an address. */
+export function accountDeletedLine({ userId, now, app }: { userId: string; now: Date; app: AppInfo }): string {
+  return fit({ level: "info", evt: "account_deleted", time: now.toISOString(), userId, app });
+}
+
 export type BlockedClass = "inline" | "eval" | "self" | "other-origin" | "extension" | "data" | "blob" | "none" | "other";
 export type CspViolation = {
   directive: string;

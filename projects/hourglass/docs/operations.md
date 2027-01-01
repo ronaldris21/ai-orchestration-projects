@@ -483,6 +483,19 @@ Only for data loss or corruption. Stop writes first (`docker compose -f infra/do
       sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
       < .ai-setup/backups/prod-<time>-<sha>.dump
 
+**A restore brings deleted people and workspaces back (CLK-447).** Before it, save from the running database the ids of the
+deleted people and every workspace with its date; ids only, no names:
+
+    docker compose -f infra/docker-compose.yml exec -T db-prod sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
+    select 'person', id, deleted_at from "user" where deleted_at is not null;
+    select 'workspace', id, purge_at from workspaces;
+    SQL
+
+After it, and before `app-prod` starts: delete each saved person again whose `deleted_at` is null, and give a date again to
+each workspace that had one in the list or is missing from it. There is no script for it yet, so write the statements down
+and have them reviewed first. If the running database can't be read, the `account_deleted` and `workspace_purge` log lines
+are all there is, and they reach back only to the last release.
+
 The dump carries the app role's grants, so on a server that has no `hourglass_app` add `--no-privileges`; the next deploy
 grants them again. Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
 
@@ -505,6 +518,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
 {"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
 {"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
+{"level":"info","evt":"account_deleted","time":"…","userId":"<id>","app":{…}}
 ```
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
@@ -520,6 +534,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   nothing are silent. See "Tombstone purge" below.
 - `workspace_purge` (CLK-444): one line per run of the workspace purge that removed rows or failed (`warn` for a lock timeout,
   `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
+- `account_deleted` (CLK-447): one line once a person's account is deleted, with their random id and nothing else about them.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
 
@@ -547,8 +562,8 @@ processes on one database take turns and a locked row is retried on the next tic
 ## Workspace purge (CLK-444)
 
 A workspace with a `purge_at` is deleted: nobody sees it from that moment, and once the date has passed the app removes its
-rows and then the workspace itself. **This can't be undone.** After it, only the backups hold the rows. Nothing in the app
-sets the date yet.
+rows and then the workspace itself. **This can't be undone.** After it, only the backups hold the rows. So far only deleting
+an account sets the date, a minute ahead, for the workspaces that person owned alone.
 
 - **Schedule**: `src/server/workspace-purge.ts` runs after the tombstone purge in the same 60 s tick and can't fail it. One
   workspace per tick, the longest due first, for at most 10 s (a batch that has started finishes). When one fails, the run
@@ -557,7 +572,7 @@ sets the date yet.
   `tombstone_purge` line is written after it, so that line's `ms` includes both.
 - **Order**: the members and invites go first, then the data, children before parents. So a version that does not know
   `purge_at` can't open a workspace that is partly removed.
-- **What stays**: people and their logins, who belong to no one workspace, and `email_outbox`. A message there has no
+- **What stays**: people and their logins, who belong to no one workspace (`docs/security.md`, "Deleting an account"), and `email_outbox`. A message there has no
   workspace, its text is deleted once it is sent or given up, and its row goes after 30 days.
 - **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
   own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.

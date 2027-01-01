@@ -89,7 +89,7 @@ Rule: a change to rates, the currency or the workspace name is judged by the rol
 
 ## Deleting a workspace (CLK-444)
 
-Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Nothing in the app sets the date yet.
+Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Only the deletion of its owner's account sets the date yet (below).
 
 | area | threat | control | test (`tests/integration/workspace-purge.test.ts` unless named) |
 |---|---|---|---|
@@ -103,6 +103,26 @@ Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at on
 | log | A customer's text reaches the log | The line has the workspace's id, counts, the time and a sanitized error | `src/lib/error-log.test.ts` "workspacePurgeLine" |
 
 Accepted: after a rollback to a version that does not know the column, a hidden workspace whose removal has not started is visible again until the next deploy, and nothing is purged meanwhile.
+
+## Deleting an account (CLK-447)
+
+Rule: the person goes and the team's hours stay. One transaction (`src/server/account-deletion.ts`) deletes what opens the account (every sign-in method, session and pending link), every membership and every invite to the address, and empties the `user` row: "Deleted person" and four characters of its random id, a made-up address, default settings, `deleted_at`. Entries, rates and "created by" keep pointing to that id. A workspace the person owns alone is deleted a minute later; one with other people in it refuses the deletion. No page calls it yet (CLK-448).
+
+| area | threat | control | test (`tests/integration/account-deletion.test.ts`, races in `account-deletion-races.test.ts`) |
+|---|---|---|---|
+| caller | A session left open is used to delete the account | The password is checked again, in the login limiter's budget | "a wrong password, counted with the logins" |
+| caller | A request deletes somebody else | Whose account it is comes from the session; there is no parameter for it | "touches nobody else's row": every table before and after |
+| session | A login that had the password accepted just before gets in | Its session waits for the `user` row. Then the credential is gone, so the login is refused; a session made without a password is deleted by the hook in `src/server/auth.ts` | "a login at the same moment" (three) |
+| person | A request in flight brings the name back, starts a timer, creates or joins a workspace | `holdAccount` in each of those transactions, and `deleted_at` in the profile's `WHERE` | "a request of the same person behind the deletion" |
+| workspace | Somebody joins while the workspace is judged "owned alone" | People are counted once the sender's membership is locked, which every accept needs | "who accepts an invite to the person's own workspace is counted" |
+| team | Hours or amounts change | Entries and rates are not touched, but for a running timer, which is stopped | "stay, with the same totals and amounts" |
+| person | The name or the address is still somewhere | The row is emptied, invites to the address are deleted, and the export leaves the address out | "leaves no name, address, picture or time zone in any column" |
+| person | A new table or column keeps something about the person | The test fills every column of `user` and knows every column that points to it | "every column that points to a person is known" |
+| address | Whoever signs up with the freed address gets what the old account had | A new id. Only pending invites are found by address, and they are deleted | "signs up again as somebody new" |
+| all | It stops halfway | One transaction. A lost connection or an error in the last statement leaves every row as it was | "an error at the last step"; "whose connection is lost in the middle" |
+| locks | It crosses a role change, a removal or another deletion | One lock order (`docs/schema-contract.md`, "Money"), 5 s per lock; a deadlock all the same is answered "busy" | "somebody else's change at the same moment"; "answers busy" |
+
+Accepted: what people wrote in descriptions stays, because it is the team's record. The limiter's row for the address (a digest) stays up to 24 hours and the email module's (a keyed digest) 30 days. Backups keep the person until newer ones replace them, and a restore brings them back until the steps in `docs/operations.md`, "Restore", are done. A subscription of a workspace that goes is not cancelled by this: that has to be built before billing is switched on.
 
 ## Stop (CLK-354)
 

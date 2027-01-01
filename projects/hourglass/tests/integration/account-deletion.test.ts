@@ -53,6 +53,20 @@ async function invite(workspaceId: string, email: string, by: Person, more: Part
   return row!;
 }
 
+/** Columns that keep a deleted person's random id, so that a team's records still add up and tell two people apart. */
+const KEEPS_THE_ID = [
+  "billable_rates.created_by",
+  "billable_rates.replaced_by",
+  "billable_rates.user_id",
+  "time_entries.created_by",
+  "time_entries.user_id",
+  "time_entry_tombstones.created_by",
+  "time_entry_tombstones.deleted_by",
+  "time_entry_tombstones.user_id",
+  "workspace_currency_changes.changed_by",
+  "workspace_invites.invited_by",
+];
+
 /** Zelda owns Solo alone and is an admin of Olga's Team, with something of hers in every table that can hold it. */
 async function world() {
   const zelda = await signUp(own, "Zelda Quillfeather");
@@ -60,7 +74,7 @@ async function world() {
   const solo = await createWorkspace(db, zelda.id, "Solo Co");
   const team = await createWorkspace(db, olga.id, "Team Co");
   await member(team, zelda, "admin");
-  await db.update(user).set({ image: "https://img.example.test/quillfeather.png", emailVerified: true, timezone: "Pacific/Chatham", weekStart: "saturday", dateFormat: "YYYY-MM-DD", timeFormat: "24h", durationFormat: "decimal" }).where(eq(user.id, zelda.id));
+  await db.update(user).set({ image: "https://img.example.test/quillfeather.png", emailVerified: true, mustConfirmEmail: true, timezone: "Pacific/Chatham", weekStart: "saturday", dateFormat: "YYYY-MM-DD", timeFormat: "24h", durationFormat: "decimal" }).where(eq(user.id, zelda.id));
   await db.insert(account).values({ id: crypto.randomUUID(), accountId: "google-zelda", providerId: "google", userId: zelda.id, idToken: `claims of ${zelda.email}` });
   await db.insert(verification).values([
     { id: crypto.randomUUID(), identifier: `reset-password:${crypto.randomUUID()}`, value: zelda.id, expiresAt: soon() },
@@ -82,6 +96,7 @@ async function world() {
   await db.insert(timeEntryTags).values({ workspaceId: team, timeEntryId: entries[0]!.id, tagId: tag!.id });
   await db.insert(billableRates).values([
     { workspaceId: team, currency: "USD", rateMinor: 5000, effectiveFrom: new Date("2026-01-01"), createdBy: olga.id },
+    { workspaceId: team, currency: "USD", rateMinor: 4000, effectiveFrom: new Date("2026-01-01"), createdBy: olga.id, replacedAt: START, replacedBy: zelda.id },
     { workspaceId: team, userId: zelda.id, currency: "USD", rateMinor: 9000, effectiveFrom: new Date("2026-01-01"), createdBy: zelda.id },
   ]);
   await db.insert(workspaceCurrencyChanges).values({ workspaceId: team, fromCurrency: "EUR", toCurrency: "USD", changedBy: zelda.id });
@@ -119,6 +134,10 @@ describe("the account and the person", () => {
     await signIn(zelda);
     const device = await signIn(zelda);
     await signIn(olga);
+    const fresh = await userRow((await signUp(own, "Somebody New")).id);
+    const filled = await userRow(zelda.id);
+    const same = Object.entries(filled).filter(([column, value]) => JSON.stringify(value) === JSON.stringify(fresh[column as keyof typeof fresh]));
+    expect(same.map(([column]) => column), "world() fills every column of `user`, so that one the deletion forgets shows").toEqual(["deletedAt"]);
     const before = await snapshot(sql);
     for (const text of ["Quillfeather", zelda.email]) expect(holding(before, text).length).toBeGreaterThan(1);
 
@@ -139,7 +158,6 @@ describe("the account and the person", () => {
     expect(diff.workspaces!.came).toEqual([{ ...diff.workspaces!.gone[0], purge_at: expect.any(String) as string }]);
 
     // Nobody can tell the row from a new account's, but for the name, the address and the dates.
-    const fresh = await userRow((await signUp(own, "Somebody New")).id);
     const row = await userRow(zelda.id);
     const { id, email, createdAt, updatedAt, deletedAt } = row;
     expect(row).toEqual({ ...fresh, id, email, createdAt, updatedAt, deletedAt, name: `Deleted person ${zelda.id.slice(0, 4)}` });
@@ -154,6 +172,7 @@ describe("the account and the person", () => {
   it("leaves no name, address, picture or time zone in any column once the own workspace is purged", async () => {
     const { zelda, solo, team } = await world();
     await invite(team, zelda.email, zelda);
+    await invite(team, "friend@example.test", zelda);
     expect(await deleteAccount(await signIn(zelda))).toEqual({ ok: true });
     await db.update(workspaces).set({ purgeAt: dsql`now()` }).where(eq(workspaces.id, solo));
     expect(await purgeOneWorkspace(db)).toMatchObject({ workspaceId: solo, done: true });
@@ -164,9 +183,7 @@ describe("the account and the person", () => {
     for (const text of [zelda.email, zelda.email.split("@")[0]!, "google-zelda", "Pacific/Chatham"]) expect(holding(after, text), text).toEqual([]);
     expect(holding(after, solo)).toEqual([]);
     // The random id is all that says whose the hours are.
-    expect(holding(after, zelda.id)).toEqual(
-      ["billable_rates.created_by", "billable_rates.user_id", "time_entries.created_by", "time_entries.user_id", "time_entry_tombstones.created_by", "time_entry_tombstones.deleted_by", "time_entry_tombstones.user_id", "user.id", "workspace_currency_changes.changed_by"],
-    );
+    expect(holding(after, zelda.id)).toEqual([...KEEPS_THE_ID, "user.id"].sort());
   });
 
   it("nobody can log in to it, by the old address or the new one, and no session works", async () => {
@@ -198,6 +215,16 @@ describe("the account and the person", () => {
     expect(JSON.parse(lines[0]!)).toMatchObject({ level: "info", evt: "account_deleted", userId: zelda.id });
     expect(lines[0]).not.toMatch(/quillfeather|zelda|@/i);
   });
+});
+
+// What `world()` doesn't fill would go unnoticed above, so a new column that points to a person fails until it is decided.
+it("every column that points to a person is known: deleted with the account, or kept with the bare id", async () => {
+  const columns = await sql<{ name: string }[]>`
+    select c.conrelid::regclass || '.' || a.attname as name from pg_constraint c
+    join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+    where c.contype = 'f' and c.confrelid = '"user"'::regclass`;
+  const deleted = ["account.user_id", "session.user_id", "workspace_members.user_id"];
+  expect(columns.map((c) => c.name).sort(), "decide what src/server/account-deletion.ts does with it").toEqual([...deleted, ...KEEPS_THE_ID].sort());
 });
 
 describe("the team's hours", () => {

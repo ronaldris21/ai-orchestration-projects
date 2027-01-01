@@ -60,6 +60,8 @@
     "src/server/context",
     "src/server/workspaces.ts",
     "src/server/account.ts",
+    "src/server/account-deletion.ts",
+    "src/config/privacy.ts",
     "src/server/members.ts",
     "src/server/roles.ts",
     "src/server/current-role.ts",

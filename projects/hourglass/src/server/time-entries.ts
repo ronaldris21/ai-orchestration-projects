@@ -1,6 +1,7 @@
 import "server-only";
 // Time entries (owner: CLK-4). Every exported function reads the caller from getContext() (the session) and never
-// takes a user or workspace id that decides access. Rules:
+// takes a user or workspace id that decides access. The exceptions, lockUserTimer and stopRunning, are for
+// src/config/privacy.ts, which passes the session's own user. Rules:
 // - A member reads and writes only their own entries; an owner or admin, any entry in their workspace. An owner or admin
 //   adds time for a member only through entryTransaction (CLK-29): the entry is the member's, createdBy the caller.
 // - Nobody reaches another workspace's entries. An id the caller may not touch answers "not found", like a missing one.
@@ -188,7 +189,7 @@ function accessible(me: Caller) {
 }
 
 /** Serializes every running-timer write of one user (across workspaces) until the transaction ends. */
-async function lockUserTimer(tx: Tx, userId: string): Promise<void> {
+export async function lockUserTimer(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hourglass.time_entries.running'), hashtext(${userId}))`);
 }
 
@@ -204,7 +205,7 @@ async function dbNow(tx: Executor, agoMs = 0): Promise<Date> {
  * Stops `userId`'s running timer (in any workspace) at `at`, or at its 999-hour mark if that comes first. Discards it
  * when it started at or after `at`.
  */
-async function stopRunning(tx: Tx, userId: string, at: Date, workspaceId?: string): Promise<StoppedTimer | null> {
+export async function stopRunning(tx: Tx, userId: string, at: Date, workspaceId?: string): Promise<StoppedTimer | null> {
   const running = and(eq(timeEntries.userId, userId), isNull(timeEntries.endedAt), workspaceId ? eq(timeEntries.workspaceId, workspaceId) : undefined);
   const [row] = await tx.select().from(timeEntries).where(running).for("update").limit(1);
   if (!row) return null;
