@@ -80,6 +80,8 @@ describe("the numbers in the text are the numbers in the code", () => {
     ["purge of a deleted entry", `within ${RETENTION_BOUND_MS / 60_000} minutes`],
     ["invite life", `${INVITE_TTL_MS / 86_400_000} days`],
     ["stop cookie", `At most ${STOP_MAX_AGE_MS / 60_000} minutes`],
+    ["last-workspace cookie life", "400 days after it was last set"],
+    ["last-workspace cookie holds", "your user id and that workspace's id, for up to five people who use this browser"],
     ["download size", `${MAX_EXPORT_ENTRIES.toLocaleString("en-US")} entries`],
     ["backups kept", `${backups.length - backupsToPrune(backups).length} newest`],
   ])("%s: %s", (_what, words) => expect(text).toContain(words));
