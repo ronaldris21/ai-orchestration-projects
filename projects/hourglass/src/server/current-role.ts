@@ -3,8 +3,8 @@ import "server-only";
 // inside its transaction. Lock order: workspace, then membership rows in user_id order, then project.
 // Rules: docs/schema-contract.md, "Money".
 import { and, asc, eq, inArray } from "drizzle-orm";
+import type { Tx } from "@/db/client";
 import { workspaceMembers, workspaces, type WorkspaceRole } from "@/db/schema";
-import type { Tx } from "./entry-refs";
 import type { TeamContext } from "./members";
 import { canManageTeam } from "./roles";
 import type { Db } from "./workspaces";
