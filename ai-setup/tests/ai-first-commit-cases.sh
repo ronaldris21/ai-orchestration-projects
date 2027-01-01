@@ -207,6 +207,19 @@ check "they commit what kickoff wrote" lines "$got" projects/demo/{CLAUDE.md,.gi
 check "and no env file, no key file, no other work" eval '[ -n "$got" ] && ! grep -qE "env|key|pem|id_rsa|mine|app.ts" <<<"$got"'
 echo dummy > "$r/projects/demo/late.env"; git -C "$r" checkout -q -f main; git -C "$r" branch -q -D setup/demo; setup; run; echo dummy > "$r/projects/demo/later.key"; printed main
 check "nor one that came after they were printed" eval '[ -n "$(git -C "$r" diff --name-only main setup/demo)" ] && ! git -C "$r" diff --name-only main setup/demo | grep -qE "env|key"'
+# Every file ai-bootstrap writes, asked of a repository that holds nothing else, so that a new template is not forgotten.
+fresh; git init -q "$r"; "$root/bin/ai-bootstrap" "$r/projects/demo" >/dev/null 2>&1
+wrote=(); while IFS= read -r f; do wrote+=("$f"); done < <(git -C "$r" ls-files --others --exclude-standard)
+every_written() { local f; for f in "${wrote[@]}"; do "$1" "$f" || return 1; done; }
+in_steps() { grep '^       git add -- ' "$tmp/out" | grep -qF -- " $1"; }
+not_listed() { ! sed '/new branch/,$d' "$tmp/out" | grep -qF -- "$1"; }
+check "bootstrap writes the starter pipeline, and more" eval 'lines "$(printf "%s\n" "${wrote[@]}")" projects/demo/scripts/pipeline.mjs projects/demo/CLAUDE.md'
+team; run; printed main
+check "in a repository already in use the printed steps name every file bootstrap wrote" every_written in_steps
+check "and commit exactly those and the plugin settings" [ "$(git -C "$r" diff --name-only main setup/demo | LC_ALL=C sort)" = "$(printf '%s\n' "${wrote[@]}" .claude/settings.json | LC_ALL=C sort)" ]
+new; run
+check "a new repository's commit holds every file bootstrap wrote" every_written holds
+check "and lists none of them as somebody else's" every_written not_listed
 team; printf '.claude/\n' > "$r/.gitignore"; run; printed main; rc=$?
 check "with .claude/ git-ignored the printed steps still run" [ $rc = 0 ]
 

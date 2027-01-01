@@ -32,6 +32,8 @@ else # the key tells the gates to read the local dev branch (ai_tips in _ai-lib.
   echo 'add   .ai-setup/config.json, with "remote": "none"'
 fi
 copy classes.tsv  .ai-setup/classes.tsv
+if grep -q '"pipelineCommand".*scripts/pipeline\.mjs' "$proj/.ai-setup/config.json"; then copy pipeline/pipeline.mjs scripts/pipeline.mjs
+else echo "skip  scripts/pipeline.mjs (pipelineCommand in config.json does not name it)"; fi
 # The rules, once per project at the repository root, with every paths: glob under the project's folder.
 under=$(printf '%s' "$rel" | sed 's/[&|\\]/\\&/g')
 for src in "$tpl"/rules/*.md; do

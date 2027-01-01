@@ -1,6 +1,7 @@
 ---
-paths: ["**/*.tsx", "**/*.jsx", "**/*.vue", "**/*.svelte", "**/*.html", "**/*.css"]
+paths: ["**/*.html", "**/*.css"]
 ---
+<!-- Yours: the files of your components, in paths:. Without them this file does not load there. No user interface: delete it. -->
 # UI: a (scene `x`) names the ticket `## Scenes` key that checks the line in the project's UI check
 - A list has pages; search, filters, counts and export work on every row, not only the shown page. The export button says how many rows it exports. (scene `growth`)
 - Creating is separate from reading: a button that opens a dialog. A failed save keeps what was typed (`flows.ts` of the UI check: Escape drops no typed text); a risky choice (a role) goes back to its safe default after success. (scene `refused`)

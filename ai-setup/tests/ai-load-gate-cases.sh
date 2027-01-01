@@ -251,6 +251,9 @@ msg=$(printf '{"cwd":"%s"}' "$repo" | env -u CLAUDE_ENV_FILE XDG_STATE_HOME="$ho
 stop() { printf '{"cwd":"%s","session_id":"s1"}' "$repo" | env XDG_STATE_HOME="$home" "$root/bin/ai-stop-gate" 2>"$tmp/err" >/dev/null; code=$?; err=$(<"$tmp/err"); }
 setcfg "$repo" "$deny" "pnpm test"
 stop; [ "$code" = 0 ] && has "$err" "skipped (host overloaded)"; row $? "stop gate: skipped while the host is overloaded" "code=$code err=$err"
+has "$err" 'Run `pnpm pipeline ci` before'; row $? "stop gate: without pipelineCommand the message is as before" "err=$err"
+jq '.pipelineCommand = "make pipe"' "$repo/.ai-setup/config.json" > "$tmp/cfg" && mv "$tmp/cfg" "$repo/.ai-setup/config.json"
+stop; has "$err" 'Run `make pipe ci` before'; row $? "stop gate: names the project's pipeline command" "err=$err"
 setcfg "$repo" "$allow" "false"
 stop; [ "$code" = 2 ] && has "$err" "stop gate failed"; row $? "stop gate: a failing gate under the threshold still blocks (exit 2)" "code=$code err=$err"
 rm -rf "$repo/.ai-setup/.state"

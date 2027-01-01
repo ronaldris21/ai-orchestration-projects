@@ -115,7 +115,7 @@ fi
 record=${AI_SETUP_CI_RECORDS:-$AI_MAIN/$AI_PROJECT_REL/.ai-setup/runs/ci-sha}/$head.json
 jq -e --arg h "$head" '.ok == true and .clean == true and .sha == $h and (.endSha // .sha) == $h and
   (.stages | length > 0)' "$record" >/dev/null 2>&1 ||
-  die "no ok and clean CI record for $head ($record): run pnpm pipeline ci on the pushed head. Nothing written."
+  { pipeline=$(ai_cfg .pipelineCommand) || true; die "no ok and clean CI record for $head ($record): run ${pipeline:-pnpm pipeline} ci on the pushed head. Nothing written."; }
 
 specs=$(jq -c '[.[] | select(.s != "D" and (.p | test("\\.spec\\.[cm]?[jt]sx?$")))]' <<<"$changes")
 case $kind in stills) printed=$stills ;; behaviour) printed=$specs ;; *) printed='[]' ;; esac

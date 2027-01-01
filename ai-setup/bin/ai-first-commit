@@ -66,7 +66,7 @@ names() { printf '  %q\n' "$@" >&2; }
 
 # kick: the files kickoff's commands write, by name. paths: what the commit takes.
 kick=()
-for f in "$rel"/{CLAUDE.md,.gitignore,.ai-setup/config.json,.ai-setup/classes.tsv,.ai-setup/personas/.gitkeep} \
+for f in "$rel"/{CLAUDE.md,.gitignore,.ai-setup/config.json,.ai-setup/classes.tsv,.ai-setup/personas/.gitkeep,scripts/pipeline.mjs} \
          human-required/{open,done}/.gitkeep .ai-slot-include treehouse.toml .claude/settings.json .claude/rules/"$name"-*.md; do
   [ ! -f "$f" ] || kick+=("$f")
 done
