@@ -59,7 +59,7 @@
     "src/lib/login-input.ts",
     "src/app/(auth)/actions.ts",
     "src/app/(app)/actions.ts",
-    "src/app/account/actions.ts",
+    "src/app/account/",
     "src/app/(app)/reports/export/route.ts",
     "src/app/(app)/tracker/stop/",
     "src/lib/host-gate.ts",

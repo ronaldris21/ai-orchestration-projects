@@ -87,6 +87,12 @@ describe("the numbers in the text are the numbers in the code", () => {
     ["backups kept", `${backups.length - backupsToPrune(backups).length} newest`],
   ])("%s: %s", (_what, words) => expect(text).toContain(words));
 
+  // CLK-448: the page after a deletion says it in a word of its own.
+  it("the page after a deletion names as many backups", () => {
+    expect(backups.length - backupsToPrune(backups).length).toBe(10);
+    expect(read("src/app/account/deleted/page.tsx")).toContain("We keep the ten most recent");
+  });
+
   it("login life, the password notice and log size follow the settings they describe", () => {
     expect(read("src/app/(app)/actions.ts")).toContain("path: PASSWORD_CHANGED_PATH, maxAge: 60,");
     expect(text).toContain("1 minute");
