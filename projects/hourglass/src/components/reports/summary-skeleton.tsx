@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 const FILTERS = ["w-20", "w-20", "w-20", "w-16", "w-28", "min-w-40 max-w-64 flex-1"];
 const TABLE_ROWS = 6;
 
-/** The control row every report starts with: date field, filters (one button on a phone) and export. */
+/** The control row every report starts with: date field and filters (one button on a phone). */
 export function ToolbarRowSkeleton({ testId, date }: { testId?: string; date?: React.ReactNode }) {
   return (
     <div data-testid={testId} className="flex flex-wrap items-center gap-2">
@@ -16,7 +16,6 @@ export function ToolbarRowSkeleton({ testId, date }: { testId?: string; date?: R
           <Skeleton key={i} className={cn("h-9", width)} />
         ))}
       </div>
-      <Skeleton className="ml-auto h-9 w-31" />
     </div>
   );
 }
@@ -36,8 +35,9 @@ export function DetailedSkeleton() {
     <SkeletonRegion label="Loading the detailed report" className="flex flex-col gap-3">
       <ToolbarRowSkeleton testId="summary-filters" />
       <div className="overflow-hidden rounded-lg border bg-card shadow-xs">
-        <div className="border-b px-4 py-2">
+        <div className="flex items-start gap-3 border-b px-4 py-2">
           <TotalsSkeleton />
+          <Skeleton className="h-8 w-9 shrink-0 sm:w-48" />
         </div>
         <div className="h-10 border-b bg-muted/50" />
         {Array.from({ length: TABLE_ROWS }, (_, i) => (

@@ -7,7 +7,7 @@ import type { ProviderSubscription } from "./provider";
 
 /** A database or a transaction, whatever its schema. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type BillingDb = Pick<PgDatabase<PgQueryResultHKT, any, any>, "select" | "insert" | "update" | "delete" | "execute">;
+export type BillingDb = Pick<PgDatabase<PgQueryResultHKT, any, any>, "select" | "insert" | "update" | "delete" | "execute" | "transaction">;
 
 /**
  * The number of a question to the provider. Take it before asking: then the answer with the highest number has seen

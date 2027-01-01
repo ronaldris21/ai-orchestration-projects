@@ -136,6 +136,11 @@ export function uncaughtLine(err: unknown, now: Date, app: AppInfo): string {
   return fit({ level: "error", evt: "uncaught", time: now.toISOString(), error: sanitizeError(err), app });
 }
 
+/** A part of signing in that the product has and this environment has no settings for (CLK-468). Names of settings, never a value. */
+export function signInOffLine({ part, missing, now, app }: { part: string; missing: readonly string[]; now: Date; app: AppInfo }): string {
+  return fit({ level: "warn", evt: "sign_in_off", time: now.toISOString(), part: matching(part, TOKEN), missing: missing.filter((name) => matching(name, TOKEN)), app });
+}
+
 export type PurgeLineInput = {
   outcome: { deleted: number; batches: number; more: boolean; skipped: "busy" | null } | null;
   err: unknown;

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { DeletedWorkspaces } from "@/components/workspaces/deleted-workspaces";
 import { PASSWORD_CHANGED_COOKIE } from "@/lib/password-changed";
 import { getContext } from "@/server/context";
+import { signIn } from "@/server/sign-in-methods";
 import { listDeletedWorkspaces } from "@/server/workspace-deletion";
 import { DownloadEntries } from "./download-entries";
 import { OtherDevicesForm } from "./other-devices-form";
@@ -20,7 +21,7 @@ export default async function ProfilePage() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold tracking-tight">Profile</h1>
       <ProfileForm name={user.name} email={user.email} timezone={user.timezone} zones={zones} prefs={user.prefs} />
-      <PasswordForm changed={changed} />
+      {signIn().password.on && <PasswordForm changed={changed} />}
       <OtherDevicesForm />
       <DownloadEntries workspace={workspace} />
       <DeletedWorkspaces workspaces={await listDeletedWorkspaces({ user })} />

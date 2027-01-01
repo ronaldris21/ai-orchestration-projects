@@ -26,7 +26,7 @@ const none = days.map(() => 0);
 const empty: WeeklyReport = { days, rows: [], dayTotals: none, totalSeconds: 0 };
 const filled: WeeklyReport = { days, rows: [{ key: "u1", label: "Ada", color: null, secondary: null, days: none, totalSeconds: 0 }], dayTotals: none, totalSeconds: 0 };
 const grid = (report: WeeklyReport) =>
-  createElement(WeeklyGrid, { report, group: "user", filtered: false, fmt: createFormatter({ ...DEFAULT_PREFERENCES, timeZone: "UTC" }), grouping: createElement("button", null, "Project") });
+  createElement(WeeklyGrid, { report, group: "user", filtered: false, fmt: createFormatter({ ...DEFAULT_PREFERENCES, timeZone: "UTC" }), grouping: createElement("button", null, "Project"), action: createElement("a", null, "Export") });
 
 describe("WeeklyGrid", () => {
   it.each([

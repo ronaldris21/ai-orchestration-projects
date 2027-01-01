@@ -1,7 +1,7 @@
 import { BarChart3, CalendarDays, Clock, FolderKanban, LayoutDashboard, Settings, Table2, Tag, Users, UserSquare2 } from "lucide-react";
 import type { NavSection } from "@/components/shell/nav";
 
-export const HOME_HREF = "/tracker";
+export { HOME_HREF } from "./home";
 
 export const NAV_SECTIONS: NavSection[] = [
   {

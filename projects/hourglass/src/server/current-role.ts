@@ -32,13 +32,13 @@ export async function lockMembers(tx: Tx, workspaceId: string, userIds: string[]
  * once that lock is ours, not the one the request started with. Null when it doesn't allow the change, or the workspace
  * is gone or deleted. `memberId`: a person the change is about, locked in the same statement as the caller.
  */
-export async function changeSettings<T extends object>(db: Db, ctx: TeamContext, run: (tx: Tx, currency: string) => Promise<T>, memberId?: string): Promise<T | null> {
+export async function changeSettings<T extends object>(db: Db, ctx: TeamContext, run: (tx: Tx) => Promise<T>, memberId?: string): Promise<T | null> {
   if (!canManageTeam(ctx.role)) return null;
   return db.transaction(async (tx) => {
-    const [workspace] = await tx.select({ currency: workspaces.currency }).from(workspaces).where(and(eq(workspaces.id, ctx.workspace.id), liveWorkspace())).for("no key update");
+    const [workspace] = await tx.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.id, ctx.workspace.id), liveWorkspace())).for("no key update");
     if (!workspace) return null;
     const people = memberId === undefined ? [ctx.user.id] : [ctx.user.id, memberId];
     const role = (await lockMembers(tx, ctx.workspace.id, people, "share")).get(ctx.user.id);
-    return role && canManageTeam(role) ? run(tx, workspace.currency) : null;
+    return role && canManageTeam(role) ? run(tx) : null;
   });
 }

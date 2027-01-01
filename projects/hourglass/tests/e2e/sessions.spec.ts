@@ -1,19 +1,18 @@
 import type { Browser, Page } from "@playwright/test";
-import { SIGNED_OUT } from "./fixtures/account";
-import { expect, test } from "./fixtures/csp";
+import type postgres from "postgres";
+import { expect, SIGNED_OUT, test } from "./fixtures/account";
 import { PASSWORD_CHANGED_COOKIE as FLASH_COOKIE, PASSWORD_CHANGED_MESSAGE as CHANGED_MESSAGE } from "../../src/lib/password-changed";
-import { logIn, PASSWORD, signUp, uniqueEmail } from "./helpers";
+import { logIn, PASSWORD, signInNewPerson } from "./helpers";
 
 const NEW_PASSWORD = "brand-new-passphrase-77";
 
 // Own users in own contexts: the shared `account` fixture would be revoked and sign out the worker's storageState.
-async function twoDevices(browser: Browser) {
-  const email = uniqueEmail("sessions");
+async function twoDevices(browser: Browser, db: postgres.Sql) {
   const a = await browser.newContext(SIGNED_OUT);
   const b = await browser.newContext(SIGNED_OUT);
   const pageA = await a.newPage();
   const pageB = await b.newPage();
-  await signUp(pageA, { email });
+  const { email } = await signInNewPerson(pageA, db);
   await pageB.goto("/login");
   await logIn(pageB, email);
   await expect(pageB).toHaveURL(/\/tracker$/);
@@ -41,8 +40,8 @@ async function expectSignedOut(page: Page) {
   await expect(page).toHaveURL(/\/login/);
 }
 
-test("changing the password signs out the other device and keeps this one", async ({ browser }) => {
-  const { email, pageA, pageB, contextA, close } = await twoDevices(browser);
+test("changing the password signs out the other device and keeps this one", async ({ browser, db }) => {
+  const { email, pageA, pageB, contextA, close } = await twoDevices(browser, db);
   await changePassword(pageA, PASSWORD, NEW_PASSWORD);
   await expect(pageA.getByRole("status")).toHaveText(CHANGED_MESSAGE);
   await expect(pageA.getByText(CHANGED_MESSAGE)).toHaveCount(1);
@@ -73,8 +72,8 @@ test("changing the password signs out the other device and keeps this one", asyn
   await close();
 });
 
-test("Log out other devices ends the other session and keeps this one", async ({ browser }) => {
-  const { pageA, pageB, close } = await twoDevices(browser);
+test("Log out other devices ends the other session and keeps this one", async ({ browser, db }) => {
+  const { pageA, pageB, close } = await twoDevices(browser, db);
   await pageA.goto("/profile");
   await pageA.getByRole("button", { name: "Log out other devices" }).click();
   await expect(pageA.getByRole("status")).toHaveText("Signed out of every other device.");
@@ -85,8 +84,8 @@ test("Log out other devices ends the other session and keeps this one", async ({
   await close();
 });
 
-test("a wrong current password is refused and the other device stays signed in", async ({ browser }) => {
-  const { pageA, pageB, close } = await twoDevices(browser);
+test("a wrong current password is refused and the other device stays signed in", async ({ browser, db }) => {
+  const { pageA, pageB, close } = await twoDevices(browser, db);
   await changePassword(pageA, "not-the-password-1", NEW_PASSWORD);
   await expect(pageA.getByTestId("form-error")).toHaveText("Your current password is incorrect.");
 
@@ -96,10 +95,10 @@ test("a wrong current password is refused and the other device stays signed in",
 });
 
 // CLK-195: an error must not stand beside what is being typed now, and dismissing one brings no older message back.
-test("a refused password change says why until the person types again", async ({ browser }) => {
+test("a refused password change says why until the person types again", async ({ browser, db }) => {
   const context = await browser.newContext(SIGNED_OUT);
   const page = await context.newPage();
-  await signUp(page);
+  await signInNewPerson(page, db);
   const [current, next, confirm] = passwordFields(page);
   const error = page.getByTestId("form-error");
   const mismatch = "The new passwords don't match.";

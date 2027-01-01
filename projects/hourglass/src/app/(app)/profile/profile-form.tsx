@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import { updateProfile, type ActionState } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { FormError, Input, Label, NativeSelect } from "@/components/ui/input";
+import { PRODUCT_PREFERENCE_FIELDS } from "@/config/preferences";
 import { actionFailure, failureText, loginHref, type ActionFailure } from "@/lib/action-failure";
 import { DATE_FORMATS, type Preferences } from "@/lib/format";
 
@@ -13,7 +14,7 @@ function preferenceSelects(prefs: Preferences) {
     { name: "week_start", label: "Week starts on", value: prefs.weekStart, options: [["monday", "Monday"], ["sunday", "Sunday"], ["saturday", "Saturday"]] },
     { name: "date_format", label: "Date format", value: prefs.dateFormat, options: DATE_FORMATS.map((f) => [f, f]) },
     { name: "time_format", label: "Time format", value: prefs.timeFormat, options: [["12h", "12-hour (1:30 PM)"], ["24h", "24-hour (13:30)"]] },
-    { name: "duration_format", label: "Duration format", value: prefs.durationFormat, options: [["full", "Full (1:30:00)"], ["compact", "Compact (1:30)"], ["decimal", "Decimal (1.50)"]] },
+    ...PRODUCT_PREFERENCE_FIELDS.map(({ name, key, label, options }) => ({ name, label, value: prefs[key], options })),
   ];
 }
 

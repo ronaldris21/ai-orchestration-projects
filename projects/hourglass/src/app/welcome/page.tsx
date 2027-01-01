@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
 import { DeletedWorkspaces } from "@/components/workspaces/deleted-workspaces";
+import { HOME_HREF } from "@/config/home";
 import { displayPrefs } from "@/lib/format";
 import { FormatProvider } from "@/lib/format/provider";
 import { getOptionalContext, getSession } from "@/server/context";
@@ -14,7 +15,7 @@ export const metadata: Metadata = { title: "Create a workspace" };
 export default async function WelcomePage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (await getOptionalContext()) redirect("/tracker");
+  if (await getOptionalContext()) redirect(HOME_HREF);
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-muted/40 p-4">
       <Logo />

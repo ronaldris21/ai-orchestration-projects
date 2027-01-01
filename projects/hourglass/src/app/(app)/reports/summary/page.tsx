@@ -28,13 +28,14 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
   const tagged = params.group === "tag" || params.sub === "tag";
   const subLabel = params.sub ? DIMENSION_LABELS[params.sub] : null;
   const totals = <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} amounts={report.amounts} stacked fmt={fmt} />;
-  const table = <SummaryTable report={report} groupLabel={DIMENSION_LABELS[params.group]} subLabel={subLabel} filtered={isFiltered(params.filters)} grouping={<Grouping />} />;
+  const exportLink = <ExportLink report="summary" query={serializeSummaryParams(params)} workspaceId={ctx.workspace.id} count={report.groups.length} />;
+  const table = <SummaryTable report={report} groupLabel={DIMENSION_LABELS[params.group]} subLabel={subLabel} filtered={isFiltered(params.filters)} grouping={<Grouping />} action={exportLink} />;
 
   return (
     <SummaryUpdatingProvider>
       <SummaryNav served={params}>
         <div className="flex flex-col gap-3">
-          <SummaryFilters options={options} presets={summaryPresets(zone)} today={localDate(zone.now, fmt.timeZone)} action={<ExportLink report="summary" query={serializeSummaryParams(params)} workspaceId={ctx.workspace.id} />} />
+          <SummaryFilters options={options} presets={summaryPresets(zone)} today={localDate(zone.now, fmt.timeZone)} />
           <SummaryResults>
             {report.groups.length === 0 ? (
               <>

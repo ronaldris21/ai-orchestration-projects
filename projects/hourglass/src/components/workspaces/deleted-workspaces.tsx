@@ -5,6 +5,7 @@ import { restoreWorkspaceAction } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/input";
 import { useRowAction } from "@/components/ui/use-row-action";
+import { HOME_HREF } from "@/config/home";
 import { localDate } from "@/lib/dates";
 import { useFormat } from "@/lib/format/provider";
 import type { DeletedWorkspace } from "@/server/workspace-deletion";
@@ -33,7 +34,7 @@ export function DeletedWorkspaces({ workspaces, leave = loadPage }: { workspaces
         const answer = await restoreWorkspaceAction(form);
         return answer.ok ? answer : { ok: false, message: answer.error };
       },
-      () => leave("/tracker"),
+      () => leave(HOME_HREF),
     );
   }
 

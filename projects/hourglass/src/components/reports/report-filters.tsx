@@ -22,13 +22,13 @@ const MENUS: { key: IdFilter; search: string; none?: string }[] = [
   { key: "tag", search: "Search tags", none: NONE_LABELS.tag },
 ];
 
-type Props = { filters: ReportFilterState; options: ReportFilterOptions; onChange: (filters: ReportFilterState) => void; action?: React.ReactNode };
+type Props = { filters: ReportFilterState; options: ReportFilterOptions; onChange: (filters: ReportFilterState) => void };
 
 /**
  * The filters every report shares, then the ones that are on, each removable. Under 768px the controls fold into one
- * "Filters (n)" button. It holds no report state: the page keeps the filters in the URL. `action` ends the first row.
+ * "Filters (n)" button. It holds no report state: the page keeps the filters in the URL.
  */
-export function ReportFilters({ filters, options, onChange, action }: Props) {
+export function ReportFilters({ filters, options, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const panel = useId();
   const active = activeFilters(filters, options);
@@ -47,7 +47,6 @@ export function ReportFilters({ filters, options, onChange, action }: Props) {
       >
         <Controls filters={filters} options={options} onChange={onChange} />
       </div>
-      {action}
       {active.length > 0 && <Chips active={active} onChange={onChange} />}
     </>
   );

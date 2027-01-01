@@ -46,12 +46,14 @@ export const DEPLOY_PATHS: readonly string[] = [
   "tests/unit/helpers/", // deploy-phases imports the Docker policy
   "src/db/", // target guard, schema and client
   "src/config/ports.ts", // the ports the target guard judges by
+  "src/config/home.ts", // src/proxy.ts loads it, and a deploy test reaches the proxy
   "src/app/api/health/", // every deploy step waits on it
   "src/server/health.ts", // behind the health route
   "src/instrumentation", // runs at container start
   "src/proxy.ts", // health and smoke requests pass through it
   "src/lib/host-gate.ts", // the host gate those requests pass
   "src/server/auth", // the rehearsal's write smoke signs up and in
+  "src/lib/sign-in.ts", // imported by `pipeline status`, which preview-stop spawns
   "src/lib/time/", // imported by the tracker-list regression spec
   "src/lib/dates/", // the zone maths src/lib/time re-exports
   "src/lib/billing/types.ts", // imported by the schema

@@ -7,9 +7,9 @@ import type { Context } from "@/server/context";
 const url = inject("databaseUrl");
 process.env.DATABASE_URL = url;
 
-const session = vi.hoisted(() => ({ ctx: null as Context | null }));
+const session = vi.hoisted(() => ({ ctx: null as Context | null, refreshed: [] as string[] }));
 vi.mock("@/server/context", () => ({ getContext: async () => session.ctx }));
-vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/cache", () => ({ revalidatePath: (path: string) => void session.refreshed.push(path) }));
 
 const { getBilling, removeRate, setRate } = await import("@/server/rates");
 const actions = await import("@/app/(app)/settings/actions");
@@ -44,6 +44,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   workspaceId = await newWorkspace();
+  session.refreshed = [];
 });
 afterAll(() => vi.useRealTimers());
 
@@ -56,6 +57,12 @@ async function rates(ctx = as("owner")) {
 }
 const idOf = async (minor: number) => (await getBilling(as("owner")))!.rates.find((r) => r.minor === minor)!.id;
 const dump = () => sql`select * from billable_rates where workspace_id = ${workspaceId} order by id`;
+
+const form = (fields: Record<string, string>) => {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) data.set(name, value);
+  return data;
+};
 
 const JAN = "2026-01-01T00:00";
 const JUN = "2026-06-01T00:00";
@@ -245,38 +252,22 @@ describe("a rate belongs to the currency it was typed in", () => {
 
 describe("who can see and change rates", () => {
   beforeEach(janAndJune);
-  const form = (fields: Record<string, string>) => {
-    const data = new FormData();
-    for (const [name, value] of Object.entries(fields)) data.set(name, value);
-    return data;
-  };
   const state = async () => [await dump(), await sql`select * from workspaces where id = ${workspaceId}`];
 
-  it("gives a member nothing, and refuses every function and action", async () => {
+  it("gives a member nothing, and refuses every function", async () => {
     const [before, id] = [await state(), await idOf(5000)];
     const member = as("member");
-    session.ctx = member;
     expect(await getBilling(member)).toBeNull();
     const refused = [
       await setRate(member, null, { rate: "1", from: "2026-01-01", currency: "USD" }),
       await setRate(member, null, { rateId: id, rate: "1", from: "2026-01-01", currency: "USD" }),
       await removeRate(member, null, id),
-      await actions.setDefaultRateAction(form({ rate: "1", starts: "beginning", currency: "USD" })),
-      await actions.removeDefaultRateAction(id),
     ];
     for (const answer of refused) {
       expect(answer).toMatchObject({ ok: false, code: "forbidden" });
       expect(JSON.stringify(answer)).not.toMatch(/USD|50|60/);
     }
     expect(await state()).toEqual(before);
-  });
-
-  it("lets the same calls through for an admin", async () => {
-    session.ctx = as("admin");
-    expect(await actions.setDefaultRateAction(form({ rate: "1", starts: "beginning", currency: "USD" }))).toEqual(ok);
-    expect(await actions.setDefaultRateAction(form({ rate: "2", starts: "date", date: "2026-07-01", currency: "USD" }))).toEqual(ok);
-    expect(await actions.removeDefaultRateAction(await idOf(100))).toEqual(ok);
-    expect(await rates()).toEqual([`5000 @ ${JAN}`, `6000 @ ${JUN}`, "200 @ 2026-07-01T00:00"]);
   });
 
   it("hides one workspace's rates from another, and refuses its rate id", async () => {
@@ -287,5 +278,92 @@ describe("who can see and change rates", () => {
     expect(await removeRate(other, null, id)).toMatchObject({ code: "conflict" });
     expect(await setRate(other, null, { rate: "1", from: "2026-01-01", currency: "USD" })).toEqual(ok);
     expect(await state()).toEqual(before);
+  });
+});
+
+describe("the three actions, for the workspace, a project and a person", () => {
+  const RELOAD = "Reload the page and try again.";
+  const gone = { ok: false, code: "not_found", error: "You can't see these rates, or they are gone. Reload the page." };
+  const typed = (rate: string, more: Record<string, string> = {}) => form({ rate, starts: "date", date: "2026-07-01", currency: "USD", ...more });
+  let projectId: string;
+  let foreignProjectId: string;
+
+  const newProject = async (workspace: string) =>
+    (await sql<{ id: string }[]>`insert into projects (workspace_id, name, color) values (${workspace}, 'P', '#0ea5e9') returning id`)[0]!.id;
+
+  beforeEach(async () => {
+    projectId = await newProject(workspaceId);
+    foreignProjectId = await newProject(await newWorkspace());
+    session.ctx = as("owner");
+  });
+
+  const scopes = () => [
+    { scope: null, page: "/settings" },
+    { scope: { projectId }, page: "/projects" },
+    { scope: { userId: people.member }, page: "/team" },
+  ];
+
+  it("an admin saves, reads and removes each scope's rate, and only that scope's page is refreshed", async () => {
+    session.ctx = as("admin");
+    for (const { scope, page } of scopes()) {
+      session.refreshed = [];
+      const row = { id: expect.any(Number), value: "80.00", amount: "80.00 USD per hour", date: "2026-07-01", label: "80.00 USD per hour, from Jul 1, 2026" };
+      const view = { currency: "USD", today: "2026-12-24", hasRates: true, kept: [], rates: [row] };
+      const saved = await actions.setRateAction(scope, typed("80"));
+      expect(saved).toEqual({ ok: true, view });
+      expect(session.refreshed).toEqual([page]);
+      expect(await actions.readRatesAction(scope)).toEqual(saved);
+      expect(session.refreshed).toEqual([page]);
+      const { id } = (await getBilling(as("admin"), scope))!.rates[0]!;
+      expect(await actions.removeRateAction(scope, id)).toEqual({ ok: true, view: { ...view, hasRates: false, rates: [] } });
+      expect(session.refreshed).toEqual([page, page]);
+    }
+  });
+
+  it("answers a member with no amount and no currency, for every scope and their own rate, and changes nothing", async () => {
+    for (const { scope } of scopes()) await setRate(as("owner"), scope, { rate: "80", from: "2026-01-01", currency: "USD" });
+    const before = await dump();
+    session.ctx = as("member");
+    for (const { scope } of scopes()) {
+      const { id } = (await getBilling(as("owner"), scope))!.rates[0]!;
+      const answers = [await actions.readRatesAction(scope), await actions.setRateAction(scope, typed("1")), await actions.setRateAction(scope, typed("1", { rateId: String(id) })), await actions.removeRateAction(scope, id)];
+      expect(answers[0]).toEqual(gone);
+      for (const answer of answers.slice(1)) expect(answer).toMatchObject({ ok: false, code: "forbidden" });
+      expect(JSON.stringify(answers)).not.toMatch(/USD|80|view/);
+    }
+    expect(await dump()).toEqual(before);
+    expect(session.refreshed).toEqual([]);
+  });
+
+  it("refuses a scope that is missing or malformed, and never takes it for the workspace", async () => {
+    await add("50", "2026-01-01");
+    const [before, id] = [await dump(), await idOf(5000)];
+    const wrong = [undefined, {}, "", "null", 0, false, [], { projectId, userId: people.member }, { projectId: null }, { projectId: undefined }, { userId: "a\u0000b" }, { projectId, more: 1 }];
+    for (const scope of wrong) {
+      const refused = { ok: false, code: "invalid", error: RELOAD };
+      expect([await actions.readRatesAction(scope), await actions.setRateAction(scope, typed("1")), await actions.removeRateAction(scope, id)]).toEqual([refused, refused, refused]);
+    }
+    expect(await dump()).toEqual(before);
+    expect(session.refreshed).toEqual([]);
+  });
+
+  it("gives one answer for another workspace's project and one that exists nowhere, and writes nothing", async () => {
+    const written = () => sql`select * from billable_rates where workspace_id = ${workspaceId} or project_id = ${foreignProjectId}`;
+    for (const scope of [{ projectId: foreignProjectId }, { projectId: crypto.randomUUID() }]) {
+      expect(await actions.readRatesAction(scope)).toEqual(gone);
+      for (const answer of [await actions.setRateAction(scope, typed("80")), await actions.removeRateAction(scope, 1)]) {
+        expect(answer).toMatchObject({ ok: false, code: "not_found", error: "Project not found." });
+      }
+    }
+    expect([...(await written())]).toEqual([]);
+    expect(session.refreshed).toEqual([]);
+  });
+
+  it("refreshes nothing when the form is refused", async () => {
+    expect(await actions.setRateAction({ projectId }, typed("80.555"))).toMatchObject({ ok: false, code: "invalid", field: "rate" });
+    expect(await actions.setRateAction({ projectId }, typed("80", { date: "2026-02-31" }))).toMatchObject({ ok: false, code: "invalid", field: "from" });
+    expect(await actions.setRateAction({ projectId }, typed("80", { currency: "EUR" }))).toMatchObject({ ok: false, code: "conflict" });
+    expect(await dump()).toEqual([]);
+    expect(session.refreshed).toEqual([]);
   });
 });

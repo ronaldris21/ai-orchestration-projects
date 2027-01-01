@@ -1,4 +1,4 @@
-import { createReportedSet, installConsoleWrapper, loggerFailureLine, requestErrorLine, secretValues, uncaughtLine } from "@/lib/error-log";
+import { createReportedSet, installConsoleWrapper, loggerFailureLine, requestErrorLine, secretValues, signInOffLine, uncaughtLine } from "@/lib/error-log";
 import { refusedDigest, WORKSPACE_CHANGED, WORKSPACE_MISSING } from "@/lib/shown-workspace";
 
 // Node runtime only (loaded by instrumentation.ts): process.stderr, process.on and the database lookup don't exist in edge.
@@ -35,6 +35,15 @@ export async function checkBilling() {
 /** Throws on an email setting that is missing, wrong or not allowed here (CLK-452). */
 export async function checkMail() {
   (await import("@/server/mailer")).mailer();
+}
+
+/** Throws when nobody could sign in, or a method has half of its settings (CLK-468). One line for each part that is off for want of them. */
+export async function checkSignIn() {
+  const { missingOf, signIn } = await import("@/server/sign-in-methods");
+  for (const [part, state] of Object.entries(signIn())) {
+    const missing = missingOf(state);
+    if (missing.length > 0) write(signInOffLine({ part, missing, now: new Date(), app: app() }));
+  }
 }
 
 export async function startMail() {
