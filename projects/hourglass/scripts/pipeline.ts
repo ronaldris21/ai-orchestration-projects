@@ -17,6 +17,7 @@ import { LockBusyError, withLock } from "./lib/lock";
 import { DEPLOY, isGuardedCommand, runGuarded } from "./lib/pipeline-commands";
 import { previewCommand } from "./lib/preview";
 import { git, sharedProjectDir } from "./lib/repo";
+import { signInStatus } from "./lib/sign-in-status";
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
@@ -186,6 +187,8 @@ async function status(): Promise<number> {
     const dbState = db ? `${db.State}${db.Health ? `/${db.Health}` : ""}` : "missing";
     const app = await appHealth(e.appPort, undefined, emailCounts(byService.get(e.app)?.Name));
     console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
+    const signIn = await signInStatus(e.appPort);
+    if (signIn) console.log(`  ${"".padEnd(12)} ${signIn}`);
     for (const line of await DEPLOY.status.besideApp(e.env, e.appPort, app)) console.log(line);
     const hint = billingLogHint(app, byService.get(e.app)?.Name);
     if (hint) console.log(`  ${"".padEnd(12)} ${hint}`);

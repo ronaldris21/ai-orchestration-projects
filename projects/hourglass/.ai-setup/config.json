@@ -51,6 +51,8 @@
     "src/server/auth",
     "src/server/sessions.ts",
     "src/server/signup.ts",
+    "src/server/sign-in-methods.ts",
+    "src/config/sign-in.ts",
     "src/server/credential-stamp.ts",
     "src/server/last-workspace.ts",
     "src/server/email/",

@@ -69,6 +69,7 @@ const HARMLESS: Record<string, string[]> = {
     "src/components/",
     "src/config/",
     "src/app/(auth)/layout.tsx",
+    "src/app/(auth)/not-set-up.tsx",
     "src/app/(auth)/login/",
     "src/app/(auth)/signup/",
     "src/app/(app)/error.tsx",
@@ -113,6 +114,7 @@ const HARMLESS: Record<string, string[]> = {
   ],
   "Words, pictures and links of the public pages and the menu": ["src/config/landing.ts", "src/config/legal.ts", "src/config/navigation.tsx"],
   "A retention number; the DELETE that uses it is in tombstone-purge.ts, which is listed": ["src/lib/tombstone-retention.ts"],
+  "Names of settings and a sentence; what decides on them, src/server/sign-in-methods.ts, is listed": ["src/lib/sign-in.ts"],
   "Connection limits: a mistake is a slow or refused query, not lost data": ["src/db/client.ts"],
   "Development data and seeded logins; what keeps them off other databases is listed": [
     "src/db/seed/",
@@ -175,6 +177,7 @@ const HARMLESS: Record<string, string[]> = {
     "scripts/lib/csp-soak.ts",
     "scripts/lib/health-status.ts",
     "scripts/lib/row-digest.ts",
+    "scripts/lib/sign-in-status.ts",
   ],
   "Shared readers of settings, each with its callers' tests": ["scripts/lib/app-urls.ts", "scripts/lib/env.ts"],
   "Says which pids are alive or ours, for locks and previews: it has its own tests, and lock.ts and db.ts are listed": [

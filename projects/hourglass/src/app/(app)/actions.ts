@@ -10,6 +10,7 @@ import { HOME_HREF } from "@/config/home";
 import { PRODUCT_PREFERENCE_FIELDS } from "@/config/preferences";
 import { preferencesSchema } from "@/lib/format/preferences-schema";
 import { PASSWORD_CHANGED_COOKIE, PASSWORD_CHANGED_PATH } from "@/lib/password-changed";
+import { METHOD_OFF } from "@/lib/sign-in";
 import { tooMany } from "@/lib/too-many-attempts";
 import {
   acceptInviteForSession,
@@ -74,6 +75,7 @@ const PASSWORD_ERRORS: Record<PasswordChangeError, string> = {
   mismatch: "The new passwords don't match.",
   same: "Choose a new password that differs from your current one.",
   "wrong-current": "Your current password is incorrect.",
+  "not-available": METHOD_OFF,
 };
 
 /** A session that ended mid-request (better-auth answers 401) goes to the login page; anything else is a real failure. */

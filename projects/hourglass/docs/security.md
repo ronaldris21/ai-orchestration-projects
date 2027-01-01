@@ -39,6 +39,21 @@ A page can't do it, because it can't send a cookie while it renders: it would mo
 
 Accepted: a login that is in use has no greatest age. It ends by logging out, by "Log out other devices" or by a password change. If the answer to a renewal is lost on its way, the browser keeps the old end until the next renewal a day later.
 
+## Sign-in methods (CLK-468)
+
+Rule: what a product offers is code, `src/config/sign-in.ts`, reviewed and tested like the rest. The environment holds only keys, so no setting can open a method nobody tested. A method that is off is refused by the server, whatever page or request asks for it.
+
+| threat | control | test |
+|---|---|---|
+| A method that is off is called directly | Three locks. Our own actions ask `signIn()` first. better-auth is configured without the method. And `src/server/auth-routes.ts` says for every better-auth endpoint which method it needs, and refuses it before its input is read: switching better-auth's password off closes only its sign-in and sign-up, not the endpoints that check, change, set or reset one | `tests/integration/sign-in-methods.test.ts`: each endpoint and action, with every table compared before and after |
+| An update or a plugin brings an endpoint nobody thought about | One that is not in the list is refused | `tests/unit/auth-routes.test.ts` |
+| A setting is forgotten and everybody is locked out | The app doesn't start when no method works | `tests/unit/sign-in-methods.test.ts`, `src/instrumentation.test.ts` |
+| Half a configuration looks healthy | The app doesn't start. The message names settings, never a value | the same |
+| A switch makes an unproven address count as proven | Nothing writes `email_verified` from a switch | `tests/integration/sign-in-methods.test.ts` "a flag never makes" |
+| The public health answer helps a stranger | It says `on`, `off` or `not configured` for each part. The names of settings are in the log and in `pnpm pipeline status` only | `tests/e2e/health.spec.ts` |
+
+Accepted: switching a method off doesn't end the sessions it opened; they can still be used, and log out, as before. While the password is off, an account can't be deleted either, because nothing else proves who is asking (part c of CLK-468).
+
 ## Role changes and member removal (CLK-190)
 
 Rule (`memberChangeDenied` in `src/server/roles.ts`, one function for the server and the Team page): only the owner changes or removes admins. Admins change and remove members, and may step down or leave themselves. Nobody changes or removes the owner, and nobody grants ownership.

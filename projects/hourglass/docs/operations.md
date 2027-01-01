@@ -539,6 +539,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"error","evt":"request_error","time":"<ISO>","digest":"<string|null>","method":"POST","route":"/(app)/clients","routeType":"action","renderSource":null,"userId":"<id|null>","workspaceId":"<id|null>","idsError":null,"error":{"name":"…","pgCode":"42P01","pgConstraint":null,"pgTable":null,"frames":["at …"]},"app":{"version":"<GIT_SHA>","env":"<APP_ENV>"}}
 {"level":"warn","evt":"console","time":"…","msg":"<redacted text|null>","error":{…}|null,"app":{…}}
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
+{"level":"warn","evt":"sign_in_off","time":"…","part":"confirmEmail","missing":["EMAIL_TRANSPORT"],"app":{…}}
 {"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
 {"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
 {"level":"info","evt":"email_sent","time":"…","id":"<id|null>","kind":"reset-password","attempts":1,"code":null,"ms":182,"app":{…}}
@@ -554,6 +555,8 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 - `console`: everything libraries and Next print through `console.*`, redacted (first line, emails, URLs, tokens and
   secret environment values replaced). An error that has a `request_error` line is not repeated here.
 - `uncaught`: a crash. Node may still print its own raw trace before it exits (follow-up).
+- `sign_in_off` (CLK-468): at boot, one line for each part of signing in that the product has and this environment has no
+  settings for, with the names of the settings. See "Sign-in methods" below.
 - `tombstone_purge` (CLK-144): one line per tick of the scheduled purge of expired undo tombstones, counts only (`deleted`,
   `batches`, `more`, `skipped`, `ms`) plus a sanitized `error`. It is written at boot (one line per process), when a tick
   deleted rows or left more behind, and on every failure (`warn` for a lock timeout, `error` otherwise). Ticks that find
@@ -737,6 +740,33 @@ or when the worker finished no round in the last 120 s (also in the first second
 
 **A new `BETTER_AUTH_SECRET`** makes every waiting message `unreadable`: it fails at once and can't be sent again. Nobody gets what was asked for
 in the minutes before the change. Two apps with different secrets on one database do the same to each other, so only one of them may have a transport.
+
+## Sign-in methods (CLK-468)
+
+`src/config/sign-in.ts` says how people sign in to this product: password, Google, link by email, and whether a new account has to
+confirm its address. It is code, so a change is a PR and a deploy. Hourglass has the password, and the confirmation where email
+can be sent. Google (CLK-469), the link (CLK-470) and the confirmation itself (CLK-88) are not built yet: the first two can't be
+switched on, and nothing asks for the third.
+
+| part | settings in `.env.<env>` |
+|---|---|
+| password | none |
+| Google | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` |
+| link by email, confirming an address | email: `EMAIL_TRANSPORT` and what it needs ("Email" above) |
+
+| the product has it, and the environment has | then |
+|---|---|
+| all its settings | it is on |
+| none of them | it is off there. The log has a `sign_in_off` line from the start, `/api/health` says `not configured`, and `pnpm pipeline status` names the settings under the app's line |
+| half of them | the app doesn't start: `refusing to start:` and the names, never a value |
+| no method at all that works | the app doesn't start, the same way |
+
+`/api/health` has `signIn: { password, google, emailLink, confirmEmail }`, each `on`, `off` (the product doesn't have it) or
+`not configured`. An image that predates the field has none, and `pipeline status` then says nothing about it.
+
+**Before you switch a method off**, count who would have no way in. Sessions stay, so people notice only at their next login. For the password:
+`select count(*) from "user" u where deleted_at is null and not exists (select 1 from account a where a.user_id = u.id and a.provider_id <> 'credential')`.
+With the link by email on, those people can still use it.
 
 ## Bidi control cleanup (CLK-155)
 
