@@ -59,7 +59,8 @@ describe("an email setting at boot", () => {
 });
 
 describe("the sign-in methods at boot", () => {
-  const product = { methods: { password: false, google: true, emailLink: false }, confirmEmail: true };
+  const both = { methods: { password: true, google: true, emailLink: false }, confirmEmail: true };
+  const googleAlone = { ...both, methods: { ...both.methods, password: false } };
   /** The app with another product's choice, and everything it wrote to stderr. */
   async function boot(config: object, env: Record<string, string>) {
     vi.resetModules();
@@ -74,10 +75,10 @@ describe("the sign-in methods at boot", () => {
   }
 
   it.each([
-    ["none that works", {}, /GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET/],
-    ["half of Google's settings", { GOOGLE_CLIENT_ID: "canary-id" }, /GOOGLE_CLIENT_SECRET/],
-  ])("%s stops the server, and names the settings without a value", async (_what, env, names) => {
-    const { failure, out } = await boot(product, env);
+    ["none that works", googleAlone, {}, /GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET/],
+    ["half of Google's settings, beside a password that works", both, { GOOGLE_CLIENT_ID: "canary-id" }, /GOOGLE_CLIENT_SECRET/],
+  ])("%s stops the server, and names the settings without a value", async (_what, config, env, names) => {
+    const { failure, out } = await boot(config, env);
     expect(failure).toMatch(names);
     expect(calls.exitBoot).toHaveBeenCalledOnce();
     expect(calls.startPurger).not.toHaveBeenCalled();
@@ -87,7 +88,7 @@ describe("the sign-in methods at boot", () => {
   });
 
   it("a part without its settings is off, with one line that names them", async () => {
-    const { failure, out } = await boot({ methods: { password: true, google: true, emailLink: false }, confirmEmail: true }, {});
+    const { failure, out } = await boot(both, {});
     expect(failure).toBeNull();
     const off = out.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line.evt === "sign_in_off");
     expect(off).toEqual([
