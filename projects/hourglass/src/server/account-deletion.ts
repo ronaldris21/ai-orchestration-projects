@@ -42,6 +42,9 @@ export async function planAccountDeletion(ex: Executor, userId: string): Promise
   };
 }
 
+/** What the page of the signed-in person lists before they decide. */
+export const myDeletionPlan = (s: Session): Promise<DeletionPlan> => planAccountDeletion(getDb(), s.user.id);
+
 /** "session-ended": the session or the password changed meanwhile. "busy": something else held the same rows; try again. */
 export type DeleteAccountResult =
   | { ok: true }

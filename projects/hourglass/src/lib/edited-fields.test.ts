@@ -111,6 +111,7 @@ const STILL_TO_DO = [
 const NOTHING_TO_OVERWRITE: Record<string, string> = {
   "app/(auth)/login/login-form.tsx": "no saved value",
   "app/(auth)/signup/signup-form.tsx": "creates",
+  "app/account/delete/delete-account-form.tsx": "a password, never shown",
   "app/invite/[token]/accept-form.tsx": "creates",
   "app/welcome/create-workspace-form.tsx": "creates",
   "app/(app)/profile/password-form.tsx": "a new password, never shown",

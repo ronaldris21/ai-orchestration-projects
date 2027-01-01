@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
 import { PASSWORD_CHANGED_COOKIE } from "@/lib/password-changed";
+import { cn } from "@/lib/utils";
 import { getContext } from "@/server/context";
 import { DownloadEntries } from "./download-entries";
 import { OtherDevicesForm } from "./other-devices-form";
@@ -21,6 +24,15 @@ export default async function ProfilePage() {
       <PasswordForm changed={changed} />
       <OtherDevicesForm />
       <DownloadEntries workspace={workspace} />
+      <section aria-labelledby="delete-account" className="flex flex-col items-start gap-4 rounded-lg border bg-background p-6">
+        <h2 id="delete-account" className="text-lg font-semibold">
+          Delete your account
+        </h2>
+        <p className="text-sm text-muted-foreground">The next page shows what is deleted and what stays, before anything happens.</p>
+        <Link href="/account/delete" className={cn(buttonVariants({ variant: "destructive", size: "lg" }), "border-input bg-card")}>
+          Delete my account
+        </Link>
+      </section>
     </div>
   );
 }

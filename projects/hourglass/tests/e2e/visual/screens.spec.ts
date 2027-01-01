@@ -199,6 +199,15 @@ async function seedTeamInvites(db: Sql, workspace: Workspace) {
   }
 }
 
+/** CLK-448: the owner alone in this test's workspace, and a member of two others. */
+async function seedTeams(db: Sql, workspace: Workspace) {
+  await db`delete from workspace_members where user_id = ${workspace.userId} and workspace_id <> ${workspace.id}`;
+  for (const name of ["Harbor Coffee", "Linden Hotel Group"]) {
+    const [team] = await db<{ id: string }[]>`insert into workspaces (name) values (${name}) returning id`;
+    await db`insert into workspace_members (workspace_id, user_id, role) values (${team!.id}, ${workspace.userId}, 'member')`;
+  }
+}
+
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
@@ -930,6 +939,31 @@ for (const theme of THEMES) {
       await expect(page.getByRole("form", { name: "Your data" })).toHaveScreenshot(`profile-data-${theme}.png`);
     });
 
+    // CLK-448: the way to the deletion page, below the fold like the card above.
+    test(`profile, delete your account (${theme})`, async ({ page }) => {
+      await page.goto("/profile");
+      await settle(page);
+      await expect(page.getByRole("region", { name: "Delete your account" })).toHaveScreenshot(`profile-delete-${theme}.png`);
+    });
+
+    for (const [name, width] of [["account-delete", 1440], ["account-delete-375", 375]] as const) {
+      test(`delete my account at ${width} (${theme})`, async ({ page, db, workspace }) => {
+        await seedTeams(db, workspace);
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto("/account/delete");
+        await expect(page.getByRole("listitem")).toHaveCount(3);
+        await snap(page, name, theme);
+      });
+    }
+
+    test(`delete my account, blocked by a shared workspace (${theme})`, async ({ page, db, workspace, addMember }) => {
+      await seedTeams(db, workspace);
+      await addMember("Mia Chen");
+      await page.goto("/account/delete");
+      await expect(page.getByRole("region", { name: "First, sort out the workspaces you share" })).toBeVisible();
+      await snap(page, "account-delete-blocked", theme);
+    });
+
     // System pages (CLK-207). The unknown URL is the root not-found, with no shell around it.
     test(`not found, root, 1440 (${theme})`, async ({ page }) => {
       await page.goto("/this-page-does-not-exist");
@@ -1000,6 +1034,12 @@ for (const theme of THEMES) {
         // The shot jumps animations to their end: taken before the scripts run, it would show the late-scripts sentence.
         await expect(page.getByTestId("late-scripts")).toHaveCount(0);
         await snap(page, "signup", theme);
+      });
+
+      test(`my account is deleted (${theme})`, async ({ page }) => {
+        await page.goto("/account/deleted");
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await snap(page, "account-deleted", theme);
       });
 
       // CLK-451.
