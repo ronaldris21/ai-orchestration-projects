@@ -81,7 +81,7 @@ export function LegalNotice({ lead, and, links }: { lead: string; and: string; l
       {links.map(({ label, href }, i) => (
         <Fragment key={href}>
           {i > 0 && ` ${and} `}
-          <Link href={href} target="_blank" className="rounded-sm underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <Link href={href} target="_blank" className="rounded-sm whitespace-nowrap underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             {label}
           </Link>
         </Fragment>
