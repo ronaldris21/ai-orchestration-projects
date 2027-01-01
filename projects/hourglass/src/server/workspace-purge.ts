@@ -1,0 +1,118 @@
+import "server-only";
+// Removes a deleted workspace for good once its `purge_at` has passed (CLK-444). This is the only code that does.
+// - Short batches, each its own transaction, so no lock is held long. Stopping halfway is safe: what is left is hidden
+//   already (liveWorkspace) and the next run goes on.
+// - Each batch locks the workspace row and reads the date again, and each DELETE names the workspace and the date
+//   itself. No date, or one that is ahead, means nothing is touched, so a restore stops it between two batches.
+// Threats and tests: docs/security.md, "Deleting a workspace".
+import { type SQL, sql } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
+import { getDb } from "@/db/client";
+import { billableRates, clients, projects, tags, timeEntries, timeEntryTombstones, workspaceInvites, workspaceMembers, workspaces } from "@/db/schema";
+import { type AppInfo, workspacePurgeLine } from "@/lib/error-log";
+import { type AppDb, PURGE_LOCK_TIMEOUT_MS } from "./tombstone-purge";
+
+/** Children before parents, each with its batch size. Projects are few per batch: each one is checked against time_entries. */
+export const PURGE_ORDER: readonly { table: PgTable; batch: number }[] = [
+  { table: timeEntryTombstones, batch: 500 },
+  { table: timeEntries, batch: 500 },
+  { table: billableRates, batch: 500 },
+  { table: projects, batch: 50 },
+  { table: clients, batch: 500 },
+  { table: tags, batch: 500 },
+  { table: workspaceInvites, batch: 500 },
+  { table: workspaceMembers, batch: 500 },
+];
+
+/** Tables the purge leaves to a cascade, each with the reason. */
+export const LEFT_TO_CASCADE: Readonly<Record<string, string>> = {
+  time_entry_tags: "goes with its time entry (primary key starts with time_entry_id)",
+  workspace_currency_changes: "a history the app only adds to and reads, a few rows per workspace",
+};
+
+/** bigint of "hrglwspg": distinct from the migration, seed and tombstone purge lock keys. */
+export const WORKSPACE_PURGE_LOCK_KEY = "7526191642847703143";
+export const WORKSPACE_PURGE_BUDGET_MS = 10_000;
+
+/** `deleted` counts the workspace's own row too, and leaves out rows that went by a cascade. */
+export type WorkspacePurge = { workspaceId: string; deleted: number; done: boolean };
+
+/** A purge that failed: how far it got, with the error as its cause. */
+export class WorkspacePurgeFailed extends Error {
+  constructor(
+    readonly purge: WorkspacePurge,
+    cause: unknown,
+  ) {
+    super("workspace purge failed", { cause });
+  }
+}
+
+const deleteRows = (table: PgTable, workspaceId: string, limit: number) => sql`
+  delete from ${table}
+  where workspace_id = ${workspaceId}
+    and ctid = any(array(select ctid from ${table} where workspace_id = ${workspaceId} limit ${limit}))
+    and exists (select 1 from ${workspaces} w where w.id = ${workspaceId} and w.purge_at <= now())`;
+
+const deleteWorkspace = (workspaceId: string) => sql`delete from ${workspaces} where id = ${workspaceId} and purge_at <= now()`;
+
+/** One short transaction. "busy": another process purges. "stopped": the workspace is no longer due, or its row is held. */
+async function purgeBatch(db: AppDb, workspaceId: string, statement: SQL): Promise<number | "busy" | "stopped"> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('lock_timeout', ${`${PURGE_LOCK_TIMEOUT_MS}ms`}, true)`);
+    const [lock] = await tx.execute<{ ok: boolean }>(sql`select pg_try_advisory_xact_lock(${WORKSPACE_PURGE_LOCK_KEY}::bigint) as ok`);
+    if (!lock?.ok) return "busy";
+    // NO KEY UPDATE, so a foreign-key check on the workspace never waits for a batch.
+    const due = await tx.execute(sql`select 1 from ${workspaces} where id = ${workspaceId} and purge_at <= now() for no key update skip locked`);
+    if (due.length === 0) return "stopped";
+    return (await tx.execute(statement)).count;
+  });
+}
+
+/** One workspace whose date has passed, at most `budgetMs`. Null when there is none or another process has the lock. */
+export async function purgeOneWorkspace(db: AppDb, opts: { budgetMs?: number; batch?: number } = {}): Promise<WorkspacePurge | null> {
+  const deadline = Date.now() + (opts.budgetMs ?? WORKSPACE_PURGE_BUDGET_MS);
+  const [next] = await db.execute<{ id: string }>(sql`select id from ${workspaces} where purge_at <= now() order by purge_at limit 1`);
+  if (!next) return null;
+  const workspaceId = next.id;
+  const purge: WorkspacePurge = { workspaceId, deleted: 0, done: false };
+  const steps = PURGE_ORDER.map(({ table, batch }) => {
+    const size = opts.batch ?? batch;
+    return { size, statement: deleteRows(table, workspaceId, size) };
+  });
+  try {
+    for (const { size, statement } of [...steps, { size: Infinity, statement: deleteWorkspace(workspaceId) }]) {
+      let rows: number;
+      do {
+        // Only after a row went, so every run gets further than the one before.
+        if (purge.deleted > 0 && Date.now() >= deadline) return purge;
+        const got = await purgeBatch(db, workspaceId, statement);
+        if (got === "busy" && purge.deleted === 0) return null;
+        if (typeof got === "string") return purge;
+        rows = got;
+        purge.deleted += rows;
+      } while (rows === size);
+    }
+  } catch (cause) {
+    throw new WorkspacePurgeFailed(purge, cause);
+  }
+  return { ...purge, done: true };
+}
+
+/** One run of the job. Writes a line when rows went or it failed, and never throws: the tombstone purge shares its tick. */
+export async function purgeDeleted({ write, app, db }: { write: (line: string) => void; app: AppInfo; db?: AppDb }): Promise<void> {
+  const started = Date.now();
+  let purge: WorkspacePurge | null = null;
+  let err: unknown = null;
+  try {
+    purge = await purgeOneWorkspace(db ?? getDb());
+  } catch (e) {
+    if (e instanceof WorkspacePurgeFailed) purge = e.purge;
+    err = (e instanceof WorkspacePurgeFailed ? e.cause : e) ?? new Error("workspace purge failed");
+  }
+  if (err === null && !purge?.deleted) return;
+  try {
+    write(workspacePurgeLine({ purge, err, ms: Date.now() - started, now: new Date(), app }));
+  } catch {
+    // writing the line failed: the next tick still runs
+  }
+}
