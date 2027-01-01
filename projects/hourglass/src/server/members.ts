@@ -13,7 +13,7 @@ import type { Executor, Tx } from "./entry-refs";
 import { PAGE_SIZE, readPage, type Page } from "./paging";
 import { canManageTeam, isAssignableRole, mayInvite, MEMBER_CHANGE_MESSAGES, memberChangeDenied, type MemberChangeError } from "./roles";
 import { refuseReservedEmail } from "./reserved-email";
-import { UUID, type Db } from "./workspaces";
+import { UUID, type Db, liveWorkspace } from "./workspaces";
 
 export type TeamContext = { user: { id: string }; workspace: { id: string }; role: WorkspaceRole };
 export type Result<T = undefined> = { ok: true; value: T } | { ok: false; error: string };
@@ -280,7 +280,7 @@ export async function previewInvite(db: Db, token: string): Promise<InvitePrevie
     .from(workspaceInvites)
     .innerJoin(workspaces, eq(workspaces.id, workspaceInvites.workspaceId))
     .leftJoin(workspaceMembers, senderMembership)
-    .where(and(eq(workspaceInvites.token, token), pendingInvite()))
+    .where(and(eq(workspaceInvites.token, token), pendingInvite(), liveWorkspace()))
     .limit(1);
   if (!row || !mayInvite(row.senderRole, row.role)) return null;
   return { workspaceName: row.workspaceName, email: row.email, role: row.role };
@@ -297,6 +297,7 @@ export async function acceptInvite(db: Db, me: { id: string; email: string }, to
     const [inv] = await tx
       .select({ workspaceId: workspaceInvites.workspaceId, email: workspaceInvites.email, role: workspaceInvites.role, senderId: workspaceInvites.invitedBy })
       .from(workspaceInvites)
+      .innerJoin(workspaces, and(eq(workspaces.id, workspaceInvites.workspaceId), liveWorkspace()))
       .where(and(eq(workspaceInvites.token, token), pendingInvite()))
       .limit(1);
     if (!inv) return fail(INVITE_UNAVAILABLE);

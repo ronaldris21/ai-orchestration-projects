@@ -71,10 +71,11 @@ export const entryInstant = instant.refine((d) => d.getTime() >= EARLIEST_ENTRY_
 });
 
 export const MAX_TAGS_PER_ENTRY = 50;
+export const TOO_MANY_TAGS = `An entry can have at most ${MAX_TAGS_PER_ENTRY} tags.`;
 const projectId = z.uuid().nullable();
 const tagIds = z
   .array(z.uuid())
-  .max(MAX_TAGS_PER_ENTRY, `An entry can have at most ${MAX_TAGS_PER_ENTRY} tags.`)
+  .max(MAX_TAGS_PER_ENTRY, TOO_MANY_TAGS)
   .transform((ids) => [...new Set(ids)]);
 
 /**
@@ -116,7 +117,8 @@ const patchFields = {
   billable: z.boolean().optional(),
   startAt: entryInstant.optional(),
   projectId: projectId.optional(),
-  tagIds: tagIds.optional(),
+  /** What to add and remove, never the whole list (CLK-433): tags the sender was not shown stay. */
+  tags: z.strictObject({ add: tagIds, remove: tagIds }).optional(),
 };
 const hasChange = (v: object) => Object.entries(v).some(([key, value]) => key !== "confirmed" && key !== "expected" && value !== undefined);
 const NOTHING_TO_UPDATE = { message: "Nothing to update." };

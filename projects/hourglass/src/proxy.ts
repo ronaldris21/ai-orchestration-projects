@@ -9,7 +9,7 @@ import { appBaseUrl, sessionCookiePrefix } from "@/lib/app-origin";
 import { CSP_HEADER, cspMode, newNonce, scriptCsp } from "@/lib/csp";
 import { decideHost } from "@/lib/host-gate";
 
-const PUBLIC = [/^\/$/, /^\/login$/, /^\/signup$/, /^\/invite\/[^/]+$/, /^\/api\/health$/];
+const PUBLIC = [/^\/$/, /^\/login$/, /^\/signup$/, /^\/(privacy|terms)$/, /^\/invite\/[^/]+$/, /^\/api\/health$/];
 
 function withNonce(request: NextRequest): NextResponse {
   const nonce = newNonce();
