@@ -42,4 +42,22 @@ describe("no connecting test names the production database port", () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it.each([
+    ["PORTS.db", "const url = `postgres://u:p@localhost:${PORTS.db.production}/ci_1`;", 2],
+    ["PORTS.db over two lines", "const port = PORTS\n  .db.production;", 2],
+    ['PORTS["db"]', 'const port = PORTS["db"].production;', 2],
+    ["db taken out of PORTS", "const { app, db } = PORTS;", 2],
+    ["db taken out under another name", "const { db: servers } = PORTS;", 2],
+    ["the port taken out at once, over several lines", "const {\n  db: { production },\n} = PORTS;", 3],
+  ])("sees a planted %s (self-test)", (_label, code, line) => {
+    const tmp = mkdtempSync(join(tmpdir(), "prodport-"));
+    try {
+      writeFileSync(join(tmp, "x.test.ts"), `import { PORTS } from "../../src/config/ports";\n${code}\n`);
+      writeFileSync(join(tmp, "ok.ts"), "const db = connect();\nconst { app, previews } = PORTS;\nconst port = PORTS.app.testing;\n");
+      expect(prodPortHits(tmp)).toEqual([`${join(tmp, "x.test.ts")}:${line}`]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

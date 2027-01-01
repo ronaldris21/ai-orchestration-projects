@@ -34,6 +34,13 @@ describe("maskSecrets", () => {
     vi.stubEnv("TEST_ADMIN_DATABASE_URL", "not a url://u:50%off-pw@x y");
     expect(maskSecrets("password 50%off-pw")).toBe("password ***");
   });
+
+  it("hides a known password with an unescaped @ whole, and still shows where the address leads", () => {
+    const address = "postgres://u:inv@nted/pw-1@localhost:1/d";
+    expect(maskSecrets(`cannot reach ${address} now`, [address])).toBe("cannot reach postgres://u:***@localhost:1/d now");
+    vi.stubEnv("TEST_ADMIN_DATABASE_URL", "postgres://u:inv@nted-pw-2@localhost:1/d");
+    for (const host of ["localhost", "127.0.0.1"]) expect(maskSecrets(`cannot reach postgres://u:inv@nted-pw-2@${host}:1/d`)).toBe(`cannot reach postgres://u:***@${host}:1/d`);
+  });
 });
 
 describe("migrationBlockedReason", () => {
