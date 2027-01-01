@@ -1,4 +1,4 @@
-import { billingStatus } from "@/server/billing";
+import { billingHealth } from "@/server/billing";
 import { checkDatabaseHealth } from "@/server/health";
 import { purgeStatus } from "@/server/tombstone-purge";
 
@@ -10,5 +10,5 @@ export async function GET() {
     version: process.env.APP_VERSION ?? "unknown",
   });
   const tombstonePurge = { lastDrainedAt: purgeStatus().lastDrainedAt };
-  return Response.json({ ...body, tombstonePurge, billing: billingStatus() }, { status: httpStatus, headers: { "cache-control": "no-store" } });
+  return Response.json({ ...body, tombstonePurge, billing: billingHealth() }, { status: httpStatus, headers: { "cache-control": "no-store" } });
 }

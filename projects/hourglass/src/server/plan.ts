@@ -11,14 +11,15 @@ import { billingLine } from "@/lib/error-log";
 import {
   type BillingDeps,
   type BillingSettings,
+  checkInbox,
   failureCode,
   handleDue,
   inboxNumbers,
   readBillingSettings,
-  setBillingStatus,
   startBillingWorker,
   stripeProvider,
   subscriptionsOf,
+  watchBilling,
 } from "@/server/billing";
 import type { Tx } from "./entry-refs";
 import type { Db } from "./workspaces";
@@ -60,19 +61,21 @@ export function billing(write: (line: string) => void = toStderr): BillingDeps |
 /** Starts the jobs of this process, if there is a provider. Never throws: a fault in billing may not stop the app. */
 export function startBilling(write: (line: string) => void): void {
   try {
-    setBillingStatus({ provider: billingSettings().provider });
     const d = billing(write);
     if (!d) return;
+    watchBilling(true);
     const inbox = async () => void (await handleDue(d, { max: 20 }));
-    const numbers = async () => setBillingStatus(await inboxNumbers(d));
+    const numbers = () => checkInbox(() => inboxNumbers(d), d.log);
     startBillingWorker(
       [
         { name: "inbox", everyMs: 30_000, firstAfterMs: 5_000, run: inbox },
-        { name: "numbers", everyMs: 60_000, firstAfterMs: 2_000, run: numbers },
+        // After the inbox's first turn: what came due while the app was down is no reason for an alert.
+        { name: "numbers", everyMs: 60_000, firstAfterMs: 60_000, run: numbers },
       ],
       d.log,
     );
   } catch (err) {
+    watchBilling(false);
     logTo(write)({ evt: "billing_failed", step: "start", code: failureCode(err) });
   }
 }

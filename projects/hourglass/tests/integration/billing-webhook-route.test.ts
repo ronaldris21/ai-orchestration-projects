@@ -3,9 +3,9 @@
 import { eq, sql as dsql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
-import { type BillingDb, type BillingDeps, type BillingEvent, handleDue, inboxNumbers, type Provider, ProviderError, setBillingStatus } from "@/server/billing";
+import { type BillingDb, type BillingDeps, type BillingEvent, checkInbox, handleDue, inboxNumbers, type Provider, ProviderError, watchBilling } from "@/server/billing";
 import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
 
 const held = vi.hoisted(() => ({ deps: null as unknown, later: [] as (() => Promise<void>)[] }));
@@ -172,33 +172,44 @@ describe("the size of a body", () => {
 });
 
 describe("/api/health", () => {
+  const numbers = (deps: BillingDeps) => checkInbox(() => inboxNumbers(deps), deps.log);
   const health = async () => {
     const res = await GET();
-    return { status: res.status, billing: (await res.json()).billing };
+    const body = await res.json();
+    return { status: res.status, keys: Object.keys(body).sort(), billing: body.billing };
   };
+  const answer = (ok: boolean) => ({ status: 200, keys: ["billing", "db", "env", "status", "tombstonePurge", "version"], billing: { ok } });
+  const row = () => ({ provider: "test", type: "t", receivedAt: new Date(), dueAt: new Date() });
+  afterEach(() => void Reflect.deleteProperty(globalThis, Symbol.for("billing.attention")));
 
-  it("counts what came to nothing, and stays 200", async () => {
-    expect(await health()).toEqual({ status: 200, billing: { provider: "off", oldestDueSeconds: null, gaveUpLastDay: null, unassignedLastDay: null } });
+  it("says only that billing is all right, and the counts go to the log", async () => {
+    expect(await health()).toEqual(answer(true)); // off
     const deps = use({ provider: { ...provider, getSubscription: async (id) => (id === "sub_gone" ? null : Promise.reject(new ProviderError("timeout"))) } });
+    watchBilling(true);
+    await db.insert(billingEvents).values([
+      { ...row(), eventId: "evt_old", outcome: "gave_up", finishedAt: new Date(Date.now() - 25 * 3_600_000) },
+      { ...row(), eventId: "evt_other", provider: "other", outcome: "gave_up", finishedAt: new Date() },
+    ]);
+    await numbers(deps);
+    expect(await health()).toEqual(answer(true));
+
     await post();
     for (let i = 0; i < 10; i++) {
       await handleDue(deps, { max: 1 });
       await db.update(billingEvents).set({ dueAt: dsql`now()` }).where(eq(billingEvents.eventId, "evt_1"));
     }
-    const row = { provider: "test", type: "t", receivedAt: new Date(), dueAt: new Date() };
-    await db.insert(billingEvents).values({ ...row, eventId: "evt_gone", subscriptionId: "sub_gone" });
+    await db.insert(billingEvents).values({ ...row(), eventId: "evt_gone", subscriptionId: "sub_gone" });
     await handleDue(deps, { max: 1 });
-    await db.insert(billingEvents).values([
-      { ...row, eventId: "evt_late", subscriptionId: "sub_1", dueAt: dsql`now() - interval '90 seconds'` as unknown as Date },
-      { ...row, eventId: "evt_old", outcome: "gave_up", finishedAt: new Date(Date.now() - 25 * 3_600_000) },
-      { ...row, eventId: "evt_other", provider: "other", outcome: "gave_up", finishedAt: new Date() },
-    ]);
+    await db.insert(billingEvents).values({ ...row(), eventId: "evt_late", subscriptionId: "sub_1", dueAt: dsql`now() - interval '90 seconds'` as unknown as Date });
     expect(log.filter((e) => e.evt === "billing_gave_up")).toHaveLength(1);
-    setBillingStatus({ provider: "test", ...(await inboxNumbers(deps)) });
-    const { status, billing } = await health();
-    expect(status).toBe(200);
-    expect(billing).toEqual({ provider: "test", oldestDueSeconds: expect.any(Number), gaveUpLastDay: 1, unassignedLastDay: 1 });
-    expect(billing.oldestDueSeconds).toBeGreaterThanOrEqual(90);
-    setBillingStatus({ provider: "off", oldestDueSeconds: null, gaveUpLastDay: null, unassignedLastDay: null });
+    await numbers(deps);
+    expect(await health()).toEqual(answer(false));
+    expect(log.at(-1)).toEqual({ evt: "billing_attention", gaveUpLastDay: 1, unassignedLastDay: 1, oldestDueSeconds: expect.any(Number) });
+    expect(log.at(-1)!.oldestDueSeconds).toBeGreaterThanOrEqual(90);
+  });
+
+  it("stays 200 when the numbers can't be read", async () => {
+    await numbers(use({ db: noQuery })).catch(() => {});
+    expect(await health()).toEqual(answer(false));
   });
 });

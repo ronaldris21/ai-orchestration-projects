@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RETENTION_BOUND_MS } from "../../src/lib/tombstone-retention";
-import { purgeLabel } from "./health-status";
+import { billingLabel, billingLogHint, purgeLabel } from "./health-status";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
@@ -23,5 +23,28 @@ describe("purgeLabel", () => {
 
   it("treats a timestamp it cannot read as unknown", () => {
     expect(purgeLabel("not a date", NOW)).toBe("purge=?");
+  });
+});
+
+describe("billingLabel", () => {
+  it.each([
+    ["ok", { ok: true }, "billing=ok"],
+    ["attention", { ok: false }, "billing=attention"],
+    ["nothing for an app that predates the field", undefined, ""],
+    ["nothing for an answer it doesn't know", { ok: "yes" }, ""],
+    ["nothing for null", null, ""],
+  ])("shows %s", (_, billing, label) => {
+    expect(billingLabel(billing)).toBe(label);
+  });
+});
+
+describe("billingLogHint", () => {
+  it("is the command that shows the last line, for attention only", () => {
+    expect(billingLogHint("200 ok db=ok version=abc purge=1s ago billing=attention", "clockify-app-prod-1")).toContain(`docker logs clockify-app-prod-1 2>&1 | grep '"evt":"billing_attention"' | tail -1`);
+    for (const line of ["200 ok billing=ok", "200 ok purge=?", "down"]) expect(billingLogHint(line, "clockify-app-prod-1")).toBeNull();
+  });
+
+  it("has no command without a container", () => {
+    expect(billingLogHint("200 ok billing=attention", undefined)).toBeNull();
   });
 });

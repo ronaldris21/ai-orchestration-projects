@@ -16,7 +16,8 @@ Here so far: the rules, the settings, the interface of a provider, our copy of t
 | `store.ts` | `takeTicket`, `saveSubscription`, `subscriptionsOf`: our copy. Take a ticket **before** asking the provider, and keep no transaction open while it answers |
 | `sync.ts` | `syncSubscription`: asks about one subscription and keeps the answer. The only way our copy changes |
 | `inbox.ts` | `receiveWebhook` stores a signed event once. `handleDue` asks about it later, waits longer after each failure, and gives up after ten |
-| `worker.ts` | `startBillingWorker`: runs the jobs one after another. `billingStatus`: the numbers for the health answer |
+| `worker.ts` | `startBillingWorker`: runs the jobs one after another |
+| `attention.ts` | `checkInbox`: reads the numbers, and logs `billing_attention` when a person has to look. `billingHealth`: `ok` or not, for the public health answer |
 | `index.ts` | What the rest of the app may use |
 
 ## Rules

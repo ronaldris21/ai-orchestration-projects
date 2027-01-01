@@ -8,7 +8,7 @@ import { type BillingDb, saveSubscription, takeTicket } from "./store";
 
 /** What may be logged: our words and ids. Never an amount, a customer, an address or the provider's own text. */
 export type BillingEvent = {
-  evt: "billing_synced" | "billing_retry" | "billing_gave_up" | "billing_unknown_subscription" | "billing_unknown_price" | "billing_unsigned" | "billing_failed";
+  evt: "billing_synced" | "billing_retry" | "billing_gave_up" | "billing_unknown_subscription" | "billing_unknown_price" | "billing_unsigned" | "billing_failed" | "billing_attention";
   provider?: string;
   eventId?: string;
   subscriptionId?: string;
@@ -19,6 +19,9 @@ export type BillingEvent = {
   /** What failed as a whole: a job's name, or `receive`. */
   step?: string;
   count?: number;
+  gaveUpLastDay?: number;
+  unassignedLastDay?: number;
+  oldestDueSeconds?: number | null;
   ms?: number;
 };
 

@@ -202,6 +202,7 @@ const BILLING_LEVEL = {
   billing_unknown_subscription: "error",
   billing_unknown_price: "error",
   billing_failed: "error",
+  billing_attention: "error",
 } as const;
 const BILLING_ID = /^[\w-]{1,255}$/;
 const OUR_WORD = /^[A-Za-z0-9_-]{1,40}$/;
@@ -219,6 +220,9 @@ export type BillingLineInput = {
     step?: string;
     count?: number;
     ms?: number;
+    gaveUpLastDay?: number;
+    unassignedLastDay?: number;
+    oldestDueSeconds?: number | null;
   };
   now: Date;
   app: AppInfo;
@@ -240,6 +244,11 @@ export function billingLine({ event: e, now, app }: BillingLineInput): string {
     step: matching(e.step, OUR_WORD),
     count: e.count ?? null,
     ms: e.ms ?? null,
+    ...(e.evt === "billing_attention" && {
+      gaveUpLastDay: e.gaveUpLastDay ?? null,
+      unassignedLastDay: e.unassignedLastDay ?? null,
+      oldestDueSeconds: e.oldestDueSeconds ?? null,
+    }),
     app,
   });
 }

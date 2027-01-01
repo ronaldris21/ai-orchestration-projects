@@ -10,3 +10,16 @@ export function purgeLabel(lastDrainedAt: string | null | undefined, now: Date):
   const seconds = Math.floor(ageMs / 1000);
   return ageMs > RETENTION_BOUND_MS ? `purge=STALE ${seconds}s` : `purge=${seconds}s ago`;
 }
+
+/** The fragment for billing (CLK-457). Empty for an image that predates the field. */
+export function billingLabel(billing: unknown): string {
+  const ok = typeof billing === "object" && billing !== null && "ok" in billing ? billing.ok : undefined;
+  if (typeof ok !== "boolean") return "";
+  return ok ? "billing=ok" : "billing=attention";
+}
+
+/** For a health line that says `billing=attention`: where the reason is. Health is public, so only the container's log has it. */
+export function billingLogHint(healthLine: string, container: string | undefined): string | null {
+  if (!container || !healthLine.includes("billing=attention")) return null;
+  return `why: docker logs ${container} 2>&1 | grep '"evt":"billing_attention"' | tail -1   (no line: look for billing_failed)`;
+}

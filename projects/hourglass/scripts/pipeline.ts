@@ -18,7 +18,7 @@ import { familyMismatch } from "./lib/deploy/families";
 import { type DeployTestsDecision, decideDeployTests, readDeployDiff } from "./lib/deploy-test-paths";
 import { deploy, deployedVersions, preflightCommand, rollback } from "./lib/deploy/pipeline";
 import { PROJECT_ROOT, maskSecrets } from "./lib/env";
-import { purgeLabel } from "./lib/health-status";
+import { billingLabel, billingLogHint, purgeLabel } from "./lib/health-status";
 import { LockBusyError, withLock } from "./lib/lock";
 import { nightlyCommand, nightlyInstall, nightlyUninstall } from "./lib/nightly";
 import { previewCommand } from "./lib/preview";
@@ -160,8 +160,8 @@ const ENVS = [
 async function appHealth(port: number, host = "127.0.0.1"): Promise<string> {
   try {
     const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null } };
-    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}`;
+    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; billing?: unknown };
+    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())} ${billingLabel(body.billing)}`.trimEnd();
   } catch {
     return "down";
   }
@@ -207,6 +207,8 @@ async function status(): Promise<number> {
     const dbState = db ? `${db.State}${db.Health ? `/${db.Health}` : ""}` : "missing";
     const app = await appHealth(e.appPort);
     console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
+    const hint = billingLogHint(app, byService.get(e.app)?.Name);
+    if (hint) console.log(`  ${"".padEnd(12)} ${hint}`);
     if (e.env === "production") await printSecondFamily(e.appPort, app);
   }
   // CLK-2: which branch and commit each deployed environment runs.

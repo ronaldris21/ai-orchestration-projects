@@ -7,24 +7,10 @@ import { failureCode } from "./sync";
 
 export type Job = { name: string; everyMs: number; firstAfterMs: number; run: () => Promise<void> };
 
-/** For `/api/health`, which anybody can read: numbers only. They are null until the first count, or when nothing counts. */
-export type BillingStatus = {
-  provider: string;
-  /** How long the event that is due longest has waited past its time. Null when none is due. */
-  oldestDueSeconds: number | null;
-  /** Events given up on after the last try. */
-  gaveUpLastDay: number | null;
-  /** Events about a subscription that we can't assign to a workspace, or that the provider says doesn't exist. */
-  unassignedLastDay: number | null;
-};
-
-type State = { status: BillingStatus; worker: { stop(): void } | null };
+type State = { worker: { stop(): void } | null };
 const STATE = Symbol.for("billing.worker");
 const shared = globalThis as typeof globalThis & { [STATE]?: State };
-const state = (): State => (shared[STATE] ??= { status: { provider: "off", oldestDueSeconds: null, gaveUpLastDay: null, unassignedLastDay: null }, worker: null });
-
-export const billingStatus = (): BillingStatus => ({ ...state().status });
-export const setBillingStatus = (status: Partial<BillingStatus>): void => void Object.assign(state().status, status);
+const state = (): State => (shared[STATE] ??= { worker: null });
 
 /** One chain of unref'ed timeouts: jobs never overlap, a job that throws is logged and the next one runs. A second start in the same process gets the first worker. */
 export function startBillingWorker(jobs: readonly Job[], log: BillingDeps["log"]): { stop(): void } {

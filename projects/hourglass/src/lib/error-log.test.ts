@@ -481,6 +481,14 @@ describe("billingLine", () => {
     expect(JSON.parse(billingLine({ event: { evt }, now: NOW, app: APP }))).toMatchObject({ evt, level, provider: null, eventId: null, workspaceId: null });
   });
 
+  it("billing_attention has the counts and the age, and no other line has them", () => {
+    const counts = { gaveUpLastDay: 2, unassignedLastDay: 0, oldestDueSeconds: 1_200 };
+    const line = (evt: "billing_attention" | "billing_synced", more = {}) => JSON.parse(billingLine({ event: { evt, ...more }, now: NOW, app: APP }));
+    expect(line("billing_attention", counts)).toMatchObject({ level: "error", ...counts, eventId: null, subscriptionId: null, workspaceId: null });
+    expect(line("billing_attention", { code: "internal" })).toMatchObject({ code: "internal", gaveUpLastDay: null, unassignedLastDay: null, oldestDueSeconds: null });
+    expect(line("billing_synced", counts)).not.toHaveProperty("gaveUpLastDay");
+  });
+
   it("S27: drops a field that isn't in the list, and a value that is no id or word", () => {
     const text = "No such customer: x@canary.test";
     const words = { provider: text, eventId: text, subscriptionId: text, workspaceId: text, status: text, code: text, step: text };

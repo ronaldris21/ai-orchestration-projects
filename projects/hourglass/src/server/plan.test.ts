@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { billingStatus, setBillingStatus, startBillingWorker } from "@/server/billing";
+import { billingHealth, startBillingWorker } from "@/server/billing";
 import { billing, billingSettings, memberLimit, startBilling, workspacePlan } from "./plan";
 
 afterEach(() => {
@@ -78,18 +78,19 @@ describe("billing", () => {
 describe("startBilling", () => {
   afterEach(() => {
     startBillingWorker([], () => {}).stop();
-    setBillingStatus({ provider: "off" });
+    Reflect.deleteProperty(globalThis, Symbol.for("billing.attention"));
     vi.useRealTimers();
   });
 
-  it.each([["", "off"], ["fake", "fake"]])("with BILLING_PROVIDER '%s' says so and starts nothing", (value, provider) => {
+  it.each(["", "fake"])("with BILLING_PROVIDER '%s' starts nothing, and nothing is wrong", (value) => {
     vi.useFakeTimers();
     vi.stubEnv("BILLING_PROVIDER", value);
     vi.stubEnv("APP_ENV", "testing");
     const write = vi.fn();
     startBilling(write);
     expect(vi.getTimerCount()).toBe(0);
-    expect(billingStatus()).toEqual({ provider, oldestDueSeconds: null, gaveUpLastDay: null, unassignedLastDay: null });
+    vi.advanceTimersByTime(3_600_000);
+    expect(billingHealth()).toEqual({ ok: true });
     expect(write).not.toHaveBeenCalled();
   });
 
@@ -100,7 +101,7 @@ describe("startBilling", () => {
     startBilling(vi.fn());
     startBilling(vi.fn());
     expect(vi.getTimerCount()).toBe(1);
-    expect(billingStatus().provider).toBe("stripe");
+    expect(billingHealth()).toEqual({ ok: true });
   });
 
   it("writes a line instead of throwing, whatever is wrong", () => {
@@ -110,5 +111,6 @@ describe("startBilling", () => {
     expect(write).toHaveBeenCalledOnce();
     expect(JSON.parse(write.mock.calls[0]![0])).toMatchObject({ level: "error", evt: "billing_failed", step: "start", code: "internal" });
     expect(write.mock.calls[0]![0]).not.toContain("canary7f3a");
+    expect(billingHealth()).toEqual({ ok: false });
   });
 });
