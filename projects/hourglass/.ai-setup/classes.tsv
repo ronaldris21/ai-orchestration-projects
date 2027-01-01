@@ -3,6 +3,7 @@
 account-existence-oracle	success-reset-observable,shared-lane-reset,restore-moves-eviction-order,undo-entangles-ceiling-window	tests/integration/login-ceiling.test.ts (tests 8, 13, 13b, 13c, 13d), src/server/rate-limit.test.ts (U-evict, U-trace)
 ambient-env-skips-gate	env-interpolated-into-gate,gate-fails-open-on-unset-env,inherited-ci-priority,env-leaks-into-test-waiter	projects/hourglass/tests/unit/reserved-email-env.test.ts (compose literals), projects/hourglass/tests/integration/reserved-email.test.ts (unset APP_ENV refuses); projects/hourglass/scripts/lib/ci-queue.test.ts (stubs CI_PRIORITY=release around every queue test), projects/hourglass/tests/integration/ci-slots.test.ts and fixtures/ci-slot-run.ts (every waiter names its class)
 ambient-git-env-writes-caller-repo	hook-git-index-overwritten	ai-setup/tests/ai-selftest-cases.sh (a pre-commit hook in a linked worktree keeps its staged work)
+billing-module-knows-product	billing-module-deep-import,provider-named-outside-adapter	projects/hourglass/src/server/billing/boundary.test.ts
 broken-hook-reported-ok	missing-hook-script-unnoticed	$AI_SETUP_ROOT/bin/ai-selftest (hook scripts, events read from hooks.json; test: ai-setup/tests/ai-selftest-cases.sh)
 budget-bound-undercounted	connection-ceiling-misses-source,derived-limit-no-floor	tests/integration/login-ceiling.test.ts (test 14), src/server/rate-limit.test.ts (U-cap)
 button-variants-without-cn	buttonvariants-without-cn-loses-border	projects/hourglass/eslint.config.mjs, projects/hourglass/tests/unit/button-variants-cn.test.ts
@@ -24,6 +25,7 @@ deploy-tests-unproven	deploy-path-list-incomplete,deploy-without-deploy-tests,de
 detached-branch-recorded-as-	-	none
 doc-drift-from-dependency	-	none
 double-submit-toggle	-	none
+early-customer-loses-plan	legacy-date-moved-earlier	projects/hourglass/src/config/billing.test.ts (the pinned date, the public page's words), projects/hourglass/src/lib/billing/plan.test.ts
 early-form-post-refused	early-click-500,origin-null-on-native-post	projects/hourglass/tests/e2e/early-form-post.spec.ts, projects/hourglass/tests/e2e/security-headers.spec.ts
 entry-action-idor	server-action-missing-ownership-check,duplicate-continue-cross-workspace	projects/hourglass/tests/integration/entry-actions.test.ts, projects/hourglass/src/server/entry-copy.ts
 failure-cause-misstated	every-failure-called-no-answer	projects/hourglass/src/lib/action-failure.test.ts, projects/hourglass/tests/e2e/profile.spec.ts (a save that failed says why), projects/hourglass/tests/e2e/clients.spec.ts (signed out, a server error, a tab left open across a deploy); projects/hourglass/src/app/(app)/settings/settings-forms.test.ts; these cover actionFailure, the profile form, the Clients page and the Settings forms only, a new form is not caught (CLK-368)
