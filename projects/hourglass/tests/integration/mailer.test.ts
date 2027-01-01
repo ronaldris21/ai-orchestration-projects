@@ -51,6 +51,8 @@ describe("mailer", () => {
     expect(got!.html).toContain("Hourglass");
 
     await vi.waitFor(() => expect(lines.join()).toContain("email_sent"));
+    // The round ends after its last message: health is right from then on, and this line says so.
+    await vi.waitFor(() => expect(lines.join()).toContain("email_status"));
     const { GET } = await import("@/app/api/health/route");
     const health = (await (await GET()).json()) as { email: unknown };
     expect(health.email).toBe("ok");
