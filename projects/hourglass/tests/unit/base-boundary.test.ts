@@ -75,6 +75,7 @@ const BASE = [
   "src/lib/too-many-attempts.ts",
   "src/lib/utils.ts",
   "src/proxy.ts",
+  "src/server/account-deletion.ts",
   "src/server/account.ts",
   "src/server/auth-password.ts",
   "src/server/auth.ts",

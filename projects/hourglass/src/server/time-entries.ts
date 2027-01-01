@@ -1,6 +1,7 @@
 import "server-only";
 // Time entries (owner: CLK-4). Every exported function reads the caller from getContext() (the session) and never
-// takes a user or workspace id that decides access. Rules:
+// takes a user or workspace id that decides access. The exceptions, lockUserTimer and stopRunning, are for
+// src/config/privacy.ts, which passes the session's own user. Rules:
 // - A member reads and writes only their own entries; an owner or admin, any entry in their workspace. An owner or admin
 //   adds time for a member only through entryTransaction (CLK-29): the entry is the member's, createdBy the caller.
 // - Nobody reaches another workspace's entries. An id the caller may not touch answers "not found", like a missing one.
@@ -72,7 +73,7 @@ import {
   type UpdateEntryPatch,
 } from "./time-entry-input";
 import { STOP_MAX_AGE_MS, STOP_MAX_AHEAD_MS, STOP_MAX_TRANSIT_MS } from "@/lib/stop-intent";
-import { UUID, type Db } from "./workspaces";
+import { holdAccount, requireAccount, UUID, type Db } from "./workspaces";
 
 export type { EntryView, TimeEntry };
 export type EntryErrorCode = "not_found" | "invalid" | "conflict";
@@ -190,7 +191,7 @@ function accessible(me: Caller) {
 }
 
 /** Serializes every running-timer write of one user (across workspaces) until the transaction ends. */
-async function lockUserTimer(tx: Tx, userId: string): Promise<void> {
+export async function lockUserTimer(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hourglass.time_entries.running'), hashtext(${userId}))`);
 }
 
@@ -206,7 +207,7 @@ async function dbNow(tx: Executor, agoMs = 0): Promise<Date> {
  * Stops `userId`'s running timer (in any workspace) at `at`, or at its 999-hour mark if that comes first. Discards it
  * when it started at or after `at`.
  */
-async function stopRunning(tx: Tx, userId: string, at: Date, workspaceId?: string): Promise<StoppedTimer | null> {
+export async function stopRunning(tx: Tx, userId: string, at: Date, workspaceId?: string): Promise<StoppedTimer | null> {
   const running = and(eq(timeEntries.userId, userId), isNull(timeEntries.endedAt), workspaceId ? eq(timeEntries.workspaceId, workspaceId) : undefined);
   const [row] = await tx.select().from(timeEntries).where(running).for("update").limit(1);
   if (!row) return null;
@@ -263,6 +264,7 @@ async function withTimerLock<T>(db: Db, userId: string, fn: (tx: Tx) => Promise<
     try {
       return await db.transaction(async (tx) => {
         await lockUserTimer(tx, userId);
+        await requireAccount(tx, userId);
         return fn(tx);
       });
     } catch (err) {
@@ -502,6 +504,7 @@ async function addedBefore(tx: Tx, me: Caller, ownerId: string, { id, startAt, e
 /** createEntry inside the caller's transaction, for `ownerId`, whom the caller has already been allowed to act for. */
 async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInput>, ownerId = me.user.id): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = data;
+  if (!(await holdAccount(tx, ownerId))) return fail("not_found", MEMBER_CHANGE_MESSAGES.not_found);
   const before = await addedBefore(tx, me, ownerId, data);
   if (before) return before;
   const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
@@ -727,6 +730,7 @@ class RestoreAborted extends Error {
 async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): Promise<EntryResult<TimeEntry>> {
   if (!(await mayActFor(tx, me, t.userId))) return fail("not_found", UNDO_GONE);
   await lockUserTimer(tx, t.userId);
+  if (!(await holdAccount(tx, t.userId))) return fail("not_found", UNDO_GONE);
   if (!t.endedAt) {
     const problem = runningProblem(t.startedAt, await dbNow(tx));
     if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startedAt: [problem] } };

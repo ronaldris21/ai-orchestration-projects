@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  accountDeletedLine,
   consoleLine,
   createReportedSet,
   cspViolationKey,
@@ -507,6 +508,13 @@ describe("emailTickLine", () => {
     expect(line).not.toMatch(/canary/i);
     expect(JSON.parse(line)).toMatchObject({ level: "error", evt: "email_tick", time: NOW.toISOString(), error: { name: "DrizzleQueryError", pgCode: "23505" }, app: APP });
     expect(JSON.parse(emailTickLine({ err: Object.assign(new Error("x"), { code: "55P03" }), now: NOW, app: APP })).level).toBe("warn");
+  });
+});
+
+describe("accountDeletedLine", () => {
+  it("is the person's id and the time, and nothing else about them", () => {
+    const person = { userId: "u1", name: "CANARY", email: "canary@example.test" };
+    expect(JSON.parse(accountDeletedLine({ ...person, now: NOW, app: APP }))).toEqual({ level: "info", evt: "account_deleted", time: NOW.toISOString(), userId: "u1", app: APP });
   });
 });
 
