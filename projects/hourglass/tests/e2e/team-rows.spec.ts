@@ -8,8 +8,8 @@ type Db = Parameters<Parameters<typeof test>[2]>[0]["db"];
 /** No hyphen and no space, so nothing but a break inside the word can wrap it; two of them differ only near the end. */
 const longAddress = (end: "one" | "two") => `northernregionaccountsteamsharedinboxnumber${end}@logisticsanddistributioncooperative.example.test`;
 const LONG_NAME = "Maximiliane Alexandra Konstantinopoulos Vanderbilt de la Santissima Trinidad Wolfeschlegelsteinhaus";
-/** User rows outlive a workspace, so each address is this test's own, and still short. */
-const shortAddress = (workspace: Workspace) => `ada.byron.${workspace.id.slice(0, 4)}@x.test`;
+/** An ordinary address. User rows outlive a workspace, so each one is this test's own. */
+const shortAddress = (workspace: Workspace, who = "ada.lovelace") => `${who}.${workspace.id.slice(0, 4)}@example.test`;
 
 async function seedMember(db: Db, workspace: Workspace, name: string, email: string) {
   const id = crypto.randomUUID();
@@ -17,11 +17,11 @@ async function seedMember(db: Db, workspace: Workspace, name: string, email: str
   await db`insert into workspace_members (workspace_id, user_id, role) values (${workspace.id}, ${id}, 'member')`;
 }
 
-/** Newest first on the page, so the first address here is the first row. Without a sender an invite is not valid. */
+/** Oldest first on the page, so the first address here is the first row. Without a sender an invite is not valid. */
 async function seedInvites(db: Db, workspace: Workspace, emails: string[], { valid = true } = {}) {
   for (const [i, email] of emails.entries()) {
     await db`insert into workspace_invites (workspace_id, email, token, invited_by, created_at, expires_at)
-      values (${workspace.id}, ${email}, ${crypto.randomUUID()}, ${valid ? workspace.userId : null}, ${new Date(Date.now() - i * 60_000)}, '2099-03-20T12:00:00Z')`;
+      values (${workspace.id}, ${email}, ${crypto.randomUUID()}, ${valid ? workspace.userId : null}, ${new Date(Date.now() - (emails.length - i) * 60_000)}, '2099-03-20T12:00:00Z')`;
   }
 }
 
@@ -83,14 +83,14 @@ test("a long name and address get the width of a member's row at 320", async ({ 
 
 for (const width of [320, 375]) {
   test(`a short address stays on one line at ${width}`, async ({ page, db, workspace }) => {
-    const email = shortAddress(workspace);
-    await seedMember(db, workspace, "Ada Byron", email);
-    await seedInvites(db, workspace, [`new.${email}`]);
+    const [email, invited] = [shortAddress(workspace), shortAddress(workspace, "new.hire")];
+    await seedMember(db, workspace, "Ada Lovelace", email);
+    await seedInvites(db, workspace, [invited]);
     await page.setViewportSize({ width, height: 812 });
     await page.goto("/team");
     expect(await lines(memberRow(page, email).getByText(email))).toBe(1);
     await page.goto("/team?tab=invites");
-    expect(await lines(inviteRow(page, email).getByText(`new.${email}`))).toBe(1);
+    expect(await lines(inviteRow(page, invited).getByText(invited))).toBe(1);
   });
 }
 
@@ -159,7 +159,7 @@ test("a refused Keep says why and focus stays on its button", async ({ page, db,
 
 for (const width of [1440, 375]) {
   test(`Revoke by keyboard at ${width}: cancelled or refused, focus returns to what asked; done, it is on the next row`, async ({ page, db, workspace }) => {
-    const [first, second] = [`first.${shortAddress(workspace)}`, `second.${shortAddress(workspace)}`];
+    const [first, second] = [shortAddress(workspace, "first"), shortAddress(workspace, "second")];
     await seedInvites(db, workspace, [first, second]);
     await page.setViewportSize({ width, height: 812 });
     await page.goto("/team?tab=invites");
