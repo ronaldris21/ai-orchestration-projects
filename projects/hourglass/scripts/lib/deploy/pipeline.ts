@@ -16,8 +16,8 @@
 // A deploy also needs the deploy test chain to have passed on its tree (../deploy-tests-gate.ts). That gate runs before
 // the lock, so it never holds up a rollback.
 //
-// The pipeline migrates by calling migrateDatabase directly (migrations, then the app role's grants), after the backup and the rehearsal. It does not go through
-// `pnpm db:migrate` and does not set HOURGLASS_DEPLOY.
+// The pipeline migrates by calling migrateDatabase directly (migrations, then the app role's grants), after the backup and
+// the rehearsal. It does not go through `pnpm db:migrate` and does not set HOURGLASS_DEPLOY.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";

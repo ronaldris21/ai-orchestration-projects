@@ -30,6 +30,7 @@ failure-cause-misstated	every-failure-called-no-answer	projects/hourglass/src/li
 foreign-branch-image	deploy-test-newest-image	projects/hourglass/tests/integration/deploy-previous-image.test.ts, projects/hourglass/tests/unit/previous-image.test.ts (the stand-in deploy starts from an image in HEAD's own history)
 gate-fails-open	unread-answer-allows	$AI_SETUP_ROOT/bin/ai-review-gate, ai-fresh-base, ai-risk, ai-batch-check (tests: ai-setup/tests/ai-batch-check-cases.sh, ai-hook-mix-cases.sh, ai-guard-cases.sh, ai-review-gate-cases.sh, ai-fresh-base-cases.sh, ai-fail-closed-cases.sh, ai-risk-cases.sh)
 gate-outlasts-hook-timeout	slow-gate-allows	$AI_SETUP_ROOT/bin/ai-guard (one time limit for all merges of a command, under the hook timeout in hooks/hooks.json; test: ai-setup/tests/ai-guard-cases.sh)
+grant-breaks-app-query	ungranted-table,map-drift	projects/hourglass/tests/integration/app-role.test.ts, projects/hourglass/scripts/lib/migrate-callers.test.ts, projects/hourglass/scripts/e2e.ts (the server's role)
 guard-bypass-untested	-	$AI_SETUP_ROOT/tests/ai-merge-mutations.sh for bin/ai-merge
 guard-spec-mismatch	-	none
 guessed-port	port-bind-race,check-then-use-port	tests/unit/no-guessed-ports.test.ts
