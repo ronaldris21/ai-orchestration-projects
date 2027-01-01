@@ -193,7 +193,7 @@ export async function runPreview(opts: RunPreviewOptions = {}): Promise<number> 
     const db = await createMigratedThrowawayDb("preview", { worktree: root, branch });
     try {
       update({ phase: "starting", db: db.name });
-      const server = await startStandalone({ databaseUrl: db.url, appEnv: "preview", rateLimitProfile: "e2e", quiet: opts.quiet, script: opts.serverScript });
+      const server = await startStandalone({ databaseUrl: db.appUrl, appEnv: "preview", rateLimitProfile: "e2e", quiet: opts.quiet, script: opts.serverScript });
       const ident = server.child.pid === undefined ? null : readIdent(server.child.pid);
       if (typeof ident !== "object" || ident === null) throw new Error("cannot read the preview server's identity from ps");
       update({ phase: "ready", server: ident, port: server.port, url: server.url });
