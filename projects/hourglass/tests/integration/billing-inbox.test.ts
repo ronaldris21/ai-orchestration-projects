@@ -105,11 +105,17 @@ const secondsLeft = async (eventId: string) => Number((await sql<{ s: string }[]
 const makeDue = (eventId: string) => db.update(billingEvents).set({ dueAt: dsql`now()` }).where(eq(billingEvents.eventId, eventId));
 const kinds = () => log.map((e) => e.evt);
 
-/** Answers when told to. `arrived` is the moment the question was asked. */
-function held(first: ProviderSubscription) {
+/** Gives this answer when told to. `arrived` is the moment the question was asked. */
+function held(answer: Answer) {
   const arrived = Promise.withResolvers<void>();
-  const gate = Promise.withResolvers<ProviderSubscription>();
-  return { on: asking(() => (arrived.resolve(), gate.promise)), arrived: arrived.promise, answer: () => gate.resolve(first) };
+  const gate = Promise.withResolvers<void>();
+  const on = asking(async () => {
+    arrived.resolve();
+    await gate.promise;
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
+  return { on, arrived: arrived.promise, answer: gate.resolve };
 }
 
 describe("an event that arrives", () => {
@@ -204,7 +210,7 @@ describe("one question to the provider", () => {
     await send("evt_tx", sub.externalId);
     let open: string[] = ["never asked"];
     const on = asking(async () => {
-      const rows = await sql<{ state: string }[]>`select state from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and xact_start is not null`;
+      const rows = await sql<{ state: string }[]>`select state from pg_stat_activity where datname = current_database() and backend_type = 'client backend' and pid <> pg_backend_pid() and xact_start is not null`;
       open = rows.map((r) => r.state);
       return sub;
     });
@@ -329,12 +335,13 @@ describe("S14: the provider is down", () => {
 
   it("one event that fails doesn't stop the next", async () => {
     const [bad, good] = [await bought(), await bought()];
-    answers.set(bad.externalId, new ProviderError("timeout"));
+    answers.set(bad.externalId, Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
     await send("evt_bad", bad.externalId);
     await send("evt_good", good.externalId);
     expect(await handleDue(deps(), { max: 5 })).toBe(2);
     expect((await event("evt_bad"))?.outcome).toBeNull();
     expect((await event("evt_good"))?.outcome).toBe("applied");
+    expect(log[0]).toMatchObject({ evt: "billing_retry", eventId: "evt_bad", code: "internal" }); // five capitals, and not the database's
   });
 
   it("a first answer that was a wrong key's \"doesn't exist\" can be sent again", async () => {
@@ -347,6 +354,14 @@ describe("S14: the provider is down", () => {
     await handleDue(deps(), { max: 5 });
     expect(await copy(sub.externalId)).toMatchObject({ workspaceId: sub.workspaceId, status: "active" });
   });
+});
+
+it("an event of another provider is left alone", async () => {
+  await db.insert(billingEvents).values({ provider: "other", eventId: "evt_other_provider", type: "t", subscriptionId: "sub_1", receivedAt: new Date(), dueAt: dsql`now() - interval '1 hour'` as unknown as Date });
+  const before = await event("evt_other_provider");
+  expect(await handleDue(deps(), { max: 5 })).toBe(0);
+  expect(asked).toEqual([]);
+  expect(await event("evt_other_provider")).toEqual(before);
 });
 
 describe("S9: two processes", () => {
@@ -400,6 +415,34 @@ describe("S9: two processes", () => {
     slow.answer();
     await late;
     expect(await event("evt_crash")).toMatchObject({ attempts: 2, outcome: null });
+  });
+
+  it.each(["before", "after"])("one that wakes up after its event was sent again settles nothing, %s the new try has failed", async (when) => {
+    const sub = await bought();
+    const eventId = id("evt");
+    await send(eventId, sub.externalId);
+    const stalled = held(null);
+    const late = handleDue(stalled.on, { max: 1 });
+    await stalled.arrived;
+    await makeDue(eventId);
+    answers.delete(sub.externalId); // a wrong key
+    await handleDue(deps(), { max: 1 });
+    expect((await event(eventId))?.outcome).toBe("unknown_subscription");
+
+    expect(await send(eventId, sub.externalId)).toBe("stored");
+    const retry = held(new ProviderError("http-503"));
+    const second = handleDue(retry.on, { max: 1 }); // its first try again, like the one that stalled
+    await retry.arrived;
+    const wake = async () => (stalled.answer(), await late);
+    const fail = async () => (retry.answer(), await second);
+    for (const step of when === "before" ? [wake, fail] : [fail, wake]) await step();
+
+    expect(await event(eventId)).toMatchObject({ attempts: 1, outcome: null });
+    expect(log.filter((e) => e.evt === "billing_retry")).toEqual([expect.objectContaining({ eventId, attempts: 1, code: "http-503" })]);
+    answers.set(sub.externalId, sub);
+    await makeDue(eventId);
+    await handleDue(deps(), { max: 1 });
+    expect(await copy(sub.externalId)).toMatchObject({ workspaceId: sub.workspaceId, status: "active" });
   });
 });
 
