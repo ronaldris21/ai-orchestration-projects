@@ -105,6 +105,8 @@ const hashOf = async (userId: string) => (await sql<{ password: string }[]>`sele
 const password = async () => (await getAuth().$context).password;
 const isActive = async (userId: string, candidate: string) => (await password()).verify({ hash: await hashOf(userId), password: candidate });
 const sessionOf = (headers: Headers) => getAuth().api.getSession({ headers }).catch(() => null);
+/** What POST /api/session/renew does for a session that is due: the only call that writes its new end (CLK-480). */
+const renew = (headers: Headers) => getAuth().api.getSession({ headers, method: "POST" }).catch(() => null);
 const storedFailures = async (email: string) => {
   const key = createHash("sha256").update(`acct\0${email}`).digest("base64url");
   return (await sql<{ attempts: number }[]>`select attempts from login_attempts where key = ${key}`)[0]?.attempts ?? 0;
@@ -261,12 +263,12 @@ describe("a password change and the other sessions", () => {
     const held = await holdRow(sql, "session", other.session.sessionId);
     const changing = change(a, FIRST);
     await untilBlockedBy(sql, held.pid, 1);
-    const refresh = sessionOf(other.headers);
+    const refresh = renew(other.headers);
     await untilBlockedBy(sql, held.pid, 2);
     await held.release();
 
     expect(await changing).toEqual({ ok: true });
-    await refresh;
+    expect(await refresh).toBeNull();
     expect(await sessionOf(other.headers)).toBeNull();
     expect(await tokens(userId)).toHaveLength(1);
   });

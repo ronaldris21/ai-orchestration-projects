@@ -15,6 +15,7 @@ import {
   secretValues,
   uncaughtLine,
   withIdsTimeout,
+  workspacePurgeLine,
 } from "./error-log";
 
 const APP = { version: "abc123", env: "test" };
@@ -208,6 +209,10 @@ describe("redactText", () => {
 });
 
 describe("secretValues", () => {
+  it.each(["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"])("collects %s", (name) => {
+    expect(secretValues({ [name]: "provider-secret-value" })).toEqual(["provider-secret-value"]);
+  });
+
   it("collects secret-named values and the password of DATABASE_URL, not other variables", () => {
     const got = secretValues({
       BETTER_AUTH_SECRET: "auth-secret-value",
@@ -250,6 +255,14 @@ describe("consoleLine", () => {
 
 describe("createReportedSet", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("does not take two errors for one by a digest that many share", () => {
+    const set = createReportedSet({ distinct: ["SHARED"] });
+    const first = Object.assign(new Error("first"), { digest: "SHARED" });
+    set.add(first);
+    expect(set.has(first)).toBe(true);
+    expect(set.has(Object.assign(new Error("second"), { digest: "SHARED" }))).toBe(false);
+  });
 
   it("remembers an error object, and its cause", () => {
     const set = createReportedSet();
@@ -416,6 +429,36 @@ describe("purgeLine", () => {
 
   it("stays one line under the size cap", () => {
     expect(purgeLine({ outcome: null, err: new Error("x"), ms: 1, now: NOW, app: APP }).length).toBeLessThanOrEqual(4096);
+  });
+});
+
+describe("workspacePurgeLine", () => {
+  const purge = { workspaceId: "3f0c5f0e-5f0e-4f0e-8f0e-3f0c5f0e5f0e", deleted: 1200, done: true };
+
+  it("is the workspace's id, the counts and the time", () => {
+    expect(JSON.parse(workspacePurgeLine({ purge, err: null, ms: 3.4, now: NOW, app: APP }))).toEqual({
+      level: "info",
+      evt: "workspace_purge",
+      time: NOW.toISOString(),
+      workspaceId: purge.workspaceId,
+      deleted: 1200,
+      done: true,
+      ms: 3,
+      error: null,
+      app: APP,
+    });
+  });
+
+  it("names the workspace that failed, with a sanitized error and no message", () => {
+    const err = new DrizzleQueryError("delete from time_entries where workspace_id = $1 -- CANARY-desc", ["CANARY-desc", "x@canary.test"], pgError());
+    const line = workspacePurgeLine({ purge: { ...purge, done: false }, err, ms: 12, now: NOW, app: APP });
+    expect(line).not.toMatch(/canary/i);
+    expect(JSON.parse(line)).toMatchObject({ level: "error", workspaceId: purge.workspaceId, deleted: 1200, done: false, error: { name: "DrizzleQueryError", pgCode: "23505" } });
+  });
+
+  it("is warn for a lock timeout (55P03), and has no workspace when none was picked yet", () => {
+    const lockTimeout = Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" });
+    expect(JSON.parse(workspacePurgeLine({ purge: null, err: lockTimeout, ms: 500, now: NOW, app: APP }))).toMatchObject({ level: "warn", workspaceId: null, deleted: null, done: null });
   });
 });
 

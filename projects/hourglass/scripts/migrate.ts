@@ -1,7 +1,7 @@
-// pnpm db:migrate — applies drizzle/ migrations to the database of $APP_ENV (default: development).
-// It refuses production: the deploy pipeline migrates production itself (runMigrations, after backup + rehearsal)
+// pnpm db:migrate — applies drizzle/ migrations and the app role's grants to the database of $APP_ENV (default: development).
+// It refuses production: the deploy pipeline migrates production itself (migrateDatabase, after backup + rehearsal)
 // and never goes through this script. HOURGLASS_DEPLOY=1 overrides the refusal; nothing in the repo sets it.
-import { runMigrations } from "./lib/db";
+import { migrateDatabase } from "./lib/db";
 import { loadAppEnv, maskSecrets, migrationBlockedReason } from "./lib/env";
 
 const env = loadAppEnv("development");
@@ -17,7 +17,7 @@ if (!url) {
 }
 const started = Date.now();
 try {
-  await runMigrations(url);
+  await migrateDatabase(url);
   console.log(`migrated ${env} (${maskSecrets(url)}) in ${Date.now() - started}ms`);
 } catch (err) {
   console.error(maskSecrets(`migration failed for ${env}: ${err instanceof Error ? err.message : String(err)}`));

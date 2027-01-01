@@ -44,20 +44,20 @@ const src = join(root, "src");
 const sourceFiles = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
 const sourcesMatching = (pattern: RegExp) => sourceFiles.filter((f) => pattern.test(readFileSync(join(src, f), "utf8"))).sort();
 
-it("only the rate modules and the seed writer touch billable_rates, so no other query can hand a member a rate", () => {
-  expect(sourcesMatching(/\bbillableRates\b|\bbillable_rates\b/)).toEqual(["db/schema/billable-rates.ts", "db/seed/write.ts", "server/entry-amounts.ts", "server/rates.ts"]);
+it("only the rate modules, the seed writer and the workspace purge touch billable_rates, so no other query can hand a member a rate", () => {
+  expect(sourcesMatching(/\bbillableRates\b|\bbillable_rates\b/)).toEqual(["db/schema/billable-rates.ts", "db/seed/write.ts", "server/entry-amounts.ts", "server/rates.ts", "server/workspace-purge.ts"]);
 });
 
-it("only rates.ts touches workspace_currency_changes", () => {
-  expect(sourcesMatching(/\bworkspaceCurrencyChanges\b|\bworkspace_currency_changes\b/)).toEqual(["db/schema/currency-changes.ts", "server/rates.ts"]);
+it("only rates.ts touches workspace_currency_changes, and the workspace purge names it", () => {
+  expect(sourcesMatching(/\bworkspaceCurrencyChanges\b|\bworkspace_currency_changes\b/)).toEqual(["db/schema/currency-changes.ts", "server/rates.ts", "server/workspace-purge.ts"]);
 });
 
 /** Any import of the module, however it is written: static, re-export, side effect, dynamic, alias or relative. */
 const IMPORTS_ENTRY_AMOUNTS = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'`][^"'`\n]*\bentry-amounts(?:\.[jt]s)?["'`]/;
 
-// Its two expressions check no role. A module that imports it takes the currency from readCurrency and is listed here.
-it("nobody imports entry-amounts.ts yet, so no query can hand a member an amount", () => {
-  expect(sourcesMatching(IMPORTS_ENTRY_AMOUNTS)).toEqual([]);
+// Its expressions check no role. A module that imports it takes the currency from readCurrency and is listed here.
+it("only the reports import entry-amounts.ts, so no other query can hand a member an amount", () => {
+  expect(sourcesMatching(IMPORTS_ENTRY_AMOUNTS)).toEqual(["server/reports.ts"]);
 });
 
 it.each([

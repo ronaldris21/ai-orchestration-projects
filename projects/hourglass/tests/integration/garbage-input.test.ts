@@ -20,7 +20,7 @@ vi.mock("@/server/context", () => ({
   getSession: async () => ({ user: current.ctx!.user, sessionId: current.ctx!.sessionId, activeWorkspaceId: current.ctx!.workspace.id }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ set: () => {}, delete: () => {} }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }) }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
@@ -139,6 +139,7 @@ describe("time entry actions", () => {
     await expectNoServerError((g) => timer.updateTimerAction(g, { description: "x" }), NOT_FOUND);
     await expectNoServerError((g) => timer.updateTimerAction(ids.running, g));
     await expectNoServerError((g) => timer.updateTimerAction(ids.running, { description: g }), { except: [...DATE_CASES, "empty"] });
+    await expectNoServerError((g) => timer.updateTimerAction(ids.running, { tags: g }));
     await expectNoServerError((g) => timer.updateTimerStartAction(g, START, true, new Date(START)), NOT_FOUND);
     await expectNoServerError((g) => timer.updateTimerStartAction(ids.running, g, true, new Date(START)));
     await expectNoServerError((g) => timer.updateTimerStartAction(ids.running, START, true, g));

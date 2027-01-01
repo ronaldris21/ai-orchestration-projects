@@ -150,22 +150,47 @@ function countsOf(o: PurgeLineInput["outcome"]) {
   return o ? { deleted: o.deleted, batches: o.batches, more: o.more, skipped: o.skipped } : NO_COUNTS;
 }
 
-function purgeLevel(i: PurgeLineInput): "info" | "warn" | "error" {
-  if (i.outcome) return "info";
-  return firstMatch(chain(i.err), "code", SQLSTATE) === "55P03" ? "warn" : "error";
+/** `warn` is a lock timeout (SQLSTATE 55P03): the next tick tries again. */
+function failureLevel(err: unknown): "warn" | "error" {
+  return firstMatch(chain(err), "code", SQLSTATE) === "55P03" ? "warn" : "error";
 }
 
-/** One scheduled tombstone purge tick (CLK-144): counts and a sanitized error. `warn` is a lock timeout (SQLSTATE 55P03). */
+/** One scheduled tombstone purge tick (CLK-144): counts and a sanitized error. */
 export function purgeLine(i: PurgeLineInput): string {
   const { outcome } = i;
   return fit({
-    level: purgeLevel(i),
+    level: outcome ? "info" : failureLevel(i.err),
     evt: "tombstone_purge",
     time: i.now.toISOString(),
     ...countsOf(outcome),
     ms: Math.max(0, Math.round(i.ms)),
     error: outcome ? null : sanitizeError(i.err),
     app: i.app,
+  });
+}
+
+export type WorkspacePurgeLineInput = {
+  /** How far it got, also when it failed. Null when it failed before a workspace was picked. */
+  purge: { workspaceId: string; deleted: number; done: boolean } | null;
+  /** Null when it did not fail. */
+  err: unknown;
+  ms: number;
+  now: Date;
+  app: AppInfo;
+};
+
+/** One run of the workspace purge (CLK-444): which workspace, how many rows and a sanitized error, never a name. */
+export function workspacePurgeLine({ purge, err, ms, now, app }: WorkspacePurgeLineInput): string {
+  return fit({
+    level: err === null ? "info" : failureLevel(err),
+    evt: "workspace_purge",
+    time: now.toISOString(),
+    workspaceId: purge?.workspaceId ?? null,
+    deleted: purge?.deleted ?? null,
+    done: purge?.done ?? null,
+    ms: Math.max(0, Math.round(ms)),
+    error: err === null ? null : sanitizeError(err),
+    app,
   });
 }
 
@@ -258,7 +283,7 @@ export function consoleLine(level: ConsoleLevel, args: readonly unknown[], ctx: 
 }
 
 /** Which errors `onRequestError` has already written, by object (and its causes) and by digest. */
-export function createReportedSet(opts: { max?: number; ttlMs?: number } = {}): { add(err: unknown): void; has(err: unknown): boolean } {
+export function createReportedSet(opts: { max?: number; ttlMs?: number; distinct?: readonly string[] } = {}): { add(err: unknown): void; has(err: unknown): boolean } {
   const max = opts.max ?? 500;
   const ttlMs = opts.ttlMs ?? 60_000;
   const seen = new WeakSet<object>();
@@ -277,7 +302,8 @@ export function createReportedSet(opts: { max?: number; ttlMs?: number } = {}): 
     add(err) {
       for (const e of chain(err)) seen.add(e as object);
       const digest = digestOf(err);
-      if (!digest) return;
+      // A `distinct` digest is one many errors share, so it says nothing about which was reported.
+      if (!digest || opts.distinct?.includes(digest)) return;
       digests.delete(digest);
       digests.set(digest, Date.now());
       while (digests.size > max) digests.delete(digests.keys().next().value as string);

@@ -10,6 +10,7 @@ import { appBaseUrl, sessionCookiePrefix, trustedOrigins } from "@/lib/app-origi
 import * as schema from "@/db/schema";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/format";
 import { passwordChange } from "./auth-password";
+import { mayOpenSession } from "./email-proof";
 import { refuseReservedEmail } from "./reserved-email";
 
 type UrlEnv = Readonly<Record<string, string | undefined>>;
@@ -44,13 +45,21 @@ function createAuth() {
         dateFormat: preferenceField("dateFormat"),
         timeFormat: preferenceField("timeFormat"),
         durationFormat: preferenceField("durationFormat"),
+        // Nothing marks an account yet. `returned: false` keeps the mark out of every better-auth answer.
+        mustConfirmEmail: { type: "boolean", required: false, input: false, returned: false, defaultValue: false },
       },
     },
-    // Returning false makes better-auth skip the insert, so a refused address creates no user, account or session.
-    databaseHooks: { user: { create: { before: async (u) => (refuseReservedEmail(u.email) ? false : undefined) } } },
+    // Returning false makes better-auth skip the insert: a refused address creates no user, account or session, and an
+    // account that still has to confirm its address gets no session, whichever better-auth call asked for one.
+    databaseHooks: {
+      user: { create: { before: async (u) => (refuseReservedEmail(u.email) ? false : undefined) } },
+      session: { create: { before: async (s) => ((await mayOpenSession(s.userId)) ? undefined : false) } },
+    },
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
+      // Reading a session never renews it: only POST /api/session/renew does, which can send the cookie too (CLK-480).
+      deferSessionRefresh: true,
       additionalFields: { activeWorkspaceId: { type: "string", required: false, input: false } },
     },
     advanced: {

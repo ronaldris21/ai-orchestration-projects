@@ -29,15 +29,17 @@ for (const path of FILES) {
       select ${workspace.id}, ${workspace.userId}, rpad(n || ' ', 650, 'x'), t, t + interval '1 minute', 60
       from generate_series(1, ${ENTRIES}::int) n, lateral (select timestamptz '2026-02-01Z' + n * interval '5 minutes' as t) at`;
     try {
+      // As the pages link to it: with the workspace they show (CLK-379).
+      const url = `${path}${path.includes("?") ? "&" : "?"}workspace=${workspace.id}`;
       await page.goto("/profile");
       const ask = async () => {
-        const res = await page.request.get(path);
+        const res = await page.request.get(url);
         const text = await res.text();
         return res.ok() ? text.split("\r\n").length - 2 : text;
       };
       const getsTheFile = (why: string) => expect.poll(ask, { message: why }).toBe(ENTRIES);
 
-      const unread = await send(page, "GET", path);
+      const unread = await send(page, "GET", url);
       // Its answer has begun, so the file is made: what is left is only the reading.
       await new Promise<void>((resolve) => unread.once("readable", resolve));
       for (let i = 0; i < 20; i++) expect(await ask(), "still unread").toBe(YOURS);
@@ -49,7 +51,7 @@ for (const path of FILES) {
       let making: Socket | undefined;
       const askWhileMade = async () => {
         making?.destroy();
-        making = await send(page, "GET", path);
+        making = await send(page, "GET", url);
         for (let i = 0; i < 3; i++) await page.request.get("/api/health");
         return ask();
       };
@@ -57,7 +59,7 @@ for (const path of FILES) {
       making!.destroy();
       await getsTheFile("closed while it was made");
 
-      const head = await send(page, "HEAD", path);
+      const head = await send(page, "HEAD", url);
       const [answer] = await new Promise<Buffer[]>((resolve) => head.once("data", (data) => resolve([data])).resume());
       expect(answer!.toString()).toMatch(/^HTTP\/1\.1 405 /);
       expect(await ask(), "after HEAD").toBe(ENTRIES);

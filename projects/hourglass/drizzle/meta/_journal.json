@@ -99,6 +99,34 @@
       "when": 1798131885067,
       "tag": "0013_currency_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798765288241,
+      "tag": "0014_user_must_confirm_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798771718769,
+      "tag": "0015_email_outbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798773102585,
+      "tag": "0016_workspace_purge_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798775995747,
+      "tag": "0017_billing",
+      "breakpoints": true
     }
   ]
 }

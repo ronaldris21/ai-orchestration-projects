@@ -2,6 +2,43 @@
 
 One row per threat, with the control that stops it and the test that fails if the control is removed. Add a row when a ticket adds or changes a trust boundary.
 
+## How we know who you are
+
+**The browser holds a key, not an identity.** The session cookie is a random value with a signature (HMAC with `BETTER_AUTH_SECRET`). A page, server action or route handler that needs to know who is calling asks `getSession()`, mostly through `getContext()`: better-auth checks the signature, then looks the value up in the `session` table and refuses one that is not there or has expired. `getContext()` then reads the workspace and the **role from the database** (`resolveMembership`). The session row notes which workspace is active, and that counts only while you are a member of it. Once you are signed in, your user id and your role are never taken from anything else the browser sends. For sign-in, `src/proxy.ts` only looks whether a session cookie is there, to choose a page; that grants nothing.
+
+**Why this is at least as strong as a verified JWT.** A JWT is a statement the browser carries, believed until it expires. Ours is asked of the database again each time:
+
+| | verified JWT | our session |
+|---|---|---|
+| forging | needs the signing key | needs the secret **and** a value that is in the table |
+| log out, password change | the token stays good until it expires, or needs a list of withdrawn tokens | the session row is gone, so the next request with it is refused |
+| role change, removal from a workspace | the token keeps the old role until it expires | the role is read again, so the next request gets the new one, or none |
+| a mistake in checking | decoding instead of verifying lets anybody in | the cookie carries no claims to decode |
+| cost | no query | a few indexed queries on each signed-in request: the session, its user, the membership |
+
+better-auth's `cookieCache` would put a copy of the session in the browser and believe it for a while without asking the table, so a session that was ended would still be accepted until the copy expires. It stays off.
+
+**Tokens from others are verified, never only decoded.** The app accepts no signed token that somebody else issued: it has no sign-in through another provider and mounts none of better-auth's HTTP routes. Invite links and the other tokens the app hands out itself are random values that we look up, not signed statements. Before a signed token from outside is accepted, such as a provider's ID token, its signature (with a fixed algorithm), issuer, audience and expiry must be verified, and its nonce when it signs somebody in. If another service ever has to trust us without our database, it should get a short-lived signed token and verify the same things.
+
+`tests/unit/token-decoding.test.ts` refuses code in `src/` that decodes a token without verifying it, the better-auth settings that would bring such code in or keep a session in the browser, and its code, phone and magic-link sign-in plugins. The test's header says what it cannot see.
+
+## Renewing a login (CLK-480)
+
+Rule: a login ends 30 days after the last visit that renewed it. Reading a session writes nothing (`deferSessionRefresh` in `src/server/auth.ts`). Only `POST /api/session/renew` moves the end, in the database and in the browser's cookie with the same answer, and at most once a day. `<KeepSignedIn>` in the app's layout calls it when it is due and somebody opens a page or comes back to the tab.
+
+A page can't do it, because it can't send a cookie while it renders: it would move the database's end and leave the browser's as it was.
+
+| area | threat | control | test (`tests/integration/session-renewal.test.ts`) |
+|---|---|---|---|
+| session | One that ended, was logged out or was closed by a password change is used again | `getSession()` refuses it before anything is written. The renewal updates the row by its token and never inserts, so a row deleted meanwhile stays deleted | "does not bring back …" (three); "does not renew a session that a password change closed …" |
+| session | The row and the cookie say different ends | One library call makes both, and the route sends that cookie | "moves the row and the cookie to the same new end …"; `tests/e2e/session-renewal.spec.ts` |
+| cookie | The new one loses a flag or changes its value | better-auth builds it as it does at login | the same two |
+| recent login | A renewed login counts as a recent one | `created_at` never moves | "moves the row and the cookie …, and nothing else" |
+| origin | Another site makes the browser renew | `ownOrigin`, before the session is read | "refuses … before it looks at the session" |
+| load | A write or a request for each page view | The layout says when the next renewal is due; until then the browser sends nothing and the route writes nothing | "writes nothing and sends no cookie …"; `src/components/layout/keep-signed-in.test.ts` |
+
+Accepted: a login that is in use has no greatest age. It ends by logging out, by "Log out other devices" or by a password change. If the answer to a renewal is lost on its way, the browser keeps the old end until the next renewal a day later.
+
 ## Role changes and member removal (CLK-190)
 
 Rule (`memberChangeDenied` in `src/server/roles.ts`, one function for the server and the Team page): only the owner changes or removes admins. Admins change and remove members, and may step down or leave themselves. Nobody changes or removes the owner, and nobody grants ownership.
@@ -34,6 +71,26 @@ Rule: an invite is valid only while its sender may still give its role (`mayInvi
 | keep | A used, spent, expired or revoked invite is brought back, or someone else keeps one | Keep takes pending invites only, reads the caller's role under a lock and changes the sender alone | "keep invite" |
 | accept, removal, keep | Crossing changes deadlock | Membership rows first, then invite rows in `id` order | "a removal's locks"; "locks the address's invites in id order" |
 
+## Email (CLK-452)
+
+Rule: a message holds an address and often a link that opens an account, so nobody reads either from a log, an error, the database or a backup. `src/server/email/` builds, seals and sends; the rest of the app imports only its index. Nothing uses it yet: the settings, the senders and the mailbox come in the next parts.
+
+| area | threat | control | test (`src/server/email/`, `tests/integration/`) |
+|---|---|---|---|
+| content | HTML or a header is injected through a name or another text from a person | One function builds both parts and escapes all of it. A subject with a line break or a control character is refused, and a paragraph stays one line | `message.test.ts` "escapes every field", "refuses the subject" |
+| link | A forged `Host` header or a wrong setting sends the person to another site | The link must start with the app's configured origin, compared after parsing. The error doesn't repeat it | `message.test.ts` "refuses the link" |
+| waiting message | Someone reads the database or a backup | AES-256-GCM with a key derived from the app's secret. The address is stored only as an HMAC. The content is deleted once the message is sent or given up, and a CHECK refuses a settled row that still has it | `seal.test.ts` "shows nothing of the message"; `email-outbox.test.ts` "no column of a waiting row" |
+| waiting message | A sealed message is copied onto another row | The row id is part of the encryption | `seal.test.ts` "can't be opened on another row" |
+| settings | The test mailbox, which anyone can read, is on in production | It is refused unless the caller allows it for this environment | `settings.test.ts` "gives the mailbox only where" |
+| settings | The deploy rehearsal, which runs on a copy of real data, sends that mail again | Every transport is refused there | `settings.test.ts` "refuses every transport in the deploy rehearsal" |
+| settings | An incomplete setup looks healthy and loses mail, or an error shows a key | The app refuses the settings and names them, never a value. The address must be https | `settings.test.ts` |
+| sending | The provider is slow or down, and a request or a transaction waits for it | The message is a row of the caller's transaction. A worker sends it with no transaction open, 10 s at most, and tries again until it expires | `email-worker.test.ts` "a sender that never answers" |
+| sending | The process dies after sending, or two processes run during a swap, and a message goes out twice | A claim skips rows another worker holds and leases its own for 60 s. Every attempt uses the row id as the idempotency key, and a late answer can't change a newer attempt | `email-worker.test.ts` "two workers and a crash" |
+| sending | A provider's answer repeats the address, and it reaches the log or a column | Only a code and an id of our own shape are kept | `email-worker.test.ts` "no log line, status or column" |
+| limits | The app is used to flood someone's inbox, or one kind of message uses up the provider's quota | Per address 5 an hour and 10 a day, counted under a lock in Postgres, and a cap per kind. The numbers are the caller's | `email-outbox.test.ts` "limits" |
+
+Accepted: requests in flight can pass the cap per kind by a few, because that count takes no lock.
+
 ## Workspace settings (CLK-352)
 
 Rule: a change to rates, the currency or the workspace name is judged by the role the caller holds when it is saved, read by `changeSettings` in `src/server/current-role.ts`. Refused, it writes nothing and answers with the sentence a member gets.
@@ -46,6 +103,61 @@ Rule: a change to rates, the currency or the workspace name is judged by the rol
 | rates, currency, name | A role the caller holds in another workspace counts here | The membership row is filtered by the workspace | `settings-role.test.ts` "a role held in another workspace does not count" |
 | a person's rate | It crosses a role change on the same two people and they deadlock | Both membership rows are locked in one statement ordered by `user_id` | `settings-role.test.ts` "in user_id order" (both directions) |
 | any change | A new function trusts the role read at the start of the request | It fails the unit check unless listed with its reason | `tests/unit/current-role.test.ts` |
+
+## Billing (CLK-456)
+
+Rule: the payment provider is the record. We keep a copy, changed only by what its API answers to us. Nobody loses anything without the provider's word, and no table, log line or error holds a card, an address, a name or an event's content. `src/server/billing/` is the module; `src/server/plan.ts` is the only way to it. No provider is connected yet.
+
+| area | threat | control | test |
+|---|---|---|---|
+| plan | A customer from before billing loses something | `legacyBefore` is null, so every workspace keeps everything. Once set, the date may move later, never earlier | `src/config/billing.test.ts` "every workspace is on Early customer"; `tests/integration/billing-store.test.ts` "a workspace from before the migration keeps everything" |
+| plan | Somebody is charged and the app doesn't show it | `planState` carries a subscription that can still be charged, also for a workspace that keeps everything | `src/lib/billing/plan.test.ts` "is shown while it can be charged" |
+| plan | A billing query fails, and nobody can join an early customer's workspace | `memberLimit` answers "no limit" for it without reading the subscriptions | `billing-store.test.ts` "also when its subscriptions can't be read" |
+| plan | Our price list lacks a price that somebody pays | The best plan we sell | `plan.test.ts` "a price we don't know" |
+| copy | A late answer undoes a newer one | Each question to the provider takes a number first, and an answer is saved only over a lower one | `billing-store.test.ts` "an older ticket arrives last"; "two at once" |
+| copy | A subscription is moved to another workspace | `workspace_id` is never updated | `billing-store.test.ts` "the same subscription with another workspace" |
+| copy | A workspace is deleted, and nobody knows that a card is still charged | The subscription stays, without a workspace | `billing-store.test.ts` "outlives its workspace"; `workspace-purge.test.ts` "is removed with everything in it" |
+| tables | Personal data gets into them | There is no column for it | `billing-store.test.ts` "is exactly this" |
+| settings | The test provider gives plans away in production | An allow-list of environments; an unknown one is refused, and the server doesn't start (`src/instrumentation.test.ts`). Compose gives app-prod no billing setting | `src/server/plan.test.ts` "refuses the test provider"; `tests/unit/compose-billing.test.ts` |
+| settings | A test key in production, or a live key elsewhere | The key's prefix is compared with the environment | `src/server/billing/settings.test.ts` "fits only where live is" |
+| settings | An error shows a key | Errors name settings, never values. The log also removes both secrets | `settings.test.ts` "without showing it"; `src/lib/error-log.test.ts` |
+| settings | The deploy rehearsal, which runs on a copy of real data, calls a provider | Every provider is refused there | `settings.test.ts` "refuses every provider in the deploy rehearsal" |
+
+## Stripe (CLK-462)
+
+Rule: an event counts only when Stripe signed its exact bytes with our secret in the last 5 minutes, and even then it only says which subscription to ask about. What Stripe answers counts only in the documented shape and in the mode (test or live) of our settings. The adapter is `src/server/billing/providers/stripe*.ts`.
+
+| area | threat | control | test (`src/server/billing/providers/`) |
+|---|---|---|---|
+| event | A forged or changed event | HMAC-SHA256 over the time and the raw bytes, compared in constant time. Nothing is parsed before | `stripe-webhook.test.ts` "the signature", with values made by the `openssl` command; "parses nothing before the check" |
+| event | A real event is sent again later | 300 s in both directions; the time is part of what is signed | "s after it was signed"; "a newer time in the header" |
+| event | A weaker signature scheme is accepted | Only `v1` counts | "doesn't count" |
+| event | Events are lost while the secret is changed | Any of several `v1` may match | "accepts one of several v1" |
+| event | A real event in a shape we don't know is dropped in silence | An error in our log, not a refusal as if it weren't signed. Stripe sends it again either way, as after every answer but a 2xx | "signed, but …" |
+| event, answer | Test data reaches production, or the other way round | `livemode` is compared in every event and every answer; the key's prefix at the boot | "the other mode", both ways; `settings.test.ts` |
+| answer | Stripe changes a field or a status and somebody gets or loses a plan | The version is pinned, every answer is checked with zod, an unknown status is an error | `stripe.test.ts` "refuses …" |
+| key | A live key lies in an environment where money isn't real, unused and unnoticed | Outside production a live key stops the boot whatever `BILLING_PROVIDER` says. In production with billing off it doesn't: that is the emergency switch | `settings.test.ts` "a live key" |
+| request | The key is sent to another host | The host is a constant, and a redirect is an error | `stripe-http.test.ts` "follows no redirect" (real servers) |
+| request | An id from outside changes the address of a request | An id must look like one before it becomes part of a path | `stripe.test.ts` "asks nothing for an id like" |
+| key | The key leaks and does more than we need | A restricted key (`docs/operations.md`, "Turning Stripe on") | the owner's step |
+| logs | A key, an address or Stripe's own text in a log or an error | Errors have a code from a closed list and no `cause`; the adapter logs nothing | `stripe.test.ts` "S27", with canaries |
+
+## Deleting a workspace (CLK-444)
+
+Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Nothing in the app sets the date yet.
+
+| area | threat | control | test (`tests/integration/workspace-purge.test.ts` unless named) |
+|---|---|---|---|
+| purge | It removes another workspace's rows | Every `DELETE` names the workspace, in the statement and in its subquery. The id comes only from a row whose date has passed | "leaves the other workspace as it was": digests of every table before and after |
+| purge | A workspace with no date, or a later one, is purged | Every batch reads the date again under the workspace's row lock, and every `DELETE` carries it too | "no date"; "a date in the future"; "a date … between two batches" |
+| access | A member still gets in through the active workspace, the switcher or an invite | `liveWorkspace` in every query that turns a membership or an invite into access | `tests/integration/workspace-hidden.test.ts`, one case per reader |
+| purge | A new table keeps the data of a deleted workspace | `PURGE_ORDER` and `LEFT_TO_CASCADE` together name every table with a `workspace_id` | "every table with a workspace_id is purged or left to a cascade" |
+| purge | It holds locks for long, or two processes purge at once | Batches, a 500 ms `lock_timeout`, an advisory lock, 10 s per run | "gives up on a held row"; "leaves a workspace whose row someone holds"; "while another process purges" |
+| purge | One workspace that keeps failing keeps the others from being removed | It is logged and skipped, and the run goes on with the next due one; the next run tries it again | "goes on with the next due workspace when one fails" |
+| access | After a rollback, an older version opens a workspace that is partly removed | Members and invites are the first rows to go | "loses its people and invites before anything else" |
+| log | A customer's text reaches the log | The line has the workspace's id, counts, the time and a sanitized error | `src/lib/error-log.test.ts` "workspacePurgeLine" |
+
+Accepted: after a rollback to a version that does not know the column, a hidden workspace whose removal has not started is visible again until the next deploy, and nothing is purged meanwhile.
 
 ## Stop (CLK-354)
 
@@ -65,3 +177,34 @@ It is a route because Next runs a tab's server actions one at a time: a Stop wou
 | body | A large or malformed body | Read only for a signed-in caller, parsed by a strict schema | "asks who is calling before it reads the body"; "answers 400"; `tests/integration/garbage-input.test.ts` |
 
 Accepted: a browser clock moved forward while the page is open can let a late Stop through, until a `late` answer or a page load corrects it. Other answers don't: the page keeps the largest difference it has seen.
+
+## Last workspace (CLK-400)
+
+Rule: the browser remembers, per person, the workspace they last chose (cookie `hourglass-<env>.last_workspace`: ids only, at most 5 people, kept after log out). Login copies it into the new session once, if the person is a member then. The session row alone decides after that.
+
+| area | threat | control | test (`tests/integration/last-workspace.test.ts`) |
+|---|---|---|---|
+| login | An edited cookie, another person's entry on a shared computer, or a workspace the person has left, opens a workspace that is not theirs | Looked up by the id that just signed in, and set in one statement that requires that person's membership; every request checks it again (`resolveMembership`) | "a workspace the person is not in is never opened" |
+
+## The workspace a page shows (CLK-373, CLK-379)
+
+Rule: a request says which workspace its page shows, and `getContext()` (`src/server/context.ts`) refuses it before anything is read or written when the session is in another one. The value chooses nothing: data still comes from the session's workspace only. It exists because one session serves every tab, so a switch in one tab moves them all.
+
+| request | how it names the workspace | when it names none |
+|---|---|---|
+| server action, `POST /tracker/stop` | `x-action-workspace`, set by the browser (`src/instrumentation-client.ts`) | refused, one log line |
+| download (`/reports/export`, `/profile/export`) | `workspace` in the address | 409 in words, one log line |
+| page read (navigation, refresh, prefetch) | `x-page-workspace`, set by the browser | passes: a first load has none, and a tab's own switch leaves it out |
+
+A refusal over another workspace writes no log line. Nothing here is a defence against a person who makes up the value: they reach only a workspace their session already gives them.
+
+An action is told from a page render by two signals that must both say "render": Next's request phase and React's `cache()`. Neither is a public promise, so **a Next or React update needs `tests/e2e/two-workspaces.spec.ts` green on a real build**; it runs in the deploy's release gate.
+
+| threat | control | test |
+|---|---|---|
+| A tab left behind writes into the session's workspace | the check in `getContext()` | `tests/e2e/two-workspaces.spec.ts`, `tests/integration/workspace-guard.test.ts` |
+| A new action or route goes without it | it calls `getContext()` or is listed with its reason | `tests/unit/workspace-guard.test.ts` |
+| A form posts an action before the scripts load, without the header | no form is given a server action itself | `tests/unit/workspace-guard.test.ts` |
+| The page reads of a tab's own switch refuse it | page reads go unnamed until the shell is drawn again, the page and the header's timer inert, 10 s at most | `tests/e2e/workspace-switch.spec.ts`, `src/lib/shown-workspace.test.ts` |
+
+Accepted: for up to 10 s of a tab's own switch a link can show the new workspace's page under the old name, inert. A tab whose switch was lost refuses writes until it is reloaded.

@@ -46,6 +46,20 @@ export function fixtureFolder(extras: { name: string; sql: string }[]): FixtureF
   return { ...copy, tags: journal.entries.map((e) => e.tag), tag };
 }
 
+/** A copy of `source` whose journal stops before the migration whose tag matches `tag`: the database as it was until then. */
+export function beforeMigration(source: string, tag: RegExp): MigrationFolder {
+  const copy = copyOf(source, "hg-migrations-until-");
+  const journal = readJournal(copy.dir);
+  const cut = journal.entries.findIndex((e) => tag.test(e.tag));
+  if (cut < 0) {
+    copy.remove();
+    throw new Error(`no migration matches ${String(tag)}`);
+  }
+  journal.entries = journal.entries.slice(0, cut);
+  writeJournal(copy.dir, journal);
+  return { ...copy, tags: journal.entries.map((e) => e.tag) };
+}
+
 /**
  * A copy of `source` whose journal stops before its first concurrently migration: the part Drizzle's own migrate() can
  * run. A prefix, not a filter, so the database's last created_at stays below every migration left for runMigrations.
@@ -55,6 +69,20 @@ export function beforeFirstConcurrently(source: string): MigrationFolder {
   const journal = readJournal(copy.dir);
   const cut = journal.entries.findIndex((e) => parseHeader(readFileSync(join(copy.dir, `${e.tag}.sql`), "utf8")).kind === "concurrently");
   if (cut >= 0) journal.entries = journal.entries.slice(0, cut);
+  writeJournal(copy.dir, journal);
+  return { ...copy, tags: journal.entries.map((e) => e.tag) };
+}
+
+/** A copy of `source` whose journal ends at `tag`: a database as the version that shipped that migration left it. */
+export function throughTag(source: string, tag: string): MigrationFolder {
+  const copy = copyOf(source, "hg-migrations-through-");
+  const journal = readJournal(copy.dir);
+  const last = journal.entries.findIndex((e) => e.tag === tag);
+  if (last < 0) {
+    copy.remove();
+    throw new Error(`no migration ${tag} in ${source}`);
+  }
+  journal.entries = journal.entries.slice(0, last + 1);
   writeJournal(copy.dir, journal);
   return { ...copy, tags: journal.entries.map((e) => e.tag) };
 }

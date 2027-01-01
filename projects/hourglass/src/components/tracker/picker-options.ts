@@ -1,5 +1,5 @@
 import { billableWithProject } from "@/lib/billable";
-import type { ProjectOption, ProjectRef, TagOption, TagRef } from "./picker-types";
+import type { ProjectOption, ProjectRef, TagChange, TagOption, TagRef } from "./picker-types";
 
 export type { ProjectOption, TagOption };
 
@@ -55,7 +55,7 @@ export function filterTags(tags: readonly TagOption[], query: string): TagOption
 
 export type PickState = { project: ProjectRef | null; tags: TagRef[]; billable: boolean };
 export type PickChange = { project?: ProjectOption | null; tags?: TagRef[] };
-export type PickPatch = { projectId?: string | null; tagIds?: string[] };
+export type PickPatch = { projectId?: string | null; tags?: TagChange };
 
 const toRef = (p: ProjectOption): ProjectRef => ({ id: p.id, name: p.name, color: p.color, clientName: p.clientName });
 
@@ -66,6 +66,19 @@ function withProject(cur: PickState, project: ProjectOption | null, touched: boo
   return { state: { ...cur, project: project && toRef(project), billable }, patch: { projectId } };
 }
 
+/** What turns the tags `from` into `to`. */
+export function tagChange(from: readonly TagRef[], to: readonly TagRef[]): TagChange {
+  const had = new Set(from.map((t) => t.id));
+  const has = new Set(to.map((t) => t.id));
+  return { add: [...has].filter((id) => !had.has(id)), remove: [...had].filter((id) => !has.has(id)) };
+}
+
+/** The tags part of a patch: nothing when the pick changes no tag. */
+function tagPatch(cur: PickState, tags: TagRef[] | undefined): PickPatch {
+  const change = tags && tagChange(cur.tags, tags);
+  return change && (change.add.length || change.remove.length) ? { tags: change } : {};
+}
+
 /**
  * What an entry (or the timer's draft) becomes when the user picks a project and/or tags, and the patch that saves it.
  * `$` shows what the server will save (billableWithProject) and is never in the patch: only a click on `$` sends it.
@@ -74,6 +87,6 @@ function withProject(cur: PickState, project: ProjectOption | null, touched: boo
 export function applyPick(cur: PickState, change: PickChange, touched: boolean): { state: PickState; patch: PickPatch } | null {
   const project = change.project === undefined ? null : withProject(cur, change.project, touched);
   const state: PickState = { ...(project?.state ?? cur), ...(change.tags ? { tags: change.tags } : {}) };
-  const patch: PickPatch = { ...project?.patch, ...(change.tags ? { tagIds: change.tags.map((t) => t.id) } : {}) };
+  const patch: PickPatch = { ...project?.patch, ...tagPatch(cur, change.tags) };
   return Object.keys(patch).length === 0 ? null : { state, patch };
 }

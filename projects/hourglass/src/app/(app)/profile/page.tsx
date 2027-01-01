@@ -10,7 +10,7 @@ import { ProfileForm } from "./profile-form";
 export const metadata: Metadata = { title: "Profile" };
 
 export default async function ProfilePage() {
-  const { user } = await getContext();
+  const { user, workspace } = await getContext();
   const changed = (await cookies()).get(PASSWORD_CHANGED_COOKIE)?.value === "1";
   const zones = Intl.supportedValuesOf("timeZone");
   if (!zones.includes(user.timezone)) zones.unshift(user.timezone);
@@ -20,7 +20,7 @@ export default async function ProfilePage() {
       <ProfileForm name={user.name} email={user.email} timezone={user.timezone} zones={zones} prefs={user.prefs} />
       <PasswordForm changed={changed} />
       <OtherDevicesForm />
-      <DownloadEntries />
+      <DownloadEntries workspace={workspace} />
     </div>
   );
 }
