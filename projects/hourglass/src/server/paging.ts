@@ -1,7 +1,7 @@
 import "server-only";
 // One page of a list (CLK-389): the count, the page clamped to what exists, and its rows, all from one snapshot.
 import { sql, type Column, type SQL } from "drizzle-orm";
-import type { Tx } from "./entry-refs";
+import type { Tx } from "@/db/client";
 import type { Db } from "./workspaces";
 
 export const PAGE_SIZE = 50;

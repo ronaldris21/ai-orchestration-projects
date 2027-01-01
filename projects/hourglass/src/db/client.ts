@@ -56,6 +56,10 @@ export function getDb() {
   return client().db;
 }
 
+export type Db = ReturnType<typeof getDb>;
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type Executor = Db | Tx;
+
 /** Resolves when the database answers a trivial query. */
 export async function pingDatabase(): Promise<void> {
   await client().sql`select 1`;

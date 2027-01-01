@@ -66,6 +66,7 @@
     "src/server/context",
     "src/server/workspaces.ts",
     "src/server/account.ts",
+    "src/server/my-timer.ts",
     "src/server/members.ts",
     "src/server/roles.ts",
     "src/server/current-role.ts",

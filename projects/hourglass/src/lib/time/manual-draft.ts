@@ -1,7 +1,7 @@
 import { formatDuration, parseDuration } from "./duration";
 import { editManualField, EMPTY, endDayOffset, formatClock, isCivilDate, manualEntryRange, parseClock, planManualSubmit, typedSeconds, type ManualField, type ManualFields, type ManualSubmit } from "./manual-entry";
 import { type ClockText, missingTime, wallInstants } from "./wall-time";
-import { addDays, localClock, localDate, startOfLocalDay } from "./zone";
+import { addDays, localClock, localDate, startOfLocalDay } from "../dates/zone";
 
 /** The manual bar: what it shows, and which of it the user set, so that a duration alone can mean "ending now" (CLK-220). */
 export type ManualDraft = {
