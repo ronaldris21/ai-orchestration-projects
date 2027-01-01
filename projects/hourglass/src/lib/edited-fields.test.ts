@@ -105,7 +105,7 @@ const STILL_TO_DO = [
   // Not in a ticket's criteria yet.
   "app/(app)/profile/profile-form.tsx",
   "app/(app)/settings/workspace-name-form.tsx",
-  "app/(app)/settings/default-rate.tsx",
+  "components/rates/rate-editor.tsx",
 ];
 
 const NOTHING_TO_OVERWRITE: Record<string, string> = {

@@ -114,7 +114,6 @@ const PRODUCT_IN_BASE = [
   "src/app/(app)/settings/actions.ts",
   "src/app/(app)/settings/billing-section.tsx",
   "src/app/(app)/settings/currency-form.tsx",
-  "src/app/(app)/settings/default-rate.tsx",
 ];
 /** What a product writes for the base to import. */
 const FILL_INS = ["src/config/", "src/db/product-columns.ts"];

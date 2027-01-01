@@ -108,6 +108,8 @@ Rule: a change to rates, the currency or the workspace name is judged by the rol
 | rates, currency, name | A role change starts after the role was read | It waits for the lock, so the settings change counts as made first | `settings-role.test.ts` "a demotion waits for a change that was already allowed" |
 | rates, currency, name | A role the caller holds in another workspace counts here | The membership row is filtered by the workspace | `settings-role.test.ts` "a role held in another workspace does not count" |
 | a person's rate | It crosses a role change on the same two people and they deadlock | Both membership rows are locked in one statement ordered by `user_id` | `settings-role.test.ts` "in user_id order" (both directions) |
+| a scope's rates | A member calls the actions that read or change them, for their own rate too | The read is null for a member and the change is judged by the locked role; both answers hold no amount and no currency | `tests/integration/rates.test.ts` "answers a member with no amount and no currency" |
+| a scope's rates | A missing or malformed scope is taken for the workspace, whose rate is everybody's | The three actions in `src/app/(app)/settings/actions.ts` parse it with `rateScopeInput`, which takes only an explicit null for the workspace | `rates.test.ts` "never takes it for the workspace" |
 | any change | A new function trusts the role read at the start of the request | It fails the unit check unless listed with its reason | `tests/unit/current-role.test.ts` |
 
 ## Billing (CLK-456)

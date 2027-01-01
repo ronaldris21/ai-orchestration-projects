@@ -1,28 +1,54 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { type RateAnswer, removeRateAction, setRateAction } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
 import { FieldError, FormError, Input, Label, NativeSelect } from "@/components/ui/input";
 import { attempt } from "@/lib/action-failure";
-import type { RateResult } from "@/server/rates";
-import { removeDefaultRateAction, setDefaultRateAction } from "./actions";
+import type { RateRow, RateView } from "@/server/rate-view";
+import type { RateScope } from "@/server/rates";
 
-/** `date` is null for a rate that starts at the beginning. `amount` is empty for "no rate". `label` names the amount and its period. */
-type RateRow = { id: number; value: string; amount: string; date: string | null; label: string };
 type Fields = { changing?: RateRow; rate: string; starts: "date" | "beginning"; date: string };
-/** `kept`: other currencies that have rates, which don't apply now. */
-type Props = { currency: string; today: string; hasRates: boolean; rates: RateRow[]; kept: string[] };
+/** `onChanged` gets the rates as they are after a save or a removal. */
+type Props = { scope: RateScope; view: RateView; onChanged?: (view: RateView) => void };
 /** The server's answer, or why it gave none. */
-type Answer = RateResult | { ok: false; error: string; field?: undefined };
+type Answer = RateAnswer | { ok: false; error: string; field?: undefined };
 
 const LIST = new Intl.ListFormat("en");
 const SAVE = { tried: "save the rate", done: "the rate was saved" };
 const REMOVE = { tried: "remove the rate", done: "the rate was removed" };
 const unanswered = (error: string): Answer => ({ ok: false, error });
 
+const PAST = "A past date changes amounts for time already tracked, so they may differ from reports you have sent.";
+
+/** What differs with who the rates are for. `next`: what time uses once the last rate is removed, after "will then". */
+type Words = { label: string; next: string; empty: (view: RateView) => string };
+const WORDS: Record<"workspace" | "project" | "person", Words> = {
+  workspace: {
+    label: "Default hourly rate",
+    next: "have no rate",
+    empty: ({ currency, kept }) => `${kept.length > 0 ? `No rates in ${currency} yet.` : "No rates yet."} Add one to put an amount on billable time.`,
+  },
+  project: {
+    label: "Hourly rate",
+    next: "use the person's rate, or the workspace rate",
+    empty: () => "No rate of its own. Time uses the person's rate, or the workspace rate.",
+  },
+  person: {
+    label: "Hourly rate",
+    next: "use the workspace rate",
+    empty: () => "No rate of their own. Time uses the workspace rate.",
+  },
+};
+
+function wordsFor(scope: RateScope): Words {
+  if (!scope) return WORDS.workspace;
+  return "projectId" in scope ? WORDS.project : WORDS.person;
+}
+
 /** The latest rate is filled in, so pressing the button by accident can't stop it: an empty rate means "no rate". */
-const newRate = ({ today, hasRates, rates }: Props): Fields => ({ rate: rates[0]?.value ?? "", starts: hasRates ? "date" : "beginning", date: today });
+const newRate = ({ today, hasRates, rates }: RateView): Fields => ({ rate: rates[0]?.value ?? "", starts: hasRates ? "date" : "beginning", date: today });
 
 /** Read from what was sent: a press before the scripts load holds what was typed, which the state never saw. */
 const sentFields = (shown: Fields, form: FormData): Fields => ({
@@ -32,18 +58,21 @@ const sentFields = (shown: Fields, form: FormData): Fields => ({
   date: String(form.get("date") ?? shown.date),
 });
 
-export function DefaultRate(props: Props) {
-  const { currency, today, rates, kept } = props;
+/** The form and the list of one scope's rates, for Settings and for the dialog of a project or a person. */
+export function RateEditor({ scope, view, onChanged }: Props) {
+  const { currency, today, rates } = view;
+  const words = wordsFor(scope);
   const [{ draft, answer }, show] = useState<{ draft?: Fields; answer?: Answer }>({});
   const [asking, setAsking] = useState<ConfirmRequest | null>(null);
   const [pending, startTransition] = useTransition();
   const rateRef = useRef<HTMLInputElement>(null);
-  const fields = draft ?? newRate(props);
+  const fields = draft ?? newRate(view);
 
   function save(form: FormData) {
     startTransition(async () => {
-      const answer = await attempt<Answer>(() => setDefaultRateAction(form), SAVE, unanswered);
+      const answer = await attempt<Answer>(() => setRateAction(scope, form), SAVE, unanswered);
       show({ draft: answer.ok ? undefined : sentFields(fields, form), answer });
+      if (answer.ok) onChanged?.(answer.view);
     });
   }
 
@@ -56,39 +85,43 @@ export function DefaultRate(props: Props) {
     const older = rates[rates.findIndex((rate) => rate.id === id) + 1];
     setAsking({
       title: "Remove this rate?",
-      description: `${label}. Time in this period will then ${older?.amount ? `use ${older.amount}` : "have no rate"}. Your other rates stay the same.`,
+      description: `${label}. Time in this period will then ${older?.amount ? `use ${older.amount}` : words.next}. Your other rates stay the same. ${PAST}`,
       confirmLabel: "Remove rate",
       run: async () => {
-        const answer = await attempt<Answer>(() => removeDefaultRateAction(id), REMOVE, unanswered);
-        if (answer.ok) show({ answer });
-        return answer.ok ? null : answer.error;
+        const answer = await attempt<Answer>(() => removeRateAction(scope, id), REMOVE, unanswered);
+        if (!answer.ok) return answer.error;
+        show({ answer });
+        onChanged?.(answer.view);
+        return null;
       },
     });
   };
 
   return (
-    <div className="@container flex flex-col gap-4 rounded-lg border bg-card p-5 shadow-xs">
+    <div className="@container flex flex-col gap-4">
       {/* A client function, so that React keeps an early press and sends it once loaded. Not reset: the typed values stay. */}
       <form action={save} onReset={(e) => e.preventDefault()} aria-busy={pending || undefined} className="flex flex-col gap-3">
         <input type="hidden" name="currency" value={currency} />
         {fields.changing && <input type="hidden" name="rateId" value={fields.changing.id} />}
         {fields.changing && <p className="text-sm">You&apos;re changing the rate {fields.changing.label}. Your other rates keep their amounts and start dates.</p>}
-        <RateFields fields={fields} currency={currency} today={today} rateRef={rateRef} answer={answer} onChange={(patch) => show({ draft: { ...fields, ...patch } })} />
+        <RateFields label={words.label} fields={fields} currency={currency} today={today} rateRef={rateRef} answer={answer} onChange={(patch) => show({ draft: { ...fields, ...patch } })} />
         <div className="flex items-center gap-2">
           <Button type="submit" pending={pending}>{fields.changing ? "Save change" : "Save rate"}</Button>
           {fields.changing && <Button type="button" variant="ghost" onClick={() => show({})}>Cancel</Button>}
           <p role="status" className="text-sm text-success">{answer?.ok && "Rates updated."}</p>
         </div>
       </form>
-      <RateHistory currency={currency} kept={kept} rates={rates} onChange={edit} onRemove={askRemove} />
+      {!scope && <KeptRates {...view} />}
+      <h3 id="rate-history" className="-mb-2 text-sm font-medium">Rate history</h3>
+      <RateList rates={rates} none={words.empty(view)} onChange={edit} onRemove={askRemove} />
       <ConfirmDialog request={asking} onClose={() => setAsking(null)} />
     </div>
   );
 }
 
-type RateFieldsProps = Pick<Props, "currency" | "today"> & { fields: Fields; rateRef: React.RefObject<HTMLInputElement | null>; answer?: Answer; onChange: (patch: Partial<Fields>) => void };
+type RateFieldsProps = Pick<RateView, "currency" | "today"> & { label: string; fields: Fields; rateRef: React.RefObject<HTMLInputElement | null>; answer?: Answer; onChange: (patch: Partial<Fields>) => void };
 
-function RateFields({ fields, currency, today, rateRef, answer, onChange }: RateFieldsProps) {
+function RateFields({ label, fields, currency, today, rateRef, answer, onChange }: RateFieldsProps) {
   const refusal = answer?.ok === false ? answer : null;
   const errorAt = (field?: "rate" | "from") => (refusal?.field === field ? refusal?.error : undefined);
   const aria = (field: "rate" | "from") => (errorAt(field) ? { "aria-invalid": true, "aria-describedby": `${field}-error rate-help` } : { "aria-describedby": "rate-help" });
@@ -96,8 +129,8 @@ function RateFields({ fields, currency, today, rateRef, answer, onChange }: Rate
     <>
       <div className="grid gap-4 @[560px]:grid-cols-3">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="default-rate">Default hourly rate ({currency})</Label>
-          <Input ref={rateRef} id="default-rate" name="rate" inputMode="decimal" autoComplete="off" maxLength={64} placeholder="No rate" value={fields.rate} onChange={(e) => onChange({ rate: e.target.value })} {...aria("rate")} />
+          <Label htmlFor="hourly-rate">{label} ({currency})</Label>
+          <Input ref={rateRef} id="hourly-rate" name="rate" inputMode="decimal" autoComplete="off" maxLength={64} placeholder="No rate" value={fields.rate} onChange={(e) => onChange({ rate: e.target.value })} {...aria("rate")} />
           <FieldError id="rate-error" message={errorAt("rate")} />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -118,31 +151,26 @@ function RateFields({ fields, currency, today, rateRef, answer, onChange }: Rate
       </div>
       <FormError message={errorAt()} />
       <p id="rate-help" className="text-xs text-muted-foreground">
-        This rate applies from its start until the next rate starts. A past date changes amounts for time already tracked, so they may differ from reports you have sent.
+        This rate applies from its start until the next rate starts. {PAST}
       </p>
     </>
   );
 }
 
-type RateListProps = { rates: RateRow[]; onChange: (rate: RateRow) => void; onRemove: (rate: RateRow) => void };
-
-function RateHistory({ currency, kept, ...list }: Pick<Props, "currency" | "kept"> & RateListProps) {
-  const others = kept.length > 0;
+/** Every scope's, so only Settings says it. */
+function KeptRates({ currency, kept }: Pick<RateView, "currency" | "kept">) {
+  if (kept.length === 0) return null;
   return (
-    <>
-      {others && (
-        <p className="text-sm text-muted-foreground">
-          Rates in {LIST.format(kept)} are kept, but don&apos;t apply while the currency is {currency}.
-        </p>
-      )}
-      <h3 id="rate-history" className="-mb-2 text-sm font-medium">Rate history</h3>
-      <RateList {...list} none={others ? `No rates in ${currency} yet.` : "No rates yet."} />
-    </>
+    <p className="text-sm text-muted-foreground">
+      Rates in {LIST.format(kept)} are kept, but don&apos;t apply while the currency is {currency}.
+    </p>
   );
 }
 
-function RateList({ rates, none, onChange, onRemove }: RateListProps & { none: string }) {
-  if (rates.length === 0) return <p className="text-sm text-muted-foreground">{none} Add one to put an amount on billable time.</p>;
+type RateListProps = { rates: RateRow[]; none: string; onChange: (rate: RateRow) => void; onRemove: (rate: RateRow) => void };
+
+function RateList({ rates, none, onChange, onRemove }: RateListProps) {
+  if (rates.length === 0) return <p className="text-sm text-muted-foreground">{none}</p>;
   return (
     <ul aria-labelledby="rate-history" className="divide-y rounded-md border">
       {rates.map((rate) => (

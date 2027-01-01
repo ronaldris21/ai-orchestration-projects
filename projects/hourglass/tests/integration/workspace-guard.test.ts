@@ -45,7 +45,7 @@ vi.mock("next/navigation", () => ({
 const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external");
 const { getContext, WorkspaceRefused } = await import("@/server/context");
 const { addTagAction } = await import("@/app/(app)/tags/actions");
-const { removeDefaultRateAction, setCurrencyAction, setDefaultRateAction } = await import("@/app/(app)/settings/actions");
+const { readRatesAction, removeRateAction, setCurrencyAction, setRateAction } = await import("@/app/(app)/settings/actions");
 const { POST: stop } = await import("@/app/(app)/tracker/stop/route");
 const { GET: exportMine } = await import("@/app/(app)/profile/export/route");
 const { reportRequestError } = await import("@/instrumentation-node");
@@ -122,8 +122,8 @@ describe("an action", () => {
   });
 });
 
-// CLK-380: getContext()'s check is the only one these three have, so each is proved against the real one.
-describe("a rate or currency change", () => {
+// CLK-380: getContext()'s check is the only one these four have, so each is proved against the real one.
+describe("the rates and the currency", () => {
   let rateId: number;
 
   beforeEach(async () => {
@@ -132,7 +132,7 @@ describe("a rate or currency change", () => {
     rateId = mine!.id;
   });
 
-  /** Everything the three write, in both workspaces. */
+  /** Everything they write, in both workspaces. */
   const money = async () => ({
     rates: await db.select().from(schema.billableRates).where(inArray(schema.billableRates.workspaceId, [w1, w2])).orderBy(schema.billableRates.id),
     changes: await db.select().from(schema.workspaceCurrencyChanges).where(inArray(schema.workspaceCurrencyChanges.workspaceId, [w1, w2])),
@@ -146,8 +146,9 @@ describe("a rate or currency change", () => {
   const toEuro = { from: "USD", to: "EUR", confirmed: true };
 
   describe.each([
-    ["a rate save", () => setDefaultRateAction(rateForm())],
-    ["a rate removal", () => removeDefaultRateAction(rateId)],
+    ["a read of the rates", () => readRatesAction(null)],
+    ["a rate save", () => setRateAction(null, rateForm())],
+    ["a rate removal", () => removeRateAction(null, rateId)],
     ["a currency change", () => setCurrencyAction(toEuro)],
   ] as const)("%s", (_what, change) => {
     it.each([
@@ -163,8 +164,8 @@ describe("a rate or currency change", () => {
 
   it("goes into the session's workspace when the page shows it, whatever else the call says", async () => {
     const before = await money();
-    await expect(setDefaultRateAction(rateForm({ workspaceId: w2 }))).resolves.toEqual({ ok: true });
-    await expect(removeDefaultRateAction(rateId)).resolves.toEqual({ ok: true });
+    await expect(setRateAction(null, rateForm({ workspaceId: w2 }))).resolves.toMatchObject({ ok: true });
+    await expect(removeRateAction(null, rateId)).resolves.toMatchObject({ ok: true });
     // A page from before this ticket sends one key more to the currency change: it is answered, not followed.
     await expect(setCurrencyAction({ ...toEuro, workspaceId: w1 })).resolves.toMatchObject({ code: "invalid" });
     await expect(setCurrencyAction(toEuro)).resolves.toEqual({ ok: true });
