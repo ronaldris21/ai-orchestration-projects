@@ -20,6 +20,8 @@ export const user = pgTable("user", {
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
+  /** True: no session until `emailVerified` is true (src/server/email-proof.ts). False for every account that existed before the column. */
+  mustConfirmEmail: boolean("must_confirm_email").notNull().default(false),
   image: text("image"),
   /** IANA time zone used to display times, e.g. "America/Chicago". */
   timezone: text("timezone").notNull().default("UTC"),
