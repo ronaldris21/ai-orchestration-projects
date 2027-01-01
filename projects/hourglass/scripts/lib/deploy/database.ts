@@ -10,6 +10,7 @@ import { readEnvFile } from "../env";
 import { HOST, pidAlive } from "../proc";
 import { COMPOSE_FILE } from "./docker";
 import { CommandError, run } from "./exec";
+import type { ApplyOptions } from "../migrate";
 import { parseHeader } from "../migration-sql";
 import { REHEARSAL_NAME, type TableCounts } from "./history";
 
@@ -218,7 +219,12 @@ export const databaseFacts = (url: string): Promise<{ tables: number; recorded: 
     }),
   );
 
-export { runMigrations };
+/** Migrates a rehearsal copy twice; `again` is what the second run applied and must be 0. No app role yet: the copy's servers connect as the owner until CLK-104. */
+export async function migrateRehearsalCopy(url: string, migrationsFolder: string, log: ApplyOptions): Promise<{ applied: number; again: number }> {
+  const { applied } = await runMigrations(url, { migrationsFolder, ...log });
+  const { applied: again } = await runMigrations(url, { migrationsFolder });
+  return { applied, again };
+}
 
 /** One fingerprint per table in `public`: an md5 over every row, so any change to any row shows. */
 async function tableFingerprints(sql: Sql): Promise<Record<string, string>> {

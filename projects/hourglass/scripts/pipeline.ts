@@ -109,9 +109,9 @@ async function runCi(results: StageResult[], deploy: DeployTestsDecision): Promi
   const sweepStart = Date.now();
   clearGeneratedTypes(PROJECT_ROOT);
   try {
-    const { dropped, kept } = await withLock("testing-db-sweep", () => sweepOrphanDbs());
+    const { dropped, kept, droppedRoles } = await withLock("testing-db-sweep", () => sweepOrphanDbs());
     const old = kept.filter((k) => k.reason !== "young").length;
-    console.log(`✓ sweep            ${secs(Date.now() - sweepStart).padStart(6)}  dropped ${dropped.length} orphaned db(s), kept ${old} old but owned/in use; generated types cleared`);
+    console.log(`✓ sweep            ${secs(Date.now() - sweepStart).padStart(6)}  dropped ${dropped.length} orphaned db(s) and ${droppedRoles.length} role(s), kept ${old} old but owned/in use; generated types cleared`);
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
     console.log(`- sweep            ${secs(Date.now() - sweepStart).padStart(6)}  skipped: another run is sweeping; generated types cleared`);
