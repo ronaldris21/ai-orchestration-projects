@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  accountDeletedLine,
   consoleLine,
   createReportedSet,
   cspViolationKey,
@@ -451,6 +452,13 @@ describe("workspacePurgeLine", () => {
   it("is warn for a lock timeout (55P03), and has no workspace when none was picked yet", () => {
     const lockTimeout = Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" });
     expect(JSON.parse(workspacePurgeLine({ purge: null, err: lockTimeout, ms: 500, now: NOW, app: APP }))).toMatchObject({ level: "warn", workspaceId: null, deleted: null, done: null });
+  });
+});
+
+describe("accountDeletedLine", () => {
+  it("is the person's id and the time, and nothing else about them", () => {
+    const person = { userId: "u1", name: "CANARY", email: "canary@example.test" };
+    expect(JSON.parse(accountDeletedLine({ ...person, now: NOW, app: APP }))).toEqual({ level: "info", evt: "account_deleted", time: NOW.toISOString(), userId: "u1", app: APP });
   });
 });
 
