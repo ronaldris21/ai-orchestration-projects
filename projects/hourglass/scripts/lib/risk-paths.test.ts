@@ -39,6 +39,9 @@ const HARMLESS: Record<string, string[]> = {
   "Formats the rows the report queries return, which scope them by role; reports-export tests cover a member's file and formulas": [
     "src/server/export/",
   ],
+  "The text of the last-workspace cookie: what opens from it is checked against membership by src/server/last-workspace.ts, which is listed": [
+    "src/lib/last-workspace.ts",
+  ],
   "Holds the login limiter's counts: it has its own tests, and the limits are in rate-limit.ts, which is listed": [
     "src/server/expiring-store.ts",
   ],
