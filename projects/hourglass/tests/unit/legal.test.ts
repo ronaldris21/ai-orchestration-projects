@@ -97,8 +97,9 @@ describe("the numbers in the text are the numbers in the code", () => {
     expect(text).toContain("50 MB");
     // The sentence about the database's log is about production's. db-prod has no limit until CLK-101's cutover creates
     // its new container; CLK-101 changes this check and the sentence together, after its Phase 3.
-    expect(servicesOf(loadInfra(MAIN_COMPOSE).js)["db-prod"]).toBeDefined();
-    expect(servicesOf(loadInfra(MAIN_COMPOSE).js)["db-prod"]).not.toHaveProperty("logging");
+    const dbProd = servicesOf(loadInfra(MAIN_COMPOSE).js)["db-prod"];
+    expect(dbProd).toBeDefined();
+    expect(dbProd).not.toHaveProperty("logging");
     expect(text).toContain("so old lines can stay for a long time");
   });
 });

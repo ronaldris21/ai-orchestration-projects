@@ -530,9 +530,10 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 **`db-prod` is never recreated in place, and never by a deploy.** Its log has no limit until CLK-101's cutover, which
 creates a new container with the limit on production's own Docker daemon. **When:** on the day the owner picks, as a step
 of that release (`human-required/open/20261206-1825-prod-docker-daemon-cutover.md`). **How long:** announced as up to 10
-minutes, about 2 expected. **Back:** CLK-101's `cutover.sh` rolls back by itself when a check fails; `cutover.sh reverse`
-moves every row back until Phase 3, seven days later (it refuses once a deploy has removed a column). If CLK-101 is given
-up, CLK-98's attended command (not built yet) is the other way, and this paragraph changes with it.
+minutes, about 2 expected. **Back:** CLK-101's `cutover.sh` (not in the repository yet) rolls back by itself when a check
+fails; `cutover.sh reverse` moves every row back until Phase 3, seven days later (it refuses once a deploy has removed a
+column). If CLK-101 is given up, CLK-98's attended command (not built yet) is the other way, and this paragraph changes
+with it.
 
 ### Recreate a development or testing database (CLK-481)
 Docker sets log options and the stop timeout when it creates a container. Run this by hand, once for `db-dev`, then once
