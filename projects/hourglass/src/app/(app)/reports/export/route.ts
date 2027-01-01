@@ -2,11 +2,12 @@
 // covers the range, grouping and filters on screen. getContext(), inside them, sends a signed-out caller to /login.
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { reportRequestError } from "@/instrumentation-node";
+import { reportAnsweredError } from "@/instrumentation-node";
 import { sanitizeError } from "@/lib/error-log";
 import { MAX_FILTER_ID_LENGTH, MAX_FILTER_IDS, type ReportFilterState } from "@/lib/reports/filters";
+import { getContext } from "@/server/context";
 import { detailedCsv, dropsFilter, summaryCsv, weeklyCsv } from "@/server/export/report-csv";
-import { headRefused, refuse, sendFile, type AddRows, type Written } from "@/server/export/send-file";
+import { headRefused, linkedWorkspace, refuse, refuseLink, sendFile, type AddRows, type Written } from "@/server/export/send-file";
 import { openReport, openWeeklyReport, type ReportSearchParams } from "../open-report";
 
 const REPORTS = ["summary", "detailed", "weekly"] as const;
@@ -14,6 +15,10 @@ type Report = (typeof REPORTS)[number];
 // The longest value a report page writes is a full list of ids.
 const MAX_VALUE_LENGTH = MAX_FILTER_IDS * (MAX_FILTER_ID_LENGTH + 1);
 const querySchema = z.object({ report: z.enum(REPORTS) }).catchall(z.string().max(MAX_VALUE_LENGTH));
+const REFUSED_LINK = {
+  other: "This link is for a workspace you are not in now. Open the report again and export it there.",
+  unnamed: "This link doesn't say which workspace it is for. Open the report again and export it from there.",
+};
 /** Postgres's code for a statement cut by statement_timeout. */
 const QUERY_CANCELED = "57014";
 
@@ -56,16 +61,21 @@ export function HEAD() {
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
+  // Before anything else, so that the parsers' own getContext() gets the context this settles.
+  try {
+    await getContext({ workspaceId: linkedWorkspace.parse(params.get("workspace")) });
+  } catch (err) {
+    return refuseLink(err, request, "/(app)/reports/export", REFUSED_LINK);
+  }
   // A repeated parameter counts once, by its first value, as on the pages.
-  const query = querySchema.safeParse(Object.fromEntries([...params.keys()].map((key) => [key, params.get(key)])));
+  const keys = [...params.keys()].filter((key) => key !== "workspace");
+  const query = querySchema.safeParse(Object.fromEntries(keys.map((key) => [key, params.get(key)])));
   if (!query.success) return refuse("Invalid export options.", 400);
   try {
     return await answer(query.data.report, Promise.resolve(query.data), request);
   } catch (err) {
     if (sanitizeError(err).pgCode !== QUERY_CANCELED) throw err;
-    // Answered here, so Next never reports it: log the line it would have.
-    const sent = { path: request.nextUrl.pathname, method: request.method, headers: Object.fromEntries(request.headers) };
-    await reportRequestError(err, sent, { routePath: "/(app)/reports/export", routeType: "route" });
+    await reportAnsweredError(err, request, "/(app)/reports/export");
     return refuse("The export took too long. Choose a shorter date range or add filters.", 503);
   }
 }

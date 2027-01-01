@@ -115,13 +115,16 @@ test("a settings page left open saves and removes nothing after switching worksp
 
   await page.getByLabel("Default hourly rate").fill("50");
   await page.getByRole("button", { name: "Save rate" }).click();
-  await expect(page.getByTestId("form-error")).toHaveText("You're now in Other Studio, so this rate wasn't saved. Reload the page to see that workspace's rates.");
+  // The check every write makes answers before the rate form's own (CLK-379).
+  const elsewhere = `nothing was saved: this page shows ${workspace.name}, but you are now in another workspace.`;
+  await expect(page.getByTestId("form-error")).toContainText(`Couldn't save the rate, ${elsewhere}`);
+  await expect(page.getByLabel("Default hourly rate")).toHaveValue("50");
   await expect(page.getByTestId("settings-workspace-name")).toHaveText(workspace.name);
 
   await page.getByRole("button", { name: "Remove 40.00" }).click();
   const dialog = page.getByRole("dialog", { name: "Remove this rate?" });
   await dialog.getByRole("button", { name: "Remove rate" }).click();
-  await expect(dialog).toContainText("This rate was changed. Reload.");
+  await expect(dialog).toContainText(`Couldn't remove the rate, ${elsewhere}`);
   const rows = await db`select workspace_id, rate_minor, replaced_at from billable_rates where workspace_id in (${workspace.id}, ${other!.id})`;
   expect([...rows]).toEqual([{ workspace_id: workspace.id, rate_minor: 4000, replaced_at: null }]);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CURRENCIES, currencyDigits, MAX_RATE_MINOR, minorToDecimal, parseMoney } from ".";
+import { amountText, CURRENCIES, currencyDigits, formatMoney, MAX_RATE_MINOR, minorToDecimal, parseMoney } from ".";
 
 const minor = (text: string, currency = "USD") => {
   const parsed = parseMoney(text, currency);
@@ -76,4 +76,29 @@ it.each([
   ["KWD", "Enter a number like 50 or 50.125."],
 ])("the hint for unreadable text fits %s", (currency, hint) => {
   expect(minor("abc", currency)).toBe(hint);
+});
+
+// The space after a code is a no-break one.
+it.each([
+  [123_450, "USD", "$1,234.50"],
+  [5000, "JPY", "¥5,000"],
+  [1250, "KWD", "KWD\u00a01.250"],
+  // ICU has no decimals for the forint, and the app has two.
+  [123_450, "HUF", "HUF\u00a01,234.50"],
+  [0, "USD", "$0.00"],
+  [999_000_000_000, "KWD", "KWD\u00a0999,000,000.000"],
+  // As a float this would end in .90 or .92.
+  [Number.MAX_SAFE_INTEGER, "USD", "$90,071,992,547,409.91"],
+])("writes %i minor units of %s as %j", (amount, currency, text) => {
+  expect(formatMoney(amount, currency)).toBe(text);
+});
+
+it.each([
+  ["all of it has no rate", 3600, { minor: 0, unpricedSeconds: 3600 }, "—"],
+  ["part of it has no rate", 3600, { minor: 5000, unpricedSeconds: 600 }, "$50.00"],
+  ["part of it has no rate and the rest a rate of 0", 3600, { minor: 0, unpricedSeconds: 600 }, "$0.00"],
+  ["its rate is 0", 3600, { minor: 0, unpricedSeconds: 0 }, "$0.00"],
+  ["nothing is billable", 0, { minor: 0, unpricedSeconds: 0 }, "$0.00"],
+])("a row's amount when %s", (_, billableSeconds, amount, text) => {
+  expect(amountText({ billableSeconds, amount }, "USD")).toBe(text);
 });

@@ -50,7 +50,8 @@ describe("stopAndCheck", () => {
     for (const answer of [notFound, changed, missing]) {
       answer();
       vi.mocked(findMyTimerAction).mockResolvedValue(place);
-      expect(await stop()).toEqual({ ok: false, code: "not_found", error: "This timer was already stopped, maybe in another tab." });
+      // `stale` goes with the one answer that says the session has left the page's workspace: no re-read then.
+      expect(await stop()).toEqual({ ok: false, code: "not_found", error: "This timer was already stopped, maybe in another tab.", ...(answer === changed && { stale: true }) });
     }
   });
 
