@@ -42,13 +42,18 @@ function Exit({ member, asks }: { member: MemberRow; asks: MemberAsks }) {
   );
 }
 
+// Narrow: the name and the address take the row's width, and the role and the menu sit on a line under them. From 480px
+// all of it is one line. The document order is the order on screen in both.
+const ROW =
+  "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 text-sm [grid-template-areas:'avatar_who_who'_'._role_exit'] @[480px]:grid-cols-[auto_minmax(0,1fr)_auto_auto] @[480px]:[grid-template-areas:'avatar_who_role_exit'] @[640px]:gap-x-4 @[640px]:px-4";
+
 function Row({ member, asks }: { member: MemberRow; asks: MemberAsks }) {
   return (
-    <li data-testid="member-row" data-item-id={member.userId} className="flex items-center gap-x-2 px-3 py-2 text-sm @[640px]:gap-x-4 @[640px]:px-4">
-      <Avatar aria-hidden>
+    <li data-testid="member-row" data-item-id={member.userId} className={ROW}>
+      <Avatar aria-hidden className="[grid-area:avatar]">
         <AvatarFallback className="text-xs font-medium">{member.initials}</AvatarFallback>
       </Avatar>
-      <div className="flex min-w-0 flex-1 flex-col @[820px]:grid @[820px]:grid-cols-2 @[820px]:items-center @[820px]:gap-4">
+      <div className="flex min-w-0 flex-col [grid-area:who] @[820px]:grid @[820px]:grid-cols-2 @[820px]:items-center @[820px]:gap-4">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 font-medium">
           <span className="min-w-0 break-words">
             {member.name}
@@ -59,10 +64,10 @@ function Row({ member, asks }: { member: MemberRow; asks: MemberAsks }) {
           {member.email}
         </span>
       </div>
-      <div className="w-24 shrink-0 @[640px]:w-36">
+      <div className="w-24 [grid-area:role] @[640px]:w-36">
         <RoleControl member={member} onPick={(role, focus) => asks.role(member, role, focus)} />
       </div>
-      <div className="flex w-8 shrink-0 justify-end @[640px]:w-32">
+      <div className="flex w-8 justify-end justify-self-end [grid-area:exit] @[640px]:w-32">
         <Exit member={member} asks={asks} />
       </div>
     </li>

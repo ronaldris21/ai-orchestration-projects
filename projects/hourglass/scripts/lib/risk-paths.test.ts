@@ -11,7 +11,6 @@ const PENDING: Record<string, string> = {
   ".github/": "CLK-251",
   "ai-setup/bin/ai-merge": "CLK-241",
   "ai-setup/bin/ai-ci-record": "CLK-244",
-  "src/app/api/billing/": "CLK-457",
 };
 
 /** Beside a listed file, and not listed: a normal review and CI catch an average mistake here. A folder ends in `/`. */
