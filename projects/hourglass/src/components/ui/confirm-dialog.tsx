@@ -69,6 +69,24 @@ function Answers({ shown, running, onCancel, onAnswer, cancelRef, confirmRef }: 
   );
 }
 
+function Question({ shown }: { shown: ConfirmRequest | null }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Clear of the close button in the corner, which a title of one long word would run under. */}
+      <DialogTitle className="pr-8">{shown?.title}</DialogTitle>
+      {shown?.description && <DialogPrimitive.Description className="text-sm text-muted-foreground">{shown.description}</DialogPrimitive.Description>}
+    </div>
+  );
+}
+
+/** Once nothing is left to confirm, the button that was pressed is gone, which would leave focus on the page. */
+function useFocusWhenSpent(shown: ConfirmRequest | null, pending: boolean, cancel: React.RefObject<HTMLButtonElement | null>) {
+  const spent = shown?.confirmLabel === null;
+  useEffect(() => {
+    if (spent && !pending) cancel.current?.focus();
+  }, [spent, pending, cancel]);
+}
+
 /** Asks before an action that is hard to take back. Focus starts on Cancel unless asked otherwise; Esc and the backdrop cancel. */
 export function ConfirmDialog({ request, onClose, returnFocus }: Props) {
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -79,11 +97,7 @@ export function ConfirmDialog({ request, onClose, returnFocus }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [answered, setAnswered] = useState<Answer>("confirm");
-  // The button that was pressed may be gone, which would leave focus on the page.
-  const spent = shown?.confirmLabel === null;
-  useEffect(() => {
-    if (spent && !pending) cancelRef.current?.focus();
-  }, [spent, pending]);
+  useFocusWhenSpent(shown, pending, cancelRef);
 
   function close() {
     if (pending) return;
@@ -108,11 +122,7 @@ export function ConfirmDialog({ request, onClose, returnFocus }: Props) {
   return (
     <Dialog open={request !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent className="max-w-sm wrap-anywhere has-data-alternative:max-w-md" initialFocus={shown?.focusConfirm ? confirmRef : cancelRef} finalFocus={returnFocus} aria-busy={pending || undefined}>
-        <div className="flex flex-col gap-2">
-          {/* Clear of the close button in the corner, which a title of one long word would run under. */}
-          <DialogTitle className="pr-8">{shown?.title}</DialogTitle>
-          {shown?.description && <DialogPrimitive.Description className="text-sm text-muted-foreground">{shown.description}</DialogPrimitive.Description>}
-        </div>
+        <Question shown={shown} />
         <FormError message={error} testId={shown?.errorTestId} />
         <Answers shown={shown} running={pending ? answered : null} onCancel={close} onAnswer={answer} cancelRef={cancelRef} confirmRef={confirmRef} />
       </DialogContent>
