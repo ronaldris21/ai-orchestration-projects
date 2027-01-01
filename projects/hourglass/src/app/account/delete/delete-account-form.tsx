@@ -29,7 +29,7 @@ export function DeleteAccountForm({ blocked, children }: { blocked: React.ReactN
   if (blocked) {
     return (
       <>
-        <div ref={refusal} tabIndex={-1} data-testid="deletion-refused" className="outline-none empty:hidden">
+        <div ref={refusal} tabIndex={-1} data-testid="deletion-refused" className="rounded-md outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-ring">
           <FormError message={state?.error} />
         </div>
         {blocked}
