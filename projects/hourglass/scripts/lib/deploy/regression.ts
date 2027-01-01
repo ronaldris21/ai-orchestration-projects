@@ -1,5 +1,6 @@
 // The deploy's regression gate: the full e2e suite against the release image in a throwaway container on a throwaway
-// `ci_*` database, before anything shared is touched. The app logs in as the run's restricted role. A red, refused or stopped run throws before the `test` step.
+// `ci_*` database, before anything shared is touched. The app logs in as the run's restricted role. A red, refused or
+// stopped run throws before the `test` step.
 import { mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
@@ -120,7 +121,8 @@ const exhaustedBy = (e: unknown) => (e as { code?: string } | null)?.code === "5
 const stamp = (sha: string) => `${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-${sha.slice(0, 12)}`;
 
 const DEFAULT_DEPS = {
-  run, inRecovery, createDb: createThrowawayDb, migrate: runMigrations, createRole: createRunRole, startApp: startThrowawayApp, waitHealthy, roleProblem: serverRoleProblem,
+  run, inRecovery, createDb: createThrowawayDb, migrate: runMigrations, startApp: startThrowawayApp, waitHealthy,
+  createRole: createRunRole, roleProblem: serverRoleProblem,
   testingUrl: () => envUrl("testing"), user: (): { uid: number; username: string } => userInfo(), env: process.env as Env,
   sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
 };
