@@ -176,7 +176,8 @@ describe("amounts add up", () => {
       for (let i = 0; i < 130; i++) {
         const projectId = i < 60 ? web : i < 110 ? brand : unpriced;
         const at = new Date(Date.parse("2026-02-10T08:00:00Z") + i * 6 * 3_600_000);
-        const [seconds, billable] = [601 + i * 37, i % 7 !== 0];
+        // Lengths whose rounding doesn't cancel out: rounded after the sum, both priced projects would be off.
+        const [seconds, billable] = [601 + i * 36, i % 7 !== 0];
         const id = await entry({ at: at.toISOString(), seconds, billable, projectId, userId: i % 2 ? people.member : people.owner, description: `task ${i}` });
         if (i % 3 === 0) await tag(id, design!);
         if (i % 6 === 0) await tag(id, calls!);
