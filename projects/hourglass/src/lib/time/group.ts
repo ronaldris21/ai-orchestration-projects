@@ -2,7 +2,7 @@
  * Group time entries into weeks and days in the user's time zone. Pure.
  */
 import { sumDurations } from "./duration";
-import { addDays, localDate, startOfLocalDay, startOfWeekDate, type WeekStart } from "./zone";
+import { addDays, localDate, startOfLocalDay, startOfWeekDate, type WeekStart } from "../dates/zone";
 
 /** The fields grouping needs. `T` can carry any extra fields (id, description, …). */
 export type GroupableEntry = {

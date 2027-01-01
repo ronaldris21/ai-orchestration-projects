@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldError, Input } from "@/components/ui/input";
-import { isCivilDate } from "@/lib/reports/summary-url";
+import { isCivilDate } from "@/lib/dates";
 
 export type TypedDatesProps = {
   /** One field for a day, two for a range. */

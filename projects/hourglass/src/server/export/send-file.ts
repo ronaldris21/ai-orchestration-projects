@@ -1,7 +1,7 @@
 import "server-only";
 // Makes a CSV file and sends it in pieces, at the reader's pace (CLK-437). Both download routes answer through here. The
 // file is whole, and its database work over, before the first byte is sent; each piece is let go once it is sent.
-import { CSV_START, csvLine } from "@/lib/reports/csv";
+import { CSV_START, csvLine } from "@/lib/csv";
 
 type Row = readonly string[];
 /** Adds rows to the file. Throws, which ends the making, once the file is too large or nobody waits for it any more. */
