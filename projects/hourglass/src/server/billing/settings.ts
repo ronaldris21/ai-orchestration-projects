@@ -16,6 +16,8 @@ type Options = {
 };
 type StripeSetting = "STRIPE_SECRET_KEY" | "STRIPE_WEBHOOK_SECRET" | "STRIPE_PRICES";
 
+const valueOf = (env: Env, name: string): string => env[name]?.trim() ?? "";
+
 const PRICE_ID = /^price_[A-Za-z0-9]+$/;
 
 /** `a=<id>|<older id>,b=<id>`. null: a key is missing, unknown or repeated, or an id is wrong or used twice. */
@@ -31,7 +33,7 @@ function readPrices(value: string, keys: readonly string[]): Record<string, stri
 }
 
 function stripeSettings(env: Env, o: Options): BillingSettings {
-  const value = (name: StripeSetting) => env[name]?.trim() ?? "";
+  const value = (name: StripeSetting) => valueOf(env, name);
   const rules: Record<StripeSetting, { valid: (v: string) => boolean; must: string }> = {
     STRIPE_SECRET_KEY: {
       valid: (v) => (o.live ? /^[sr]k_live_\w+$/ : /^[sr]k_test_\w+$/).test(v),
@@ -59,18 +61,22 @@ function isInstant(value: string): boolean {
   return !Number.isNaN(time) && new Date(time).toISOString() === value.replace("Z", ".000Z");
 }
 
+function fakeSettings(env: Env, o: Options): BillingSettings {
+  if (!o.fakeAllowed) throw new Error("BILLING_PROVIDER=fake is not allowed in this environment: anyone could take a plan without paying.");
+  const startsAt = valueOf(env, "BILLING_FAKE_STARTS_AT");
+  if (startsAt === "") return { provider: "fake", startsAt: null };
+  if (!isInstant(startsAt)) throw new Error("BILLING_FAKE_STARTS_AT must be an instant like 2031-01-31T00:00:00Z.");
+  return { provider: "fake", startsAt };
+}
+
 /**
  * Throws an Error that names settings, never values. Empty counts as unset. The deploy rehearsal runs on a copy of
  * real data, so it gets no provider whatever the caller says.
  */
 export function readBillingSettings(env: Env, o: Options): BillingSettings {
-  const provider = env.BILLING_PROVIDER?.trim() ?? "";
+  const provider = valueOf(env, "BILLING_PROVIDER");
   if (provider === "") return { provider: "off" };
   if (provider !== "fake" && provider !== "stripe") throw new Error("BILLING_PROVIDER must be fake or stripe, or unset to turn billing off.");
   if (env.APP_ENV === "rehearsal") throw new Error("BILLING_PROVIDER must be unset in the deploy rehearsal.");
-  if (provider === "stripe") return stripeSettings(env, o);
-  if (!o.fakeAllowed) throw new Error("BILLING_PROVIDER=fake is not allowed in this environment: anyone could take a plan without paying.");
-  const startsAt = env.BILLING_FAKE_STARTS_AT?.trim() || null;
-  if (startsAt !== null && !isInstant(startsAt)) throw new Error("BILLING_FAKE_STARTS_AT must be an instant like 2031-01-31T00:00:00Z.");
-  return { provider: "fake", startsAt };
+  return provider === "stripe" ? stripeSettings(env, o) : fakeSettings(env, o);
 }
