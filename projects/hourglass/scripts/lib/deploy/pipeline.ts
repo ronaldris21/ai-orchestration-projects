@@ -16,7 +16,7 @@
 // A deploy also needs the deploy test chain to have passed on its tree (../deploy-tests-gate.ts). That gate runs before
 // the lock, so it never holds up a rollback.
 //
-// The pipeline migrates by calling runMigrations directly, after the backup and the rehearsal. It does not go through
+// The pipeline migrates by calling migrateDatabase directly (migrations, then the app role's grants), after the backup and the rehearsal. It does not go through
 // `pnpm db:migrate` and does not set HOURGLASS_DEPLOY.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
@@ -38,11 +38,12 @@ import {
   backfillRerunProblems,
   pendingMigrations,
   restoreIntoTesting,
-  runMigrations,
+  migrateRehearsalCopy,
   sweepRehearsalDbs,
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
+import { migrateDatabase } from "../db";
 import { applyLiveMemory } from "./db-container";
 import { assertDbTarget } from "../../../src/db/target-guard";
 import { TESTING_SERVER_DB } from "../db-targets";
@@ -402,13 +403,13 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
       await step("test", async () => {
         assertDbTarget(testEnv.dbUrl, TESTING_SERVER_DB);
         if (testApp.kind === "compose") log(await applyLiveMemory(composeArgs(testApp), "db-test", log));
-        const { applied } = await runMigrations(testEnv.dbUrl, { migrationsFolder: migrations, ...migrationLog });
+        const { applied } = await migrateDatabase(testEnv.dbUrl, { migrationsFolder: migrations, ...migrationLog });
         await guard.checkpoint();
         testSwapStarted = true; // from here a failure (e.g. the smoke) swaps the testing app back, like production
         await swapApp(testApp, sha, prefix);
         await waitHealthyAll(testApp, sha);
         await smokeTest(publicUrlOf(testApp), testApp.env, smokeSha, prefix, src);
-        return `testing migrated (+${applied}), ${testApp.name} on ${imageRef(sha)}, smoke passed on ${publicUrlOf(testApp)}`;
+        return `testing migrated (+${applied}), app role matches its map, ${testApp.name} on ${imageRef(sha)}, smoke passed on ${publicUrlOf(testApp)}`;
       });
     }
 
@@ -437,9 +438,8 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
           for (const f of pruned) rmSync(join(prod.backupsDir, f));
           if (pruned.length) log(`backup verified; pruned ${pruned.length} old backup(s), keeping the newest 10`);
           const pending = await pendingMigrations(db.url, migrations);
-          const { applied } = await runMigrations(db.url, { migrationsFolder: migrations, ...migrationLog });
-          const again = await runMigrations(db.url, { migrationsFolder: migrations });
-          if (again.applied !== 0) throw new Error(`migrations are not idempotent: a second run applied ${again.applied}`);
+          const { applied, again } = await migrateRehearsalCopy(db.url, migrations, migrationLog);
+          if (again !== 0) throw new Error(`migrations are not idempotent: a second run applied ${again}`);
           const state = await migrationState(db.url, migrations);
           if (state.recorded < state.inJournal) throw new Error(`only ${state.recorded} of ${state.inJournal} migrations recorded`);
           const problems = dataLossProblems(restored, await tableCounts(db.url));
@@ -463,7 +463,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
         // A migration can't be killed, and a stop doesn't interrupt the runner's lock-timeout retries: it waits for the
         // current attempt to finish (commit or roll back; a concurrent build runs outside a transaction).
         await slow("migrate", prod.db.url);
-        const { applied } = await runMigrations(prod.db.url, { migrationsFolder: migrations, ...migrationLog });
+        const { applied } = await migrateDatabase(prod.db.url, { migrationsFolder: migrations, ...migrationLog });
         // The last point of no return: nothing swaps once the run is stopped or the lock is gone.
         await guard.checkpoint();
         log(`swapping ${prod.app.name}`);
@@ -474,7 +474,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
         log("smoke-testing");
         await slow("smoke");
         await smokeTest(publicUrlOf(prod.app), prod.app.env, smokeSha, prefix, src);
-        return `${prod.label} migrated (+${applied}), ${prod.app.name} on ${imageRef(sha)}, smoke passed on ${publicUrlOf(prod.app)}`;
+        return `${prod.label} migrated (+${applied}), app role matches its map, ${prod.app.name} on ${imageRef(sha)}, smoke passed on ${publicUrlOf(prod.app)}`;
       });
     }
   } catch (err) {

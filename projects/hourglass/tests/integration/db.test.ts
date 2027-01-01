@@ -4,6 +4,7 @@ import postgres from "postgres";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { appMeta } from "@/db/schema";
 import { checkHealth } from "@/server/health";
+import { createMigratedThrowawayDb } from "../../scripts/lib/db";
 
 const url = inject("databaseUrl");
 const sql = postgres(url, { max: 2, onnotice: () => {} });
@@ -26,6 +27,22 @@ describe("throwaway database", () => {
     const rows = await db.select().from(appMeta).where(eq(appMeta.key, "it-check"));
     expect(rows).toEqual([{ key: "it-check", value: "1" }]);
   });
+});
+
+describe("a migrated throwaway database's own login role (CLK-85)", () => {
+  it("connects as <database>_app, and drop() removes the role with the database", async () => {
+    const made = await createMigratedThrowawayDb("ci");
+    const left = () => sql`select (select count(*)::int from pg_database where datname = ${made.name}) as dbs, (select count(*)::int from pg_roles where rolname = ${made.appRole}) as roles`;
+    const app = postgres(made.appUrl, { max: 1, onnotice: () => {} });
+    try {
+      expect(await app`select current_user::text as who, session_user::text as login`).toEqual([{ who: `${made.name}_app`, login: `${made.name}_app` }]);
+      expect(await left()).toEqual([{ dbs: 1, roles: 1 }]);
+    } finally {
+      await app.end();
+      await made.drop();
+    }
+    expect(await left()).toEqual([{ dbs: 0, roles: 0 }]);
+  }, 225_000);
 });
 
 describe("GET /api/health against a real database", () => {
