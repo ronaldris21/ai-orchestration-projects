@@ -59,7 +59,7 @@ wt_norm='(.tool_input.command // "" | explode - [34,39,92])'
 rest=$(say "$input" | jq -rs 'def text: tostring | if endswith("\n") then explode | until(.[-1] != 10; .[:-1]) | implode else . end;
   def line: text | gsub("\n"; "\u001f");
   if length == 1 then .[0] else error("not one call") end | .tool_input as $i |
-  (.tool_name | if type == "string" and test("^[!-~]+$") and (endswith("\n") | not) then . else error("no tool name") end),
+  (.tool_name | if type == "string" and . != "" and (test("[^!-~]") | not) then . else error("no tool name") end),
   (if '"$wt_norm"' | implode | contains("worktree") then 1 else 0 end), (.cwd // "" | line), ($i.glob // "" | line),
   ((if .tool_name == "Bash" then $i.command elif .tool_name == "Grep" then $i.path else $i.file_path // $i.notebook_path end) // "" | text + ".")') &&
   [[ "$rest" == *. ]] || {

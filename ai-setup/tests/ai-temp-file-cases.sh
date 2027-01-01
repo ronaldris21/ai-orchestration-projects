@@ -137,6 +137,7 @@ both deny "a call that is not JSON" "cannot read this tool call" 'worktree add {
 both deny "an empty call" "cannot read this tool call" ''
 both deny "two calls in one" "cannot read this tool call" "$ls_call$read_call"
 both deny "a call without a tool" "cannot read this tool call" '{"tool_input":{"command":"ls"}}'
+both deny "a tool name of two lines" "cannot read this tool call" "$(call $'Read\nx' file_path=/x/a.ts)"
 
 # ---- 5. Its cost: processes, never time
 mkdir "$tmp/count"
