@@ -146,6 +146,18 @@ k=$tmp/kick-remote; git init -q "$k"; git init -q --bare "$tmp/remote.git"; git 
 if kickoff "$k" && for x in main dev testing; do git -C "$tmp/remote.git" rev-parse -q --verify "$x" >/dev/null || exit 1; done; then
   ok "with a remote, the three branches are pushed"; else bad "remote: $(cat "$tmp/kickoff.out")"; fi
 
+# Where a team already works (there is a dev), kickoff commits and pushes nothing: the files go through a PR into dev.
+k=$tmp/kick-team; git init -q "$k"; git -C "$k" symbolic-ref HEAD refs/heads/main; git -C "$k" commit -q --allow-empty -m one
+git init -q --bare "$tmp/team.git"; git -C "$k" remote add origin "$tmp/team.git"; git -C "$k" push -q origin main main:dev
+one=$(git -C "$k" rev-parse main)
+for where in "only on origin" "here and on origin"; do
+  [ "$where" = "only on origin" ] || git -C "$k" branch dev
+  if kickoff "$k" && [ "$(git -C "$k" rev-parse main)" = "$one" ] && [ "$(git -C "$tmp/team.git" rev-parse main)" = "$one" ] &&
+     [ "$(git -C "$tmp/team.git" rev-parse dev)" = "$one" ] && grep -q 'PR into dev' "$tmp/kickoff.out"; then
+    ok "dev $where: nothing committed or pushed, and the step says what to do instead"
+  else bad "dev $where: main $(git -C "$k" log --oneline -1 main): $(tail -5 "$tmp/kickoff.out")"; fi
+done
+
 # Without treehouse the step says why there is no treehouse.toml, and the rest still runs.
 rm "$HOME/.local/bin/treehouse"
 k=$tmp/kick-bare; git init -q "$k"
