@@ -11,7 +11,6 @@ const PENDING: Record<string, string> = {
   ".github/": "CLK-251",
   "ai-setup/bin/ai-merge": "CLK-241",
   "ai-setup/bin/ai-ci-record": "CLK-244",
-  "src/server/plan.ts": "CLK-456",
   "src/app/api/billing/": "CLK-457",
 };
 
