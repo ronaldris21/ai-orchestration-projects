@@ -264,6 +264,10 @@ file .ai-setup/config.json '{}'
 run --dry-run 1; has "a checkout without the key uses the base branch's" "$out" "kind=stills"
 G commit -qam noevidence; G push -q origin dev; G fetch -q origin
 run --dry-run 1; has "no evidence key: kind none" "$out" "kind=none"
+rm "$repo/$p/.ai-setup/runs/ci-sha/$h1c.json"; run --dry-run 1; has "without pipelineCommand the message is as before" "$err" "run pnpm pipeline ci on"
+file .ai-setup/config.json '{"pipelineCommand":"make pipe"}'
+run --dry-run 1; has "a missing CI record: names the project's pipeline command" "$err" "run make pipe ci on"
+record "$h1c"
 file .ai-setup/config.json '{"evidence":{"ui":["src/"]}}'
 run --dry-run 1; eq "incomplete evidence config: exit 1" "$rc" 1
 

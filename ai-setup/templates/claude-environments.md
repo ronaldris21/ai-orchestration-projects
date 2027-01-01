@@ -1,6 +1,6 @@
 ## Environments
-| env | branch | app | database | env file |
+| env | branch | runs at | data | env file |
 |---|---|---|---|---|
-| development | `dev` | <port> | <port> | `.env.development` |
-| testing | `testing` | <port> | <port> | `.env.testing` |
-| production | `main` | <port> | <port> | `.env.production` |
+| development | `dev` | <address or command> | <where, or none> | `.env.development` |
+| testing | `testing` | <address or command> | <where, or none> | `.env.testing` |
+| production | `main` | <address or command> | <where, or none> | `.env.production` |

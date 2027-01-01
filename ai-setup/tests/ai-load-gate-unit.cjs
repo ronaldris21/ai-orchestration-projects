@@ -118,6 +118,9 @@ t("config: null maxLoadAvg is the default, no warning", c.maxLoadAvg === null &&
 c = cfgOf({ loadGateExempt: ["scripts/ci\\.sh", "("] });
 t("config: a bad regex is skipped with a warning", c.exempt.length === 1 && c.warnings.length === 1 && c.exempt[0].test("x scripts/ci.sh"), c);
 t("config: loadGateExempt replaces the default", !c.exempt.some((r) => r.test("node scripts/pipeline.ts ci")));
+t("config: no pipelineCommand leaves the messages as they were", c.pipeline === "pnpm pipeline", c);
+t("config: pipelineCommand is read", cfgOf({ pipelineCommand: "make pipe" }).pipeline === "make pipe");
+t("config: a pipelineCommand that is no text is ignored", cfgOf({ pipelineCommand: 3 }).pipeline === "pnpm pipeline");
 c = cfgOf("{not json");
 t("config: invalid JSON gives defaults and a warning", c.maxLoadAvg === null && c.exempt.length === 1 && c.warnings.length === 1, c);
 c = core.readConfig(path.join(tmp, "nowhere"));
@@ -141,6 +144,8 @@ const gio = (o) => ({
   table: () => new Map([[9, { ppid: 1, command: "/bin/zsh -c vitest run" }]]), readHost: () => ({ disabled: false, maxLoadAvg: null, warnings: [] }),
   readConfig: () => ({ maxLoadAvg: null, exempt: re, warnings: [] }), ...o,
 });
+m = core.gate(gio({ loadavg: () => [1e6, 0, 0], readConfig: () => ({ maxLoadAvg: null, exempt: [], warnings: [], pipeline: "make pipe" }) })).message;
+t("the load refusal names the project's pipeline command", m.includes("`make pipe ci`") && !m.includes("pnpm pipeline"), m);
 let g = core.gate(gio({}));
 t("gate: over the threshold with no CI ancestor denies", g.action === "deny" && g.event.event === "deny" && g.event.runner === "vitest", g);
 g = core.gate(gio({ argv: ["node", "/n/other/bin.js"] }));
@@ -208,6 +213,8 @@ const both = core.gate(gio({ table: () => null }));
 t("unreadable table over the load limit warns once", (both.warning || "").match(/process table/g)?.length === 1, both);
 
 // runningCi
+m = core.gate(gio({ loadavg: () => [1, 0, 0], table: () => procs([9, 1, "0:01", "/bin/zsh -c vitest run"], ...ciRows()), readConfig: () => ({ maxLoadAvg: null, exempt: re, warnings: [], pipeline: "make pipe" }) })).message;
+t("the refusal while a CI runs names it too", m.includes("queue make pipe ci") && !m.includes("pnpm pipeline"), m);
 let ci = core.runningCi(procs(...ciRows()));
 t("runningCi: a CI with a running stage", same(ci, { pid: 8369, up: "12:31", stage: "test:e2e", stageUp: "01:10" }), ci);
 for (const sub of deploys) {

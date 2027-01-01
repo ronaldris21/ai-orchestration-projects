@@ -106,7 +106,8 @@ function readConfig(cwd) {
     if (Array.isArray(cfg.loadGateExempt) && cfg.loadGateExempt.every((s) => typeof s === "string")) sources = cfg.loadGateExempt;
     else warnings.push("loadGateExempt is not an array of strings; using the default");
   }
-  return { maxLoadAvg, exempt: compile(sources, warnings), warnings };
+  const pipeline = typeof cfg.pipelineCommand === "string" && cfg.pipelineCommand ? cfg.pipelineCommand : "pnpm pipeline";
+  return { maxLoadAvg, exempt: compile(sources, warnings), warnings, pipeline };
 }
 
 function readHostConfig(stateDir) {
@@ -198,26 +199,26 @@ function holdingCi(table, ppid, nodePaths, warnings) {
   return own === false ? runningCi(table, nodePaths) : null;
 }
 
-function ciMessage({ runner, ci }) {
+function ciMessage({ runner, ci, pipeline = "pnpm pipeline" }) {
   return `ai-load-gate: refused ${runner} run: a full CI is running (pid ${ci.pid}, up ${ci.up} including its queue time, `
     + `now in ${ci.stage} for ${ci.stageUp}). This is not a test result. `
     + 'Wait with "$AI_SETUP_ROOT/bin/ai-load-gate" --wait (Bash timeout 600000), then run it again. '
-    + "Or run one unit file (vitest run --project unit <file>), or queue pnpm pipeline ci.";
+    + "Or run one unit file (vitest run --project unit <file>), or queue " + `${pipeline} ci.`;
 }
 
-function denyMessage({ runner, load, threshold, cores, source, stateDir }) {
+function denyMessage({ runner, load, threshold, cores, source, stateDir, pipeline = "pnpm pipeline" }) {
   const why = source === "host" ? `from host override ${path.join(stateDir || "", "config.json")}`
     : source === "project" ? "from .ai-setup/config.json" : `2 x ${cores} cores`;
   return `ai-load-gate: refused ${runner} run: 1-min load ${load.toFixed(1)} > maxLoadAvg ${threshold} (${why}). `
     + "Heavy test runs outside the CI slot wait until the host is below the threshold. "
-    + "Run the full suite through the slot with `pnpm pipeline ci` (it queues), "
+    + `Run the full suite through the slot with \`${pipeline} ci\` (it queues), `
     + `or do other work and retry once \`uptime\` shows load <= ${threshold}. Do not retry in a loop.`;
 }
 
 function loadCheck({ host, cfg, load, cores, stateDir, runner }) {
   const { maxLoadAvg, source } = resolveLimit(host, cfg);
   const d = decide({ load, cores, maxLoadAvg });
-  const message = d.verdict === "deny" ? denyMessage({ runner, load, threshold: d.threshold, cores, source, stateDir }) : null;
+  const message = d.verdict === "deny" ? denyMessage({ runner, load, threshold: d.threshold, cores, source, stateDir, pipeline: cfg.pipeline }) : null;
   return { threshold: d.threshold, warning: d.warning, source, message };
 }
 
@@ -237,7 +238,7 @@ function gate(io) {
     const light = runner === "vitest" && isSingleUnitFile(io.argv.slice(2), io.cwd, io.isFile);
     const ci = light ? null : holdingCi(readTable(), io.ppid, io.nodePaths, warnings);
     if (ci) {
-      return { action: "deny", message: ciMessage({ runner, ci }), event: { event: "deny", runner, cwd: io.cwd, reason: "ci" } };
+      return { action: "deny", message: ciMessage({ runner, ci, pipeline: cfg.pipeline }), event: { event: "deny", runner, cwd: io.cwd, reason: "ci" } };
     }
     if (runner === "next") return { action: "allow", runner, warning: join() };
     const load = io.loadavg()[0];
@@ -265,7 +266,7 @@ function hostState({ stateDir, cwd }) {
   if (host.disabled) return { message: null, warnings };
   const runner = "heavy test";
   const ci = holdingCi(processTable(), process.ppid, [process.execPath], warnings);
-  if (ci) return { message: ciMessage({ runner, ci }), warnings };
+  if (ci) return { message: ciMessage({ runner, ci, pipeline: cfg.pipeline }), warnings };
   const d = loadCheck({ host, cfg, load: os.loadavg()[0], cores: coreCount(), stateDir, runner });
   if (d.warning) warnings.push(d.warning);
   return { message: d.message, warnings };

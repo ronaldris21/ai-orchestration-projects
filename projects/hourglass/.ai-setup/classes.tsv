@@ -60,6 +60,7 @@ stale-approval	approval-carried-over-changed-patch,binary-change-unreviewed	$AI_
 stale-approval-accepted	guard-scope-follows-cwd	$AI_SETUP_ROOT/bin/_ai-lib.sh ai_review_verdict, called by bin/ai-merge, which judges each PR of a ticket by its own approval and refuses one labelled `blocked` (test: ai-setup/tests/ai-merge-cases.sh)
 stale-base	stale-base-branch,stale-base-merge-conflict,stale-stack-base,wrong-base-ref	bin/ai-fresh-base
 stale-url-read	-	none
+template-assumes-stack	pipeline-command-hard-coded	$AI_SETUP_ROOT/tests/starter-pipeline-cases.sh (templates/ and the team's texts)
 test-weakened	test-bent-to-pass,assertion-removed	bin/ai-test-edits
 ticket-id-in-another-tracker	-	$AI_SETUP_ROOT/bin/ai-next-id (test: ai-setup/tests/ai-next-id-cases.sh)
 tombstone-purge-bypassed	scheduled-purge-scoped-to-workspace,purge-needs-update-grant,purge-stamps-fresh-on-backlog	projects/hourglass/tests/integration/tombstone-purge.test.ts (cross-workspace purge, least-privilege role, lock timeout), projects/hourglass/src/server/tombstone-purge.test.ts (lastDrainedAt on more:true and busy), projects/hourglass/tests/e2e/health.spec.ts

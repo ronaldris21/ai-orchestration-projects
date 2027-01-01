@@ -4,6 +4,11 @@
   "jiraProjectKey": "",
   "maxBuilders": 3,
   "uiScenes": false,
+  "pipelineCommand": "node scripts/pipeline.mjs",
+  "//ciStages": "Yours: the checks that must pass before a merge, in order, as {\"name\": \"test\", \"run\": \"<command>\"}. With none, ci fails.",
+  "ciStages": [],
+  "//requiredTools": "Yours: command-line tools without which nobody can work here. ai-doctor checks them.",
+  "requiredTools": [],
   "stopGate": "",
   "permissionMode": "acceptEdits",
   "ntfyTopic": "",
@@ -11,11 +16,8 @@
   "riskPaths": [
     "migrations/",
     "auth",
-    "deploy"
-  ],
-  "evidence": {
-    "ui": ["src/app/", "src/components/"],
-    "baselines": "tests/e2e/visual/__screenshots__",
-    "interaction": "\\bon[A-Z]\\w*=|\\buse(State|Reducer|Transition|Optimistic|ActionState)\\b|\\brouter\\.(push|replace)\\b|\\banimate-"
-  }
+    "deploy",
+    "scripts/pipeline.mjs",
+    ".ai-setup/config.json"
+  ]
 }
