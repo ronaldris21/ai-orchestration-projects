@@ -22,10 +22,15 @@ Run from the repo root with the project folder as the argument (`projects/<name>
 3. **Config**: set `ticketPrefix`, `stopGate` (the fast checks), `testTargets` (testing and production URLs), `riskPaths`, and `tracker` (`local` until Jira access exists, then `jira` plus `jiraProjectKey`). `uiScenes` is off; turn it on once a web UI has its ui-check.
 4. **Environments**: development, testing and production, each with its own database container that stays running, on project-unique ports. Fill in the port table in the project `CLAUDE.md` and add the persona accounts. Credentials go only in gitignored `.env.<env>` files.
 5. **Pipeline**: `pnpm pipeline ci | preview | deploy | status`, as described in TEAM.md and the orchestrate skill. Deploys back up production and rehearse migrations on a copy of it.
-6. **Plugins** at project scope, so the hooks and playbooks run in every session and subagent. Leave out the lines for a plugin the list shows at project scope already.
+6. **Plugins** at project scope, so the hooks and playbooks run in every session and subagent. List what is there first:
 
    ```bash
    claude plugin list
+   ```
+
+   Then install what that list does not show at project scope:
+
+   ```bash
    claude plugin install ai-setup@ai-setup --scope project
    claude plugin marketplace add cursor/plugins --scope project
    claude plugin install pstack@cursor-plugins --scope project
@@ -41,17 +46,26 @@ Run from the repo root with the project folder as the argument (`projects/<name>
    else echo "treehouse is not installed, so no treehouse.toml was made"; fi
    ```
 
-8. **First commit and branches**. Tickets branch from `dev`, releases go `dev` → `testing` → `main`. Commit whatever else steps 4 and 5 wrote: the last line lists it.
+8. **First commit and branches**. Tickets branch from `dev`, releases go `dev` → `testing` → `main`. The second block commits what is staged plus what steps 2, 6 and 7 wrote, so first list what is there and stage what steps 4 and 5 wrote (never an env file):
 
    ```bash
-   git rev-parse -q --verify HEAD >/dev/null || git symbolic-ref HEAD refs/heads/main
-   for f in projects/<name> .claude/rules .claude/settings.json human-required .ai-slot-include treehouse.toml; do
-     [ ! -e "$f" ] || git add -- "$f"
-   done
-   git diff --cached --quiet || git commit -m "chore: set up ai-setup for <name>"
-   for b in main dev testing; do git show-ref -q --verify "refs/heads/$b" || git branch "$b"; done
-   if git remote get-url origin >/dev/null 2>&1; then git push -u origin main dev testing; fi
-   git status --short
+   git status --short --untracked-files=all
+   ```
+
+   ```bash
+   if git rev-parse -q --verify refs/heads/dev >/dev/null || git rev-parse -q --verify refs/remotes/origin/dev >/dev/null; then
+     echo "dev exists, so nothing is committed here: take these files through a ticket branch and its PR into dev"
+   else
+     git rev-parse -q --verify HEAD >/dev/null || git symbolic-ref HEAD refs/heads/main
+     for f in projects/<name> .claude/rules .claude/settings.json human-required .ai-slot-include treehouse.toml; do
+       [ ! -e "$f" ] || git add -- "$f"
+     done
+     git diff --cached --quiet || git commit -m "chore: set up ai-setup for <name>"
+     for b in main dev testing; do git show-ref -q --verify "refs/heads/$b" || git branch "$b"; done
+   fi
+   if git remote get-url origin >/dev/null 2>&1 && ! git rev-parse -q --verify refs/remotes/origin/dev >/dev/null; then
+     git push -u origin main dev testing
+   fi
    ```
 
 9. **Backlog**: the orchestrator writes the M0 platform tickets itself (scaffold, deploy pipeline, auth), since nothing exists yet for the PM to judge. In parallel, the PM runs `/ai-setup:clone-map` (for a clone) or turns owner requests into M1+ tickets. After kickoff, only the PM creates tickets. Every ticket ID, the orchestrator's M0 tickets included, comes from the first command below: it prints the ID and reserves `<ID>-<slug>.md`, and you write the ticket over that file (`${CLAUDE_PLUGIN_ROOT}/rules/TICKETS.md`). Every log line starts with the UTC time the second one prints.

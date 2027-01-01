@@ -259,8 +259,8 @@ claude plugin disable ai-setup@ai-setup --scope user   # the install for your us
   `Rules and their enforcers` tables appended to it), `.ai-setup/config.json`, `.ai-setup/classes.tsv`, `.ai-setup/personas/` and
   `.gitignore` lines. At the repository root: `.ai-slot-include`, `.claude/rules/<name>-<area>.md`, `human-required/`,
   `treehouse.toml` (when treehouse is installed) and `.claude/settings.json` (plugins installed at project scope). A
-  file that is already there is not overwritten. It then commits these, creates the `main`, `dev` and `testing`
-  branches, and pushes them when there is an `origin` remote.
+  file that is already there is not overwritten. In a repository without a `dev` branch it then commits these, creates
+  the `main`, `dev` and `testing` branches, and pushes them when there is an `origin` remote.
 - Builders create git worktrees, commits and branches.
 
 `templates/claude-settings.json` is an example and is not applied for you. If you copy it, `pnpm`, `git push`, `gh api`
