@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures/csp";
-import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
+import { createMigratedThrowawayDb, type MigratedThrowawayDb } from "../../scripts/lib/db";
 import { forceServerErrors, logProblems, makeCanaries } from "../../scripts/lib/force-error";
 import { CI_E2E_SERVER } from "../../scripts/lib/e2e-server";
 import { type RunningServer, startStandalone } from "../../scripts/lib/server";
@@ -8,12 +8,12 @@ import { type RunningServer, startStandalone } from "../../scripts/lib/server";
 // owns its database and server because it renames tables to make real queries fail.
 test.describe.configure({ mode: "serial" });
 
-let db: ThrowawayDb;
+let db: MigratedThrowawayDb;
 let server: RunningServer;
 
 test.beforeAll(async () => {
   db = await createMigratedThrowawayDb("ci");
-  server = await startStandalone({ databaseUrl: db.url, ...CI_E2E_SERVER, quiet: true });
+  server = await startStandalone({ databaseUrl: db.appUrl, ...CI_E2E_SERVER, quiet: true });
 });
 
 test.afterAll(async () => {

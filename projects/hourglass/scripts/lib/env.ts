@@ -44,7 +44,7 @@ export function loadAppEnv(fallback: AppEnv = "development"): AppEnv {
 
 /**
  * Why `pnpm db:migrate` must not run, or null. Production migrates only inside `pnpm pipeline deploy`, which calls
- * runMigrations itself after the backup and rehearsal. HOURGLASS_DEPLOY=1 is a manual override that nothing sets.
+ * migrateDatabase itself after the backup and rehearsal. HOURGLASS_DEPLOY=1 is a manual override that nothing sets.
  */
 export function migrationBlockedReason(env: AppEnv, vars: Record<string, string | undefined>): string | null {
   if (env === "production" && vars.HOURGLASS_DEPLOY !== "1") {
@@ -60,8 +60,15 @@ export function maskSecrets(text: string, secrets: readonly string[] = knownSecr
   return out;
 }
 
+const registered = new Set<string>();
+/** A secret made at run time (a run role's password): maskSecrets hides it from here on. */
+export function registerSecret(value: string): void {
+  registered.add(value);
+}
+
 let cachedSecrets: string[] | undefined;
-function knownSecrets(): string[] {
+const knownSecrets = (): string[] => [...envSecrets(), ...registered];
+function envSecrets(): string[] {
   if (cachedSecrets) return cachedSecrets;
   const keys = ["POSTGRES_PASSWORD", "BETTER_AUTH_SECRET", "DATABASE_URL"];
   const found = new Set<string>();
