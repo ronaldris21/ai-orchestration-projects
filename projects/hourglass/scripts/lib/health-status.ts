@@ -10,3 +10,6 @@ export function purgeLabel(lastDrainedAt: string | null | undefined, now: Date):
   const seconds = Math.floor(ageMs / 1000);
   return ageMs > RETENTION_BOUND_MS ? `purge=STALE ${seconds}s` : `purge=${seconds}s ago`;
 }
+
+/** The same for deleted workspaces that should be gone (CLK-445). Nothing when there are none or the image does not say. */
+export const overdueLabel = (overdue: number | null | undefined): string => (overdue ? ` workspace-purge=OVERDUE ${overdue}` : "");
