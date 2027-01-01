@@ -11,6 +11,7 @@ import type { NavSection } from "./nav";
 import { SidebarNav } from "./sidebar-nav";
 import { ThemeToggle } from "./theme-toggle";
 import { takeSwitchedFrom, UserMenu, useWatchedSwitch, WorkspaceSwitcher } from "./top-bar-menus";
+import { useMoving } from "./use-moving";
 
 type Ws = { id: string; name: string };
 type Props = {
@@ -61,7 +62,7 @@ function SheetWorkspace({ workspace, workspaces, watched, message }: SheetWorksp
       ) : (
         <>
           <div className="flex [&>span]:px-2 [&>span]:wrap-anywhere [&>span]:whitespace-normal">
-            <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} watched={watched} />
+            <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} from="sheet" watched={watched} />
           </div>
           {watched.pending && (
             <p role="status" className="px-2 text-sm text-muted-foreground">
@@ -104,6 +105,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const watched = useWatchedSwitch();
+  const moving = useMoving(workspace);
   // A failure that found the sheet shut and something else in use: signed on the menu button until the sheet is opened.
   const [missed, setMissed] = useState(false);
   const notice = missed ? watched.error : null;
@@ -125,7 +127,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
   }, [workspace.id]);
 
   return (
-    <div className="flex h-dvh flex-col bg-background">
+    <div data-workspace={workspace.id} data-workspace-name={workspace.name} className="flex h-dvh flex-col bg-background">
       <header data-testid="topbar" className="flex min-h-14 shrink-0 items-center gap-x-1 border-b bg-card px-3 min-[360px]:gap-x-2 max-md:has-[>[data-slot=header-status]:not(:empty)]:flex-wrap sm:px-4">
         <Button
           ref={menuButton}
@@ -157,9 +159,9 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
           {logo}
         </Link>
         <div ref={bar} className="ml-4 hidden min-w-0 items-center gap-2 border-l pl-4 text-sm text-muted-foreground sm:flex">
-          <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} />
+          <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} from="bar" watched={watched} />
         </div>
-        <div data-slot="header-status" className="order-last w-full min-w-0 empty:hidden md:order-none md:ml-4 md:w-auto md:flex-[1_0_auto]">
+        <div data-slot="header-status" inert={moving} className="order-last w-full min-w-0 empty:hidden md:order-none md:ml-4 md:w-auto md:flex-[1_0_auto]">
           {status}
         </div>
         <div className="ml-auto flex h-[calc(3.5rem-1px)] items-center gap-1">
@@ -182,7 +184,8 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
 
         <NavSheet open={mobileOpen} onOpenChange={onSheetOpenChange} logo={logo} nav={nav} workspace={workspace} workspaces={workspaces} watched={watched} onMissed={() => setMissed(true)} />
 
-        <main className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</main>
+        {/* Inert, as the header's status is, while this tab changes workspace: nothing typed or pressed that would vanish. */}
+        <main inert={moving} className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</main>
       </div>
     </div>
   );

@@ -33,7 +33,7 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
       <PickerCatalogProvider {...catalog}>
         <SummaryNav served={params}>
           <div className="flex flex-col gap-3">
-            <SummaryFilters options={options} presets={summaryPresets(zone)} today={localDate(zone.now, fmt.timeZone)} action={<ExportLink report="detailed" query={query} />} />
+            <SummaryFilters options={options} presets={summaryPresets(zone)} today={localDate(zone.now, fmt.timeZone)} action={<ExportLink report="detailed" query={query} workspaceId={ctx.workspace.id} />} />
             <SummaryResults>
               <div className="flex flex-col gap-3">
                 <DetailedTable entries={report.entries} now={zone.now} timeZone={fmt.timeZone} showUser={options.team !== null} filtered={isFiltered(params.filters)} totals={totals} />

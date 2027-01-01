@@ -8,6 +8,7 @@ import { useFormStatus } from "react-dom";
 import { logOut } from "@/app/(auth)/actions";
 import { switchWorkspace } from "@/app/(app)/actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { movingWorkspace } from "@/lib/shown-workspace";
 import { cn } from "@/lib/utils";
 import { menuItem, menuSurface } from "./menu-styles";
 
@@ -68,7 +69,7 @@ export function useWatchedSwitch() {
     // Not a race: nothing this action returns is rendered until the router has its answer.
     const slow = setTimeout(() => setLate(true), ANSWER_MS);
     try {
-      await switchWorkspace(form);
+      await movingWorkspace(() => switchWorkspace(form));
     } catch (err) {
       unstable_rethrow(err);
       switched = null;
@@ -89,10 +90,9 @@ export function useWatchedSwitch() {
   return { action, pending, unconfirmed, error };
 }
 
-/** `waiting` is given where the switch is watched: the chosen item then shows it is working, and no item sends until the answer. */
-function WorkspaceItem({ name, current, waiting }: { name: string; current: boolean; waiting?: boolean }) {
-  const { pending } = useFormStatus();
-  const working = waiting !== undefined && pending;
+/** The chosen item shows that it is working, and no item sends while `waiting` for an answer. */
+function WorkspaceItem({ name, current, waiting }: { name: string; current: boolean; waiting: boolean }) {
+  const { pending: working } = useFormStatus();
   const Icon = working ? LoaderCircle : Check;
   return (
     // aria-disabled, not disabled: the pressed item keeps the focus while it waits and after a failure.
@@ -111,10 +111,10 @@ function WorkspaceItem({ name, current, waiting }: { name: string; current: bool
   );
 }
 
-type SwitcherProps = { workspace: Ws; workspaces: Ws[]; watched?: ReturnType<typeof useWatchedSwitch> };
+type SwitcherProps = { workspace: Ws; workspaces: Ws[]; from: "bar" | "sheet"; watched: ReturnType<typeof useWatchedSwitch> };
 
 /** The workspace name, plus a switcher when the user belongs to more than one workspace. */
-export function WorkspaceSwitcher({ workspace, workspaces, watched }: SwitcherProps) {
+export function WorkspaceSwitcher({ workspace, workspaces, from, watched }: SwitcherProps) {
   if (workspaces.length < 2) {
     return (
       <span data-testid="workspace-name" title={workspace.name} className="truncate font-medium text-foreground">
@@ -134,9 +134,9 @@ export function WorkspaceSwitcher({ workspace, workspaces, watched }: SwitcherPr
       <div className={menuSurface} role="menu" onClick={closeOnLink}>
         <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Workspaces</p>
         {workspaces.map((w) => (
-          <form key={w.id} action={watched?.action ?? switchWorkspace} onSubmit={() => (switched = { from: watched ? "sheet" : "bar", to: w.id })}>
+          <form key={w.id} action={watched.action} onSubmit={() => (switched = { from, to: w.id })}>
             <input type="hidden" name="workspaceId" value={w.id} />
-            <WorkspaceItem name={w.name} current={w.id === workspace.id} waiting={watched?.pending} />
+            <WorkspaceItem name={w.name} current={w.id === workspace.id} waiting={watched.pending} />
           </form>
         ))}
       </div>
