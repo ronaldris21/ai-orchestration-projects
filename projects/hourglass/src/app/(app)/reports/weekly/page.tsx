@@ -13,7 +13,7 @@ import { openWeeklyReport, type ReportSearchParams } from "../open-report";
 export const metadata: Metadata = { title: "Weekly report" };
 
 export default async function Page({ searchParams }: { searchParams: ReportSearchParams }) {
-  const { fmt, asked, input } = await openWeeklyReport(searchParams);
+  const { ctx, fmt, asked, input } = await openWeeklyReport(searchParams);
   const [options, result] = await Promise.all([getReportFilterOptions(), getWeeklyReport(input)]);
   if (!result.ok) throw new Error(`weekly report: ${result.error}`);
   const report = result.value;
@@ -24,7 +24,7 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
     <SummaryUpdatingProvider>
       <WeeklyNav served={params}>
         <div className="flex flex-col gap-3">
-          <WeeklyControls options={options} today={localDate(new Date(), fmt.timeZone)} action={<ExportLink report="weekly" query={serializeWeeklyParams(params)} />} />
+          <WeeklyControls options={options} today={localDate(new Date(), fmt.timeZone)} action={<ExportLink report="weekly" query={serializeWeeklyParams(params)} workspaceId={ctx.workspace.id} />} />
           <SummaryResults>
             <WeeklyGrid report={report} group={params.group} filtered={isFiltered(params.filters)} fmt={fmt} grouping={<WeeklyGrouping canListTeam={options.team !== null} />} />
           </SummaryResults>
