@@ -89,7 +89,7 @@ Rule: a change to rates, the currency or the workspace name is judged by the rol
 
 ## Billing (CLK-456)
 
-Rule: the payment provider is the record. We keep a copy, changed only by what its API answers to us. Nobody loses anything without the provider's word, and no table, log line or error holds a card, an address, a name or an event's content. `src/server/billing/` is the module; `src/server/plan.ts` is the only way to it. No provider is connected yet.
+Rule: the payment provider is the record. We keep a copy, changed only by what its API answers to us. Nobody loses anything without the provider's word, and no table, log line or error holds a card, an address, a name or an event's content. `src/server/billing/` is the module; `src/server/plan.ts` is the only way to it, apart from the webhook route and the health answer. No environment has a provider yet.
 
 | area | threat | control | test |
 |---|---|---|---|
@@ -100,6 +100,14 @@ Rule: the payment provider is the record. We keep a copy, changed only by what i
 | copy | A late answer undoes a newer one | Each question to the provider takes a number first, and an answer is saved only over a lower one | `billing-store.test.ts` "an older ticket arrives last"; "two at once" |
 | copy | A subscription is moved to another workspace | `workspace_id` is never updated | `billing-store.test.ts` "the same subscription with another workspace" |
 | copy | A workspace is deleted, and nobody knows that a card is still charged | The subscription stays, without a workspace | `billing-store.test.ts` "outlives its workspace"; `workspace-purge.test.ts` "is removed with everything in it" |
+| event | Somebody invents an event | The signature is checked over the raw bytes before anything is parsed or stored: 400, no query | `tests/integration/billing-stripe.test.ts` "400, no row and no work for"; `billing-webhook-route.test.ts` "without a query" |
+| event | A real event is repeated, late, or out of order | Its id is the primary key, its content is never used, and the provider is asked what is true now | `billing-inbox.test.ts` "S6", "S7", "S8" |
+| event | A flood of unsigned or huge posts | At most 256 KB are read, one HMAC, no query, one log line a minute | `billing-inbox.test.ts` "1,000 of them"; `billing-webhook-route.test.ts` "the size of a body" |
+| event | A buyer names another workspace | The reference is the random id of a purchase we stored. Anything else is assigned to nobody, logged and counted, and a subscription we have never moves | `billing-inbox.test.ts` "S23" |
+| event | A wrong key, a 404 or an outage ends plans | No answer and "it doesn't exist" leave the copy as it is | `billing-inbox.test.ts` "an active copy stays"; `billing-stripe.test.ts` "a wrong key ends nobody's plan" |
+| event | Two processes handle one event, or one stops in the middle | `skip locked`, a lease of 2 minutes, and a settle that counts only for the last claim | `billing-inbox.test.ts` "S9" |
+| event | The address is called under another host name | The proxy's host check still applies; only the session check lets it through | `tests/unit/billing-webhook-proxy.test.ts` |
+| log | An amount, an address, a key or the provider's words get into a line | Each field has to be a number, an id or a word of ours | `src/lib/error-log.test.ts` "billingLine"; `billing-inbox.test.ts` and `billing-stripe.test.ts` "S27" |
 | tables | Personal data gets into them | There is no column for it | `billing-store.test.ts` "is exactly this" |
 | settings | The test provider gives plans away in production | An allow-list of environments; an unknown one is refused, and the server doesn't start (`src/instrumentation.test.ts`). Compose gives app-prod no billing setting | `src/server/plan.test.ts` "refuses the test provider"; `tests/unit/compose-billing.test.ts` |
 | settings | A test key in production, or a live key elsewhere | The key's prefix is compared with the environment | `src/server/billing/settings.test.ts` "fits only where live is" |

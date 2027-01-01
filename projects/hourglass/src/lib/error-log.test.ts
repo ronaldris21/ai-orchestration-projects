@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  billingLine,
   consoleLine,
   createReportedSet,
   cspViolationKey,
@@ -451,6 +452,33 @@ describe("workspacePurgeLine", () => {
   it("is warn for a lock timeout (55P03), and has no workspace when none was picked yet", () => {
     const lockTimeout = Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" });
     expect(JSON.parse(workspacePurgeLine({ purge: null, err: lockTimeout, ms: 500, now: NOW, app: APP }))).toMatchObject({ level: "warn", workspaceId: null, deleted: null, done: null });
+  });
+});
+
+describe("billingLine", () => {
+  const event = { evt: "billing_synced" as const, provider: "test", eventId: "evt_1", subscriptionId: "sub_1", workspaceId: "3f0c5f0e-5f0e-4f0e-8f0e-3f0c5f0e5f0e", status: "past_due", attempts: 2, ms: 31 };
+
+  it("is ids, counts and our own words", () => {
+    expect(JSON.parse(billingLine({ event, now: NOW, app: APP }))).toEqual({ level: "info", time: NOW.toISOString(), ...event, code: null, step: null, count: null, app: APP });
+  });
+
+  it.each([
+    ["billing_retry", "warn"],
+    ["billing_unsigned", "warn"],
+    ["billing_gave_up", "error"],
+    ["billing_unknown_subscription", "error"],
+    ["billing_unknown_price", "error"],
+    ["billing_failed", "error"],
+  ] as const)("%s is %s", (evt, level) => {
+    expect(JSON.parse(billingLine({ event: { evt }, now: NOW, app: APP }))).toMatchObject({ evt, level, provider: null, eventId: null, workspaceId: null });
+  });
+
+  it("S27: drops a field that isn't in the list, and a value that is no id or word", () => {
+    const text = "No such customer: x@canary.test";
+    const words = { provider: text, eventId: text, subscriptionId: text, workspaceId: text, status: text, code: text, step: text };
+    const more = { amount: 731_731, customerId: "cus_canary" };
+    const line = billingLine({ event: { evt: "billing_retry", ...words, ...more }, now: NOW, app: APP });
+    expect(line).not.toMatch(/canary|731731/);
   });
 });
 

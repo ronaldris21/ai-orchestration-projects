@@ -505,6 +505,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
 {"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
 {"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
+{"level":"info","evt":"billing_synced","time":"…","provider":"stripe","eventId":"<id|null>","subscriptionId":"<id|null>","workspaceId":"<id|null>","status":"active","attempts":1,"code":null,"step":null,"count":null,"ms":210,"app":{…}}
 ```
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
@@ -520,6 +521,8 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   nothing are silent. See "Tombstone purge" below.
 - `workspace_purge` (CLK-444): one line per run of the workspace purge that removed rows or failed (`warn` for a lock timeout,
   `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
+- `billing_*` (CLK-457): ids, counts and our own words. Never an amount, a customer, an address or the provider's text. See
+  "Events from the payment provider" below for what each one means.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
 
@@ -627,13 +630,39 @@ Off everywhere today: no environment sets `BILLING_PROVIDER`, so every workspace
 
 | setting | value |
 |---|---|
-| `BILLING_PROVIDER` | empty (off), `fake` or `stripe`. `fake` is the test provider, allowed only where `APP_ENV` is development, testing, e2e or preview. `stripe` is refused until CLK-462 |
+| `BILLING_PROVIDER` | empty (off), `fake` or `stripe`. `fake` is the test provider, allowed only where `APP_ENV` is development, testing, e2e or preview. Until CLK-458 builds it, it only moves the date below: nobody can pay, no job runs and the webhook address answers 404. `stripe`: see "Turning Stripe on" |
 | `BILLING_FAKE_STARTS_AT` | with `fake`: an instant like `2031-01-31T00:00:00Z`. Workspaces created from then on have to choose a plan. Empty: nobody has to |
 | `STRIPE_SECRET_KEY` | a live key in production, a test key anywhere else |
 | `STRIPE_WEBHOOK_SECRET` | the signing secret of the webhook address |
 | `STRIPE_PRICES` | `team_monthly=<id>,team_yearly=<id>`: every price in `src/config/billing.ts` once. Older ids of a price follow after `\|`; the first is the one we sell |
 
 A missing, wrong or forbidden setting stops the boot with `refusing to start:` and the setting's name, never its value. The deploy's health check then keeps the version that runs. The deploy rehearsal works on a copy of production's data, so it gets no billing setting and refuses one.
+
+### Events from the payment provider (CLK-457)
+
+`POST /api/billing/webhook/<provider>` checks the signature, stores the event's id in `billing_events` and answers. Right after that, and every 30 s in a job of the app process, we ask the provider about the subscription the event names, and only that answer changes our copy. So events may come late, twice or in any order, and deleting one or sending it again is safe.
+
+| answer | why |
+|---|---|
+| 200 | stored, or we had it already |
+| 400 | the signature is missing, wrong or more than 5 minutes old |
+| 404 | billing is off, or another provider is configured |
+| 413 | more than 256 KB |
+| 500 | the database failed, or a signed event has a shape we don't know. The provider sends it again, for days |
+
+| log line | level | what to do |
+|---|---|---|
+| `billing_synced` | info | nothing |
+| `billing_retry` | warn | nothing yet: it is tried again after 1, 5, 15 and 60 minutes, then every 3 hours. `code` says why: `http-401` or `http-403` is the key, `timeout`, `network` and `http-5xx` are the provider, `sqlstate-…` is our database |
+| `billing_gave_up` | error | ten tries failed. Fix what `code` says, then send the event again from the provider's dashboard |
+| `billing_unknown_subscription` | error | **somebody may have paid and has no plan.** `not-found`: the provider doesn't know it, so look at the key and the account first; nobody's plan was changed. `no-reference` or `unknown-reference`: it wasn't bought through our page, or its workspace is gone. Look the subscription up at the provider. Once the cause is fixed, send the event again |
+| `billing_unknown_price` | error | a price is missing in `STRIPE_PRICES`. The customer has the best plan until it is added |
+| `billing_unsigned` | warn | at most one a minute, with the `count` since the last one. Many of them: the signing secret is wrong, or somebody is guessing |
+| `billing_failed` | error | `step` is `receive` (answered 500), `after`, `start`, or the job `inbox` or `numbers`. A job runs again at its next turn |
+
+`GET /api/health` carries `billing`: `provider` (`off` without one), `oldestDueSeconds` (how late the oldest waiting event is, null when none is), and `gaveUpLastDay` and `unassignedLastDay`, the events that ended as `billing_gave_up` and `billing_unknown_subscription`. They are counted once a minute and are null before the first count. They never change the HTTP status, because billing may not restart the app. Nothing alerts on them yet.
+
+An event that came to nothing is opened again when the provider repeats its id. One that was applied is not.
 
 ## Rate limits (CLK-83)
 

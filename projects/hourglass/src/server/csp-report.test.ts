@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createReportState, isProbe, MAX_REPORT_BYTES, parseCspReport, pathTemplate, readBounded, receiveCspReport, type ReportDeps } from "./csp-report";
+import { createReportState, isProbe, MAX_REPORT_BYTES, parseCspReport, pathTemplate, readBounded, readBoundedBytes, receiveCspReport, type ReportDeps } from "./csp-report";
 
 const APP = { version: "abc123", env: "test" };
 const T0 = Date.parse("2026-12-10T10:00:00.000Z");
@@ -85,6 +85,13 @@ describe("readBounded", () => {
     expect(await readBounded(stream("abc"), 3)).toBe("abc");
     expect(await readBounded(stream("abcd"), 3)).toBeNull();
     expect(await readBounded(null, 3)).toBe("");
+  });
+
+  it("keeps bytes as they came, also when they are no text", async () => {
+    const bytes = new Uint8Array([0xff, 0x00, 0xfe]);
+    expect(Buffer.from((await readBoundedBytes(new Response(bytes).body, 3))!).equals(bytes)).toBe(true);
+    expect(await readBoundedBytes(new Response(bytes).body, 2)).toBeNull();
+    expect(await readBoundedBytes(null, 2)).toHaveLength(0);
   });
 });
 

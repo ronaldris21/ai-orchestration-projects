@@ -114,3 +114,17 @@ export async function handleDue(d: BillingDeps, { max }: { max: number }): Promi
   }
   return max;
 }
+
+/** For the status, one query: how late the oldest waiting event is, and what came to nothing since yesterday. */
+export async function inboxNumbers(d: BillingDeps): Promise<{ oldestDueSeconds: number | null; gaveUpLastDay: number; unassignedLastDay: number }> {
+  const lately = (outcome: "gave_up" | "unknown_subscription") => sql<number>`(count(*) filter (where ${t.outcome} = ${outcome} and ${t.finishedAt} > now() - interval '1 day'))::int`;
+  const [row] = await d.db
+    .select({
+      oldestDueSeconds: sql<number | null>`floor(extract(epoch from now() - min(${t.dueAt}) filter (where ${t.finishedAt} is null and ${t.dueAt} <= now())))::int`,
+      gaveUpLastDay: lately("gave_up"),
+      unassignedLastDay: lately("unknown_subscription"),
+    })
+    .from(t)
+    .where(eq(t.provider, d.provider.id));
+  return row ?? { oldestDueSeconds: null, gaveUpLastDay: 0, unassignedLastDay: 0 };
+}

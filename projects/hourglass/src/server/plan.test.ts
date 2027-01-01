@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { billingSettings, memberLimit, workspacePlan } from "./plan";
+import { billingStatus, setBillingStatus, startBillingWorker } from "@/server/billing";
+import { billing, billingSettings, memberLimit, startBilling, workspacePlan } from "./plan";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -27,6 +28,14 @@ describe("workspacePlan without a provider", () => {
   });
 });
 
+function stripe(env: string, key: string) {
+  vi.stubEnv("APP_ENV", env);
+  vi.stubEnv("BILLING_PROVIDER", "stripe");
+  vi.stubEnv("STRIPE_SECRET_KEY", key);
+  vi.stubEnv("STRIPE_WEBHOOK_SECRET", "whsec_a1");
+  vi.stubEnv("STRIPE_PRICES", "team_monthly=price_a1,team_yearly=price_b1");
+}
+
 describe("billingSettings", () => {
   it.each(["development", "testing", "e2e", "preview"])("allows the test provider in %s", (env) => {
     vi.stubEnv("BILLING_PROVIDER", "fake");
@@ -41,17 +50,65 @@ describe("billingSettings", () => {
   });
 
   it.each([
-    ["production", "sk_live_a1", "not built yet"],
-    ["testing", "sk_test_a1", "not built yet"],
     ["production", "sk_test_a1", "STRIPE_SECRET_KEY must be a live key"],
     ["testing", "sk_live_a1", "STRIPE_SECRET_KEY must be a test key"],
   ])("refuses stripe in %s with the key %s: %s", (env, key, why) => {
-    vi.stubEnv("APP_ENV", env);
-    vi.stubEnv("BILLING_PROVIDER", "stripe");
-    vi.stubEnv("STRIPE_SECRET_KEY", key);
-    vi.stubEnv("STRIPE_WEBHOOK_SECRET", "whsec_a1");
-    vi.stubEnv("STRIPE_PRICES", "team_monthly=price_a1,team_yearly=price_b1");
+    stripe(env, key);
     expect(() => billingSettings()).toThrow(why);
     expect(() => billingSettings()).not.toThrow(key);
+  });
+});
+
+describe("billing", () => {
+  it.each([["production", "sk_live_a1"], ["testing", "sk_test_a1"]])("is Stripe in %s with a key that fits", (env, key) => {
+    stripe(env, key);
+    vi.stubEnv("DATABASE_URL", "postgres://nobody@127.0.0.1:1/none");
+    const provider = billing()?.provider;
+    expect(provider?.id).toBe("stripe");
+    expect([provider?.priceId("team_yearly"), provider?.priceKey("price_a1")]).toEqual(["price_b1", "team_monthly"]);
+  });
+
+  it.each(["", "fake"])("is off when BILLING_PROVIDER is '%s': the test provider can't be paid yet", (value) => {
+    vi.stubEnv("BILLING_PROVIDER", value);
+    vi.stubEnv("APP_ENV", "testing");
+    expect(billing()).toBeNull();
+  });
+});
+
+describe("startBilling", () => {
+  afterEach(() => {
+    startBillingWorker([], () => {}).stop();
+    setBillingStatus({ provider: "off" });
+    vi.useRealTimers();
+  });
+
+  it.each([["", "off"], ["fake", "fake"]])("with BILLING_PROVIDER '%s' says so and starts nothing", (value, provider) => {
+    vi.useFakeTimers();
+    vi.stubEnv("BILLING_PROVIDER", value);
+    vi.stubEnv("APP_ENV", "testing");
+    const write = vi.fn();
+    startBilling(write);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(billingStatus()).toEqual({ provider, oldestDueSeconds: null, gaveUpLastDay: null, unassignedLastDay: null });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("starts one worker for a provider", () => {
+    vi.useFakeTimers();
+    stripe("testing", "sk_test_a1");
+    vi.stubEnv("DATABASE_URL", "postgres://nobody@127.0.0.1:1/none");
+    startBilling(vi.fn());
+    startBilling(vi.fn());
+    expect(vi.getTimerCount()).toBe(1);
+    expect(billingStatus().provider).toBe("stripe");
+  });
+
+  it("writes a line instead of throwing, whatever is wrong", () => {
+    stripe("testing", "sk_live_canary7f3a");
+    const write = vi.fn<(line: string) => void>();
+    startBilling(write);
+    expect(write).toHaveBeenCalledOnce();
+    expect(JSON.parse(write.mock.calls[0]![0])).toMatchObject({ level: "error", evt: "billing_failed", step: "start", code: "internal" });
+    expect(write.mock.calls[0]![0]).not.toContain("canary7f3a");
   });
 });
