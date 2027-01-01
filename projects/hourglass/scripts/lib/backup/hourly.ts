@@ -11,10 +11,11 @@ import { CommandError, run } from "../deploy/exec";
 import { type TableCounts, countMismatches, rehearsalDbName, tagOf } from "../deploy/history";
 import { maskSecrets } from "../env";
 import { deployLockHolder } from "../lock";
-import { HOURLY_NAME, type HourlyBackup, hourlyToPrune, newestOf } from "./retention";
+import { HOURLY_KEEP, HOURLY_NAME, type HourlyBackup, dayOf, hourlyToPrune, newestOf } from "./retention";
 
 const FREE_SPARE_BYTES = 2 ** 30;
 const FULL_RESTORE_EVERY_MS = 24 * 3_600_000;
+const LONGEST_RUN_MS = 3_600_000;
 const UNKNOWN_SHA = "000000000000";
 const RUNS_HEADER = "time\ttrigger\tresult\tfile\ttables\trows\tbytes\tseconds\tdeleted\tnote";
 
@@ -80,28 +81,60 @@ function readCopies(dir: string): Copy[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const stamped = HOURLY_NAME.exec(entry.name)?.[1];
     if (!stamped || !entry.isFile()) return [];
+    // A stamp that is no real date, such as month 13, is not one this job wrote.
+    const at = atOf(stamped);
+    if (Number.isNaN(at.getTime()) || stamp(at) !== stamped) return [];
     const path = join(dir, entry.name);
     const record = readRecord(path);
-    return [{ name: entry.name, at: atOf(stamped), checked: record !== null, restored: Boolean(record?.restoredAt), bytes: statSync(path).size, record }];
+    return [{ name: entry.name, at, checked: record !== null, restored: Boolean(record?.restoredAt), bytes: statSync(path).size, record }];
   });
 }
 
-/** Deletes dump and json. Reads the folder again and refuses, deleting nothing, if a protected file is on the list. */
-export function pruneHourly(dir: string, names: readonly string[]): string[] {
+const dayCount = (copies: readonly Copy[]) => new Set(copies.map(dayOf)).size;
+
+/**
+ * Deletes dump and json. It reads the folder again and takes nothing on trust from the list: it deletes nothing at all if a
+ * name is protected, dated later than now or not a copy's, or if fewer good copies would be left than the plan's minimum.
+ */
+export function pruneHourly(dir: string, names: readonly string[], { now, made }: { now: Date; made?: string }): string[] {
   if (!names.length) return [];
   const copies = readCopies(dir);
-  const checked = newestOf(copies, (c) => c.checked)?.name;
-  if (!checked) throw new Error("refusing to delete: the folder holds no checked copy");
-  const restored = newestOf(copies, (c) => c.restored)?.name;
-  const refused = names.filter((n) => !HOURLY_NAME.test(n) || n === checked || n === restored);
-  if (refused.length) throw new Error(`refusing to delete ${refused.join(", ")}: protected, or not an hourly copy`);
+  const past = copies.filter((c) => c.at <= now);
+  const good = past.filter((c) => c.checked);
+  const newest = newestOf(good)?.name;
+  if (!newest) throw new Error("nothing deleted: refusing to clean up a folder with no good copy");
+  const later = copies.filter((c) => c.at > now).map((c) => c.name);
+  const protectedNames = new Set([newest, newestOf(past, (c) => c.restored)?.name, made, ...later]);
+  const refused = names.filter((n) => !HOURLY_NAME.test(n) || protectedNames.has(n));
+  if (refused.length) throw new Error(`nothing deleted: refusing to delete ${refused.join(", ")}: protected, dated later than now, or not an hourly copy`);
   const own = new Set(copies.map((c) => c.name));
   const doomed = names.filter((n) => own.has(n));
+  const left = good.filter((c) => !doomed.includes(c.name));
+  if (left.length < Math.min(good.length, HOURLY_KEEP.hourly) || dayCount(left) < Math.min(dayCount(good), HOURLY_KEEP.daily)) {
+    throw new Error(`nothing deleted: refusing a clean-up that would leave ${left.length} good copies on ${dayCount(left)} days`);
+  }
   for (const name of doomed) {
     rmSync(join(dir, `${name}.json`), { force: true });
     rmSync(join(dir, name));
   }
   return doomed;
+}
+
+/** A dump that a killed run never finished holds real data and is no copy: it goes once no run can still be writing it. */
+function removeLeftOvers(dir: string, now: Date): number {
+  const old = readdirSync(dir, { withFileTypes: true }).filter(
+    (e) => e.isFile() && e.name.endsWith(".partial") && HOURLY_NAME.test(e.name.slice(0, -".partial".length)) && now.getTime() - statSync(join(dir, e.name)).mtimeMs >= LONGEST_RUN_MS,
+  );
+  for (const e of old) rmSync(join(dir, e.name));
+  return old.length;
+}
+
+/** The retention step of a run that made the good copy `made`. */
+function cleanUp(dir: string, made: string, now: Date, notes: string[]): string[] {
+  const copies = readCopies(dir);
+  const later = copies.filter((c) => c.at > now).map((c) => c.name).sort();
+  if (later.length) notes.push(`left alone, dated later than now: ${later.slice(0, 3).join(", ")}${later.length > 3 ? ` and ${later.length - 3} more` : ""}`);
+  return pruneHourly(dir, hourlyToPrune(copies, now), { now, made });
 }
 
 /** How many tables have data in the dump, read by pg_restore in `container`. It opens no database. */
@@ -172,10 +205,15 @@ async function dumpAndCheck(deps: HourlyDeps, backup: BackupRun, notes: string[]
   return record;
 }
 
-/** Restores the new copy when no copy was restored in the last 24 hours. Returns why the run failed, or null. */
+/** Restores the new copy when no copy was restored in the last 24 hours. Returns why it is no good copy, or null. */
 async function restoreIfDue(deps: HourlyDeps, file: string, record: CheckRecord, notes: string[]): Promise<string | null> {
-  const last = Math.max(0, ...readCopies(deps.dir).flatMap((c) => (c.record?.restoredAt ? [Date.parse(c.record.restoredAt)] : [])));
-  if (deps.now().getTime() - last <= FULL_RESTORE_EVERY_MS) return null;
+  const now = deps.now().getTime();
+  // A time later than now is no recent restore: a clock was wrong when it was written.
+  const recent = readCopies(deps.dir).some((c) => {
+    const age = now - Date.parse(c.record?.restoredAt ?? "");
+    return age >= 0 && age <= FULL_RESTORE_EVERY_MS;
+  });
+  if (recent) return null;
   let restored: TableCounts;
   try {
     restored = await deps.restoreAndCount(file);
@@ -209,15 +247,20 @@ export async function runHourlyBackup(deps: HourlyDeps, trigger: BackupRun["trig
   try {
     mkdirSync(deps.dir, { recursive: true, mode: 0o700 });
     chmodSync(deps.dir, 0o700);
+    const removed = removeLeftOvers(deps.dir, start);
+    if (removed) notes.push(`removed ${removed} partial dump${removed > 1 ? "s" : ""} left by a run that was killed`);
     if ((await deps.deployRunning()) === true) {
       backup.result = "skipped";
       notes.push("a deploy is running");
     } else {
       const record = await dumpAndCheck(deps, backup, notes);
-      // A failed full restore still prunes: the newest restored copy is protected, and the disk must not fill up.
-      const problem = await restoreIfDue(deps, join(deps.dir, backup.file), record, notes);
-      if (problem) fail(problem);
-      backup.deleted = pruneHourly(deps.dir, hourlyToPrune(readCopies(deps.dir)));
+      const file = join(deps.dir, backup.file);
+      const problem = await restoreIfDue(deps, file, record, notes);
+      if (problem) {
+        // A copy that failed its restore is no good copy, and a run that cannot prove its copy deletes none.
+        rmSync(`${file}.json`);
+        fail(`${problem}; this copy does not count and no copy was deleted`);
+      } else backup.deleted = cleanUp(deps.dir, backup.file, deps.now(), notes);
     }
   } catch (err) {
     // The first line only: later lines of a Postgres error can quote rows.
