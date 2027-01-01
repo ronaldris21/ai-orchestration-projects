@@ -148,7 +148,7 @@ export function freeBytes(dir: string): number {
 }
 
 /** Dumps the source into a new file and checks it. The check file is written only when the check passes. */
-async function dumpAndCheck(deps: HourlyDeps, backup: BackupRun, notes: string[]): Promise<TableCounts> {
+async function dumpAndCheck(deps: HourlyDeps, backup: BackupRun, notes: string[]): Promise<CheckRecord> {
   const need = 3 * (newestOf(readCopies(deps.dir))?.bytes ?? 0) + FREE_SPARE_BYTES;
   const free = deps.freeBytes(deps.dir);
   if (free < need) throw new Error(`not enough free space: ${free} bytes free, ${need} needed`);
@@ -167,12 +167,13 @@ async function dumpAndCheck(deps: HourlyDeps, backup: BackupRun, notes: string[]
   if (!tables) throw new Error("the source has no tables");
   const listed = await deps.listDump(file);
   if (listed !== tables) throw new Error(`the dump lists ${listed} tables with data, the source had ${tables}`);
-  writeRecord(file, { checkedAt: deps.now().toISOString(), tables, rows, counts, restoredAt: null });
-  return counts;
+  const record = { checkedAt: deps.now().toISOString(), tables, rows, counts, restoredAt: null };
+  writeRecord(file, record);
+  return record;
 }
 
 /** Restores the new copy when no copy was restored in the last 24 hours. Returns why the run failed, or null. */
-async function restoreIfDue(deps: HourlyDeps, file: string, counts: TableCounts, notes: string[]): Promise<string | null> {
+async function restoreIfDue(deps: HourlyDeps, file: string, record: CheckRecord, notes: string[]): Promise<string | null> {
   const last = Math.max(0, ...readCopies(deps.dir).flatMap((c) => (c.record?.restoredAt ? [Date.parse(c.record.restoredAt)] : [])));
   if (deps.now().getTime() - last <= FULL_RESTORE_EVERY_MS) return null;
   let restored: TableCounts;
@@ -183,9 +184,9 @@ async function restoreIfDue(deps: HourlyDeps, file: string, counts: TableCounts,
     notes.push("not restored: the testing server did not answer");
     return null;
   }
-  const mismatches = countMismatches(counts, restored);
+  const mismatches = countMismatches(record.counts, restored);
   if (mismatches.length) return `restore does not match the source: ${mismatches.join("; ")}`;
-  writeRecord(file, { ...readRecord(file)!, restoredAt: deps.now().toISOString() });
+  writeRecord(file, { ...record, restoredAt: deps.now().toISOString() });
   notes.push("restored");
   return null;
 }
@@ -212,16 +213,15 @@ export async function runHourlyBackup(deps: HourlyDeps, trigger: BackupRun["trig
       backup.result = "skipped";
       notes.push("a deploy is running");
     } else {
-      const counts = await dumpAndCheck(deps, backup, notes);
+      const record = await dumpAndCheck(deps, backup, notes);
       // A failed full restore still prunes: the newest restored copy is protected, and the disk must not fill up.
-      const problem = await restoreIfDue(deps, join(deps.dir, backup.file), counts, notes);
+      const problem = await restoreIfDue(deps, join(deps.dir, backup.file), record, notes);
       if (problem) fail(problem);
       backup.deleted = pruneHourly(deps.dir, hourlyToPrune(readCopies(deps.dir)));
     }
   } catch (err) {
     // The first line only: later lines of a Postgres error can quote rows.
     fail(firstLine(err));
-    if (backup.file && !existsSync(join(deps.dir, backup.file))) backup.file = "";
   }
   backup.note = maskSecrets(notes.join("; "));
   backup.seconds = Math.round((deps.now().getTime() - start.getTime()) / 1000);
