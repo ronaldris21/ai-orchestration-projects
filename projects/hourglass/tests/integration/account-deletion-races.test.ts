@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as schema from "@/db/schema";
 import { DEFAULT_PREFERENCES } from "@/lib/format";
 import type { Context } from "@/server/context";
-import { type AccountDb, changes, contextOf, deleteAccount, type Device, openAccountDb, PASSWORD, type Person, signIn, signUp, snapshot } from "./helpers/account-db";
+import { type AccountDb, changes, contextOf, deleteAccount, type Device, openAccountDb, PASSWORD, type Person, secondsAgo, signIn, signUp, snapshot } from "./helpers/account-db";
 import { holdRow, parkVerify, untilBlockedBy, whileHeld } from "./helpers/barrier";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
@@ -94,7 +94,7 @@ describe("a request of the same person behind the deletion", () => {
 
   it("an admin's undo does not bring their running timer back, and is answered as for somebody who left", async () => {
     current.ctx = contextOf(olga, team, "owner");
-    const [running] = await db.insert(timeEntries).values({ workspaceId: team, userId: zelda.id, startedAt: new Date(Date.now() - 60_000) }).returning();
+    const [running] = await db.insert(timeEntries).values({ workspaceId: team, userId: zelda.id, startedAt: secondsAgo(60) }).returning();
     const deleted = await deleteEntry(running!.id);
     const token = deleted.ok ? deleted.value.undoToken : "";
     expect(await whileDeleting(() => restoreEntry(token))).toEqual({ value: { ok: false, code: "not_found", error: "This delete can no longer be undone." } });
@@ -248,7 +248,7 @@ describe("somebody else's change at the same moment", () => {
 
 describe("a deletion that is cut or crossed", () => {
   it("whose connection is lost in the middle changes nothing, and works the next time", async () => {
-    await db.insert(timeEntries).values({ workspaceId: team, userId: zelda.id, startedAt: new Date(Date.now() - 60_000) });
+    await db.insert(timeEntries).values({ workspaceId: team, userId: zelda.id, startedAt: secondsAgo(60) });
     await createWorkspace(db, zelda.id, "Solo Co");
     await invite(team, zelda.email, olga);
     const [device, other] = [await signIn(zelda), await signIn(zelda)];

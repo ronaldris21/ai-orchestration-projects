@@ -7,7 +7,7 @@ import type { ReportFilterState } from "@/lib/reports/filters";
 import type { Context } from "@/server/context";
 import { createLoginGuard } from "@/server/rate-limit";
 import { purgeOneWorkspace } from "@/server/workspace-purge";
-import { type AccountDb, changes, contextOf, deleteAccount, type Device, holding, openAccountDb, PASSWORD, type Person, signIn, signUp, snapshot } from "./helpers/account-db";
+import { type AccountDb, changes, contextOf, deleteAccount, type Device, holding, openAccountDb, PASSWORD, type Person, secondsAgo, signIn, signUp, snapshot } from "./helpers/account-db";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
 vi.mock("@/server/context", () => ({ getContext: async () => current.ctx }));
@@ -110,7 +110,7 @@ async function totals(owner: Person, workspaceId: string) {
   const summary = async (group: "project" | "user") => {
     const r = await getSummaryReport({ ...RANGE, group, sub: null });
     if (!r.ok) throw new Error(r.error);
-    return { total: r.value.totalSeconds, billable: r.value.billableSeconds, groups: r.value.groups.map((g) => [g.key, g.seconds, g.billableSeconds]) };
+    return { total: r.value.totalSeconds, billable: r.value.billableSeconds, groups: r.value.groups.map((g) => `${g.key} ${g.seconds} ${g.billableSeconds}`).sort() };
   };
   const detailed = await getDetailedReport({ ...RANGE, page: 1 });
   if (!detailed.ok) throw new Error(detailed.error);
@@ -319,7 +319,7 @@ describe("the workspaces", () => {
 describe("the timer and the invites", () => {
   it("a running timer is stopped now and kept", async () => {
     const { zelda, team } = await world();
-    const [running] = await db.insert(timeEntries).values({ workspaceId: team, userId: zelda.id, description: "still going", startedAt: new Date(Date.now() - 90_000) }).returning();
+    const [running] = await db.insert(timeEntries).values({ workspaceId: team, userId: zelda.id, description: "still going", startedAt: secondsAgo(90) }).returning();
     await deleteAccount(await signIn(zelda));
     const [kept] = await db.select().from(timeEntries).where(eq(timeEntries.id, running!.id));
     expect(kept).toEqual({ ...running, endedAt: expect.any(Date) as Date, durationSeconds: expect.any(Number) as number, updatedAt: kept!.updatedAt });

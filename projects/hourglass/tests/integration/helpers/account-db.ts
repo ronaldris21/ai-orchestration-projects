@@ -27,6 +27,9 @@ export async function openAccountDb() {
   return { sql, db: drizzle(sql, { schema }), close };
 }
 
+/** `seconds` ago on a whole second, as the app stores every start. */
+export const secondsAgo = (seconds: number) => new Date((Math.floor(Date.now() / 1000) - seconds) * 1000);
+
 let counter = 0;
 /** Signed up through the app, with no workspace and no session. */
 export async function signUp({ sql }: Pick<AccountDb, "sql">, name: string, email = `${name.split(" ")[0]!.toLowerCase()}-${counter++}@example.test`): Promise<Person> {
