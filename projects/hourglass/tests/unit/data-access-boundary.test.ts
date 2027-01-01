@@ -55,9 +55,9 @@ it("only rates.ts touches workspace_currency_changes", () => {
 /** Any import of the module, however it is written: static, re-export, side effect, dynamic, alias or relative. */
 const IMPORTS_ENTRY_AMOUNTS = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'`][^"'`\n]*\bentry-amounts(?:\.[jt]s)?["'`]/;
 
-// Its two expressions check no role. A module that imports it takes the currency from readCurrency and is listed here.
-it("nobody imports entry-amounts.ts yet, so no query can hand a member an amount", () => {
-  expect(sourcesMatching(IMPORTS_ENTRY_AMOUNTS)).toEqual([]);
+// Its expressions check no role. A module that imports it takes the currency from readCurrency and is listed here.
+it("only the reports import entry-amounts.ts, so no other query can hand a member an amount", () => {
+  expect(sourcesMatching(IMPORTS_ENTRY_AMOUNTS)).toEqual(["server/reports.ts"]);
 });
 
 it.each([
