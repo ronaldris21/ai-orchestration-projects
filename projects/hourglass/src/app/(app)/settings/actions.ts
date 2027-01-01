@@ -16,7 +16,7 @@ export async function setDefaultRateAction(form: FormData): Promise<RateResult> 
     return { ok: false, code: "invalid", error: field ? INVALID[field] : "Reload the page and try again.", field };
   }
   const result = await setRate(ctx, null, input.data);
-  // A refused form stays as it was: a refresh could show another workspace's rates around it.
+  // A refused form stays as it was: after a refresh with a new currency it would be drawn empty, without the words.
   if (result.ok) revalidatePath("/settings");
   return result;
 }

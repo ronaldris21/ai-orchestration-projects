@@ -61,7 +61,7 @@ const rate = (currency: string, minor: number | null, scope: Scope = {}, from = 
 /** A change from the currency the workspace is in now. */
 async function changeTo(to: string, { confirmed = true, ctx = as("owner") } = {}) {
   const [{ currency: from }] = await sql<{ currency: string }[]>`select currency from workspaces where id = ${ctx.workspace.id}`;
-  return setCurrency(ctx, { workspaceId: ctx.workspace.id, from, to, confirmed });
+  return setCurrency(ctx, { from, to, confirmed });
 }
 const ask = (to: string) => changeTo(to, { confirmed: false });
 
@@ -188,7 +188,7 @@ describe("a change converts and edits nothing", () => {
   });
 
   it("after a change to JPY refuses 50.5, and to KWD saves 5.125 as 5125", async () => {
-    const add = (text: string, currency: string) => setRate(as("owner"), null, { workspaceId, rate: text, currency, from: "beginning" });
+    const add = (text: string, currency: string) => setRate(as("owner"), null, { rate: text, currency, from: "beginning" });
     expect(await changeTo("JPY")).toEqual({ ok: true });
     expect(await add("50.5", "JPY")).toMatchObject({ code: "invalid", field: "rate", error: "JPY amounts have no decimals." });
     expect(await add("abc", "JPY")).toMatchObject({ error: "Enter a number like 50." });
@@ -200,12 +200,12 @@ describe("a change converts and edits nothing", () => {
 
   it("a rate typed for the old currency is refused after the change", async () => {
     expect(await changeTo("EUR")).toEqual({ ok: true });
-    expect(await setRate(as("owner"), null, { workspaceId, rate: "50", currency: "USD", from: "beginning" })).toMatchObject({ code: "conflict" });
+    expect(await setRate(as("owner"), null, { rate: "50", currency: "USD", from: "beginning" })).toMatchObject({ code: "conflict" });
     expect(await rates()).toEqual([]);
   });
 });
 
-const input = (patch: object = {}) => ({ workspaceId, from: "USD", to: "EUR", confirmed: true, ...patch });
+const input = (patch: object = {}) => ({ from: "USD", to: "EUR", confirmed: true, ...patch });
 
 describe("who changed it, and when", () => {
   it("records from, to, who and when, once per change, and nothing for a refused or repeated one", async () => {
@@ -253,13 +253,13 @@ describe("the currency is read under the workspace's lock", () => {
   const move = (tx: postgres.TransactionSql) => tx`update workspaces set currency = 'EUR' where id = ${workspaceId}`;
 
   it("a rate that waited for a currency change is refused, not saved in the old currency", async () => {
-    const answer = await whileHeld(sql, move, () => setRate(as("owner"), null, { workspaceId, rate: "60", from: "2026-01-01", currency: "USD" }));
+    const answer = await whileHeld(sql, move, () => setRate(as("owner"), null, { rate: "60", from: "2026-01-01", currency: "USD" }));
     expect(answer).toEqual({ ok: false, code: "conflict", error: "The currency changed. Reload and check the rate.", field: undefined });
     expect(await rates()).toEqual([]);
   });
 
   it("a currency change that waited for another one is judged against the new currency", async () => {
-    const answer = await whileHeld(sql, move, () => setCurrency(as("admin"), { workspaceId, from: "USD", to: "JPY", confirmed: true }));
+    const answer = await whileHeld(sql, move, () => setCurrency(as("admin"), { from: "USD", to: "JPY", confirmed: true }));
     expect(answer).toEqual({ ok: false, code: "conflict", error: "The currency was already changed to EUR. Reload the page.", field: undefined });
     expect([await stored(), await history()]).toEqual(["EUR", []]);
   });
@@ -291,17 +291,8 @@ describe("who may change it, and what is accepted", () => {
     expect(await stored()).toBe("EUR");
   });
 
-  it("refuses a page that shows another workspace, or an old currency", async () => {
+  it("refuses a page that shows an old currency", async () => {
     const before = await state();
-    const other = await newWorkspace();
-    session.ctx = as("owner", { workspace: other });
-    expect(await actions.setCurrencyAction(input())).toEqual({
-      ok: false,
-      code: "conflict",
-      error: "You're now in Currency Co, so the currency wasn't changed. Reload the page to see that workspace's settings.",
-    });
-    const [untouched] = await sql`select currency from workspaces where id = ${other}`;
-    expect(untouched).toEqual({ currency: "USD" });
     session.ctx = as("owner");
     expect(await actions.setCurrencyAction(input({ from: "GBP" }))).toEqual({ ok: false, code: "conflict", error: "The currency was already changed to USD. Reload the page." });
     expect(await state()).toEqual(before);

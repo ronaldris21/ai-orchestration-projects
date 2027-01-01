@@ -19,12 +19,14 @@ export type EmailLimits = { perRecipientHour: number; perRecipientDay: number; p
 const MAX_LIFE_MS = 24 * 60 * 60 * 1000;
 const RETENTION = "30 days";
 const PURGE_BATCH = 500;
-const LEASE = "60 seconds";
+/** How long a claim keeps a message from everybody else. A send must end well before (worker.ts). */
+export const LEASE_MS = 60_000;
 const WAITS = ["30 seconds", "2 minutes", "10 minutes", "30 minutes"];
 const LAST_WAIT = "1 hour";
 
 const ago = (span: string) => sql`now() - ${span}::interval`;
 const ahead = (span: string) => sql`now() + ${span}::interval`;
+const due = sql`${emailOutbox.nextAttemptAt} <= now()`;
 
 /** What the caller got wrong, if anything. A mistake here is a bug of ours, and its error shows no content. */
 function mistake({ kind, to, content, expiresAt }: QueueInput): string | null {
@@ -56,7 +58,9 @@ async function overLimit(tx: EmailDb, recipientKey: string, kind: string, limits
 
 /**
  * Writes a message into the caller's transaction, as its last step: it is sent only if the transaction commits. The
- * lock on the address is held until then, so that messages to one address are counted one after another.
+ * lock on the address is held until then, so that messages to one address are counted one after another. That needs READ
+ * COMMITTED, the default: under REPEATABLE READ the count misses what committed while it waited. A transaction that
+ * queues to two addresses must always take them in the same order, or two of them deadlock.
  */
 export async function queueEmail(tx: EmailDb, m: QueueInput, o: { keys: EmailKeys; limits: EmailLimits; on: boolean }): Promise<QueueResult> {
   if (!o.on) return { ok: false, reason: "off" };
@@ -77,28 +81,31 @@ const ATTEMPT = { id: emailOutbox.id, kind: emailOutbox.kind, attempts: emailOut
 const waiting = eq(emailOutbox.state, "pending");
 const settled = (state: "sent" | "failed") => ({ state, sealed: null, settledAt: sql`now()` });
 
-/** Gives up on every waiting message that is past its date. */
+/**
+ * Gives up on every waiting message that is past its date. One that is being sent is left to the process that sends it,
+ * until its lease ends: it may be delivered at this moment.
+ */
 export function failExpired(db: EmailDb): Promise<Attempt[]> {
   return db
     .update(emailOutbox)
     .set({ ...settled("failed"), failure: "expired" })
-    .where(and(waiting, lte(emailOutbox.expiresAt, sql`now()`)))
+    .where(and(waiting, due, lte(emailOutbox.expiresAt, sql`now()`)))
     .returning(ATTEMPT);
 }
 
 /** Takes the message that is due longest, in one statement that commits at once. Until the lease ends nobody else takes it. */
 export async function claimNext(db: EmailDb): Promise<(Attempt & { sealed: string }) | null> {
-  const due = db
+  const next = db
     .select({ id: emailOutbox.id })
     .from(emailOutbox)
-    .where(and(waiting, lte(emailOutbox.nextAttemptAt, sql`now()`), gt(emailOutbox.expiresAt, sql`now()`)))
+    .where(and(waiting, due, gt(emailOutbox.expiresAt, sql`now()`)))
     .orderBy(emailOutbox.nextAttemptAt)
     .limit(1)
     .for("update", { skipLocked: true });
   const [claimed] = await db
     .update(emailOutbox)
-    .set({ attempts: sql`${emailOutbox.attempts} + 1`, nextAttemptAt: ahead(LEASE) })
-    .where(eq(emailOutbox.id, due))
+    .set({ attempts: sql`${emailOutbox.attempts} + 1`, nextAttemptAt: ahead(`${LEASE_MS} milliseconds`) })
+    .where(eq(emailOutbox.id, next))
     .returning({ ...ATTEMPT, sealed: emailOutbox.sealed });
   return claimed ? { ...claimed, sealed: claimed.sealed ?? "" } : null;
 }
@@ -114,7 +121,9 @@ async function finish(db: EmailDb, a: Attempt, set: object): Promise<boolean> {
 }
 export const markSent = (db: EmailDb, a: Attempt, providerId: string | null) => finish(db, a, { ...settled("sent"), providerId });
 export const markFailed = (db: EmailDb, a: Attempt, failure: string) => finish(db, a, { ...settled("failed"), failure });
-export const retryLater = (db: EmailDb, a: Attempt) => finish(db, a, { nextAttemptAt: ahead(WAITS[a.attempts - 1] ?? LAST_WAIT) });
+/** Never later than the expiry date, so that the message is given up on time. */
+export const retryLater = (db: EmailDb, a: Attempt) =>
+  finish(db, a, { nextAttemptAt: sql`least(${ahead(WAITS[a.attempts - 1] ?? LAST_WAIT)}, ${emailOutbox.expiresAt})` });
 
 /** Deletes settled rows after 30 days, one batch per call. */
 export async function purgeSettled(db: EmailDb): Promise<void> {
@@ -126,7 +135,7 @@ export async function purgeSettled(db: EmailDb): Promise<void> {
 export async function outboxNumbers(db: EmailDb): Promise<{ oldestDueSeconds: number | null; failedLastDay: number }> {
   const [row] = await db
     .select({
-      oldestDueSeconds: sql<number | null>`floor(extract(epoch from now() - min(${emailOutbox.nextAttemptAt}) filter (where ${waiting} and ${emailOutbox.nextAttemptAt} <= now())))::int`,
+      oldestDueSeconds: sql<number | null>`floor(extract(epoch from now() - min(${emailOutbox.nextAttemptAt}) filter (where ${waiting} and ${due})))::int`,
       failedLastDay: sql<number>`(count(*) filter (where ${emailOutbox.state} = 'failed' and ${emailOutbox.settledAt} > ${ago("1 day")}))::int`,
     })
     .from(emailOutbox);

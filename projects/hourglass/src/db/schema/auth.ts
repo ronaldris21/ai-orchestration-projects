@@ -29,6 +29,11 @@ export const user = pgTable("user", {
   dateFormat: prefDateFormat("date_format").notNull().default("MM/DD/YYYY"),
   timeFormat: prefTimeFormat("time_format").notNull().default("12h"),
   ...userColumns,
+  /**
+   * Set: the person deleted their account (src/server/account-deletion.ts). The row stays, emptied, because a team's
+   * time entries point to it. better-auth doesn't know the column. Code that acts for a person checks it: `holdAccount`.
+   */
+  deletedAt: timestamp("deleted_at", tz),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

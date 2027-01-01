@@ -32,6 +32,15 @@ export async function checkBilling() {
   (await import("@/server/plan")).billingSettings();
 }
 
+/** Throws on an email setting that is missing, wrong or not allowed here (CLK-452). */
+export async function checkMail() {
+  (await import("@/server/mailer")).mailer();
+}
+
+export async function startMail() {
+  (await import("@/server/mailer")).startMailWorker(write, app());
+}
+
 export function exitBoot(): never {
   process.exit(1);
 }

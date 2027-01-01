@@ -13,10 +13,12 @@ function isHttpsUrl(value: string): boolean {
   return url !== null && url.href.startsWith(`https://${url.host}/`);
 }
 
-const PART = String.raw`[^\p{Cc}\s()<>\[\]:;@\\,"]+`;
+/** Control characters and the ones nobody sees, such as a mark that turns the text around. */
+const HIDDEN = String.raw`\p{Cc}\p{Cf}\p{Zl}\p{Zp}`;
+const PART = String.raw`[^${HIDDEN}\s()<>\[\]:;@\\,"]+`;
 const ADDRESS = `${PART}@${PART}`;
 // Plain words, or anything between double quotes: unquoted, mail reads ( ) < > [ ] : ; @ \ , . " as something else.
-const NAME = String.raw`(?:[^\p{Cc}()<>\[\]:;@\\,."]*|"(?:[^\p{Cc}"\\]|\\[^\p{Cc}])*" *)`;
+const NAME = String.raw`(?:[^${HIDDEN}()<>\[\]:;@\\,."]*|"(?:[^${HIDDEN}"\\]|\\[^${HIDDEN}])*" *)`;
 /** An address alone, or a name and an `<address>`: anything else ends every message in the provider's final refusal. */
 const SENDER = new RegExp(String.raw`^(?:${ADDRESS}|${NAME}<${ADDRESS}>)$`, "u");
 
@@ -25,7 +27,7 @@ const RULES: Record<HttpSetting, { valid: (value: string) => boolean; must: stri
   EMAIL_HTTP_KEY: { valid: (v) => /^[\x21-\x7e]+$/.test(v), must: "be one word of plain characters" },
   EMAIL_FROM: {
     valid: (v) => SENDER.test(v),
-    must: 'be an address, or a name and an <address>, with the name in double quotes when it holds one of ( ) < > [ ] : ; @ \\ , . "',
+    must: 'be an address, or a name and an <address>, with the name in double quotes when it holds one of ( ) < > [ ] : ; @ \\ , . ", and no invisible character',
   },
 };
 
@@ -48,7 +50,7 @@ export function readEmailSettings(env: Env, o: { mailboxAllowed: boolean }): Ema
   const transport = env.EMAIL_TRANSPORT?.trim() ?? "";
   if (transport === "") return { transport: "off" };
   if (transport !== "mailbox" && transport !== "http") throw new Error("EMAIL_TRANSPORT must be mailbox or http, or unset to turn email off.");
-  if (env.APP_ENV === "rehearsal") throw new Error("EMAIL_TRANSPORT must be unset in the deploy rehearsal.");
+  if (env.APP_ENV?.trim() === "rehearsal") throw new Error("EMAIL_TRANSPORT must be unset in the deploy rehearsal.");
   if (transport === "http") return httpSettings(env);
   if (!o.mailboxAllowed) throw new Error("EMAIL_TRANSPORT=mailbox is not allowed in this environment: anyone could read the messages.");
   return { transport: "mailbox" };

@@ -100,7 +100,7 @@ test("an owner sets an hourly rate, starts a new one later, corrects it and remo
   await expect(dialog).toContainText("Time in this period will then have no rate.");
 });
 
-test("a settings page left open saves and removes nothing after switching workspace in another tab", async ({ page, db, workspace }) => {
+test("a settings page left open saves, removes and changes nothing after switching workspace in another tab", async ({ page, db, workspace }) => {
   const [other] = await db`insert into workspaces (name) values ('Other Studio') returning id`;
   await db`insert into workspace_members (workspace_id, user_id, role) values (${other!.id}, ${workspace.userId}, 'owner')`;
   await db`insert into billable_rates (workspace_id, currency, rate_minor, effective_from) values (${workspace.id}, 'USD', 4000, '2026-01-01Z')`;
@@ -115,7 +115,6 @@ test("a settings page left open saves and removes nothing after switching worksp
 
   await page.getByLabel("Default hourly rate").fill("50");
   await page.getByRole("button", { name: "Save rate" }).click();
-  // The check every write makes answers before the rate form's own (CLK-379).
   const elsewhere = `nothing was saved: this page shows ${workspace.name}, but you are now in another workspace.`;
   await expect(page.getByTestId("form-error")).toContainText(`Couldn't save the rate, ${elsewhere}`);
   await expect(page.getByLabel("Default hourly rate")).toHaveValue("50");
@@ -125,6 +124,15 @@ test("a settings page left open saves and removes nothing after switching worksp
   const dialog = page.getByRole("dialog", { name: "Remove this rate?" });
   await dialog.getByRole("button", { name: "Remove rate" }).click();
   await expect(dialog).toContainText(`Couldn't remove the rate, ${elsewhere}`);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  const currency = page.getByLabel("Currency", { exact: true });
+  await currency.selectOption("EUR");
+  await page.getByRole("button", { name: "Update currency" }).click();
+  await expect(page.locator("#currency-error")).toContainText(`Couldn't change the currency, ${elsewhere}`);
+  await expect(currency).toHaveValue("EUR");
+  expect([...(await db`select currency from workspaces where id in (${workspace.id}, ${other!.id})`)]).toEqual([{ currency: "USD" }, { currency: "USD" }]);
+  expect([...(await db`select 1 from workspace_currency_changes where workspace_id in (${workspace.id}, ${other!.id})`)]).toEqual([]);
   const rows = await db`select workspace_id, rate_minor, replaced_at from billable_rates where workspace_id in (${workspace.id}, ${other!.id})`;
   expect([...rows]).toEqual([{ workspace_id: workspace.id, rate_minor: 4000, replaced_at: null }]);
 });

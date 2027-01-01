@@ -26,7 +26,7 @@ export type RateScope = z.infer<typeof rateScopeInput>;
 export type RateResult = { ok: true } | { ok: false; code: "forbidden" | "invalid" | "conflict" | "not_found"; error: string; field?: "rate" | "from" };
 
 /** `from`: the currency the page showed. */
-export const currencyChangeInput = z.strictObject({ workspaceId: line(36), from: line(3), to: line(3), confirmed: z.boolean() });
+export const currencyChangeInput = z.strictObject({ from: line(3), to: line(3), confirmed: z.boolean() });
 export type CurrencyResult = { ok: true } | { ok: false; code: "forbidden" | "invalid" | "conflict" | "confirm"; error: string };
 
 type Refusal = Extract<RateResult, { ok: false }>;
@@ -35,9 +35,8 @@ const RATE_CHANGED = "This rate was changed. Reload.";
 
 export const rateIdInput = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const civilDate = z.iso.date().refine((d) => addDays(d, 0) === d && d >= "2000-01-01" && d <= "2100-12-31");
-/** `workspaceId`: the workspace the form showed, checked against the session's. `from`: a civil date in the caller's time zone, or the start of all time tracking. */
+/** `from`: a civil date in the caller's time zone, or the start of all time tracking. */
 export const rateInput = z.object({
-  workspaceId: line(36),
   rateId: z.coerce.number().pipe(rateIdInput).optional(),
   rate: line(64),
   currency: line(3),
@@ -167,7 +166,6 @@ function place(rates: Rate[], { rateId, from }: RateInput, zone: string): { star
 /** Without `rateId`: adds a rate, or corrects the one with the same start. With it: corrects or moves that rate. */
 export async function setRate(ctx: Context, scope: RateScope, input: RateInput): Promise<RateResult> {
   return change(ctx, async (tx, currency) => {
-    if (input.workspaceId !== ctx.workspace.id) return refuse("conflict", `You're now in ${ctx.workspace.name}, so this rate wasn't saved. Reload the page to see that workspace's rates.`);
     if (input.currency !== currency) return refuse("conflict", "The currency changed. Reload and check the rate.");
     const target = await findTarget(tx, ctx, scope, { lock: true });
     if ("ok" in target) return target;
@@ -223,9 +221,8 @@ const currencyQuestion = (from: string, to: string, stops: RateCounts, applies: 
     .join(" ");
 
 /** Changes which rates apply, to past time too: it converts and edits none. Asks first when a rate with a number is involved. */
-export async function setCurrency(ctx: Context, { workspaceId, from, to, confirmed }: z.infer<typeof currencyChangeInput>): Promise<CurrencyResult> {
+export async function setCurrency(ctx: Context, { from, to, confirmed }: z.infer<typeof currencyChangeInput>): Promise<CurrencyResult> {
   return change(ctx, async (tx, currency): Promise<CurrencyResult> => {
-    if (workspaceId !== ctx.workspace.id) return refuse("conflict", `You're now in ${ctx.workspace.name}, so the currency wasn't changed. Reload the page to see that workspace's settings.`);
     if (from !== currency) return refuse("conflict", `The currency was already changed to ${currency}. Reload the page.`);
     if (!CURRENCIES.includes(to)) return refuse("invalid", "Pick a currency from the list.");
     if (to === currency) return { ok: true };

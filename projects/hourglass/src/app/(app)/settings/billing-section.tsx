@@ -41,9 +41,9 @@ export async function BillingSection({ ctx }: { ctx: Context }) {
   return (
     <>
       <h2 className="mt-3 text-base font-semibold">Billing</h2>
-      <CurrencyForm key={ctx.workspace.id} workspaceId={ctx.workspace.id} currency={currency} options={currencyOptions(currency)} />
+      <CurrencyForm key={ctx.workspace.id} currency={currency} options={currencyOptions(currency)} />
       {/* The currency is in the key: an amount half typed for one currency must not be saved in another. */}
-      <DefaultRate key={`${ctx.workspace.id} ${currency}`} kept={kept} workspaceId={ctx.workspace.id} currency={currency} today={localDate(new Date(), fmt.timeZone)} hasRates={hasRates} rates={rates.map((rate, i) => rateRow(rate, rates[i - 1]?.from, currency, fmt))} />
+      <DefaultRate key={`${ctx.workspace.id} ${currency}`} kept={kept} currency={currency} today={localDate(new Date(), fmt.timeZone)} hasRates={hasRates} rates={rates.map((rate, i) => rateRow(rate, rates[i - 1]?.from, currency, fmt))} />
     </>
   );
 }
