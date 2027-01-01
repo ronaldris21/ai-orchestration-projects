@@ -123,7 +123,7 @@ test("the read after a saved start leaves the reopened editor, the typed descrip
   await page.clock.install();
   await seedRunning(db, workspace, ago(HOUR));
   await openRunning(page);
-  // The page's clock stands still from here, so the bar's 5 s poll can't bring the news in place of the read.
+  // The page's clock stands still from here, so the bar's 30 s poll can't bring the news in place of the read.
   await page.clock.pauseAt(Date.now() + 1000);
   let saved = false;
   let held = 0;
@@ -161,6 +161,7 @@ test("the read after a saved start leaves the reopened editor, the typed descrip
 async function watched(page: Page, context: BrowserContext) {
   // The server has answered the read on appearing before anything changes there: that answer is the old timer.
   const appeared = page.waitForResponse((r) => r.request().postData() === "[]");
+  await page.clock.install();
   await openRunning(page);
   await appeared;
   await page.evaluate(() => {
@@ -172,8 +173,8 @@ async function watched(page: Page, context: BrowserContext) {
   await openRunning(other);
   return { other, told: () => page.evaluate(() => (window as unknown as { told: string[] }).told) };
 }
-/** The bar polls every 5 s. */
-const POLLED = { timeout: 15_000 };
+/** Runs the page's clock past the bar's next poll, which comes every 30 s. */
+const nextPoll = (page: Page) => page.clock.runFor(31_000);
 
 for (const [what, before, after] of [["under", 11, 1], ["past", 1, 11]] as const) {
   test(`follows a start moved ${what} 10 hours in another tab, without the tab being left`, async ({ page, context, db, workspace }) => {
@@ -182,7 +183,8 @@ for (const [what, before, after] of [["under", 11, 1], ["past", 1, 11]] as const
     await expect(status(page)).toHaveText(before > 10 ? SAYS : "");
 
     await saveStart(other, ago(after * HOUR));
-    await expect(status(page)).toHaveText(after > 10 ? SAYS : "", POLLED);
+    await nextPoll(page);
+    await expect(status(page)).toHaveText(after > 10 ? SAYS : "");
     expect(await told()).toEqual([]);
   });
 }
@@ -207,7 +209,8 @@ test("follows a timer replaced in another tab between two polls, and dismisses t
   await expect(startEditor(other)).toHaveCount(0);
   await page.unroute("**/tracker", reads);
 
-  await expect(description(page)).toHaveValue("Brand new one", POLLED);
+  await nextPoll(page);
+  await expect(description(page)).toHaveValue("Brand new one");
   await expect(details(page)).toContainText("Running 12 h");
   await dismissButton(page).click();
   const [running] = await db<{ id: string }[]>`select id from time_entries where workspace_id = ${workspace.id} and ended_at is null`;
@@ -221,7 +224,9 @@ test("goes when the timer is stopped in another tab", async ({ page, context, db
   await expect(status(page)).toHaveText(SAYS);
 
   await stopButton(other).click();
-  await expect(status(page)).toHaveText("", POLLED);
+  await expect(bar(other)).toHaveAttribute("aria-busy", "false");
+  await nextPoll(page);
+  await expect(status(page)).toHaveText("");
   await expect(details(page)).toHaveCount(0);
   expect(await told()).toEqual([]);
 });

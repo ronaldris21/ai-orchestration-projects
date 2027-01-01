@@ -42,7 +42,7 @@ for (const { where, running, place } of places) {
       await seed(db, workspace, { running, tagged: own });
       const before = own ? "Tags: Design. Change" : "Tags: none. Choose";
 
-      // This tab's clock stops, so that the timer bar's read every 5 s can't come before its pick.
+      // This tab's clock stops, so that the timer bar's read every 30 s can't come before its pick.
       await page.clock.install();
       await page.goto("/tracker");
       await expect(picker(place(page))).toHaveAccessibleName(before);
