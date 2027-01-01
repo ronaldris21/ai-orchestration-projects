@@ -202,8 +202,12 @@ describe("a revoke after the person joined", () => {
     expect((await dialog.findByRole("alert")).textContent).toContain("has already joined this workspace.");
     expect(screen.queryByTestId("entry-toast")).toBeNull();
 
+    // There is nothing left to revoke, so the question stops offering it, and focus is not left behind (CLK-385).
     const cancel = dialog.getByRole<HTMLButtonElement>("button", { name: "Cancel" });
     await waitFor(() => expect(cancel.disabled).toBe(false));
+    expect(dialog.queryByRole("button", { name: "Revoke invite" })).toBeNull();
+    expect(screen.getByRole("dialog").textContent).not.toContain("invite this address again");
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
     fireEvent.click(cancel);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Pending invites" })));
@@ -236,6 +240,19 @@ describe("focus after a change takes its control away", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revoke the invite for new@example.test" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke invite" }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Pending invites" })));
+  });
+});
+
+describe("keeping an invite", () => {
+  it("is announced, and focus stays in the row (CLK-385)", async () => {
+    const page = show({ tab: "invites", invites: [invite({ valid: false })] });
+    actions.keepInviteAction.mockImplementation(async () => {
+      page.rerender(view({ tab: "invites", invites: [invite()] }));
+      return { ok: "Invite kept." };
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Keep invite" }));
+    expect((await screen.findByTestId("entry-toast")).textContent).toContain("Kept the invite for new@example.test.");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy link for new@example.test" }));
   });
 });
 

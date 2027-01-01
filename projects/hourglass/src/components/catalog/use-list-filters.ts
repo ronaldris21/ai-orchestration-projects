@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition, type RefObject } from "react";
 import { parsePage } from "@/lib/reports/summary-url";
 import type { ArchiveStatus } from "@/server/catalog-common";
 
@@ -90,7 +90,8 @@ export function useListFilters(search: string, shown?: { page: number }): ListFi
   const asked = useRef<string | null>(null);
   /** A change that left a later page is kept in history, so Back returns to that page. */
   const pushing = useRef(false);
-  useEffect(() => {
+  // In the commit itself: a late effect would also forget a change made between the commit and the effect.
+  useLayoutEffect(() => {
     if (pending) return;
     asked.current = null;
     pushing.current = false;

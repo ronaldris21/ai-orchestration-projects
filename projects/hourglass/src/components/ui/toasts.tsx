@@ -49,7 +49,7 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: (key: number
       className="pointer-events-auto flex items-start gap-3 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
     >
       {toast.kind === "error" ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden /> : <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />}
-      <p>{toast.text}</p>
+      <p className="min-w-0 wrap-anywhere">{toast.text}</p>
       {undo && (
         <Button
           variant="ghost"

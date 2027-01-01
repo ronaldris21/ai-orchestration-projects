@@ -71,6 +71,7 @@ export function useMemberAsks(workspaceName: string, say: (message: string) => v
   return {
     request,
     returnFocus,
+    say,
     close: () => setRequest(null),
     role(member: MemberRow, role: Role, focus: HTMLElement | null) {
       ask(
@@ -122,8 +123,12 @@ export function useMemberAsks(workspaceName: string, say: (message: string) => v
             answer(
               async () => {
                 const r = await revokeInviteAction(undefined, formOf({ inviteId: invite.id }));
-                // The row is gone, and its neighbour may be too: joining spends all of the address's invites.
-                if (r?.joined) returnFocus.current = document.getElementById("invites-heading");
+                if (r?.joined) {
+                  // The row is gone, and its neighbour may be too: joining spends all of the address's invites.
+                  returnFocus.current = document.getElementById("invites-heading");
+                  // Nothing is left to revoke, so the question takes back what it offered.
+                  setRequest((asked) => asked && { ...asked, description: "", spent: true });
+                }
                 return r;
               },
               { tried: `revoke the invite for ${invite.email}`, done: `the invite for ${invite.email} was revoked` },
