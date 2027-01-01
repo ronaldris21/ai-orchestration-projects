@@ -8,8 +8,14 @@ const SHARED = "src/lib/billing/";
 const { own, outside } = splitCode([SERVER, SHARED]);
 
 const ALLOWED = /^(server-only|node:(?!process$)[\w/]+|drizzle-orm(\/[\w-]+)*|zod|@\/db\/schema\/billing|@\/lib\/money)$/;
-const foreignImports = (code: string, file = `${SERVER}provider.ts`) =>
-  importsOf(code).filter((i) => !ALLOWED.test(i) && ![SERVER, SHARED].some((folder) => importTarget(i, file).startsWith(folder)));
+const INDEX = /^src\/server\/billing\/(index(\.\w+)?)?$/;
+/** The shared folder is for client code too, so it can't reach the server's. Nobody inside needs the index: it imports them. */
+function staysInside(spec: string, file: string): boolean {
+  const target = importTarget(spec, file);
+  if (spec.includes("${") || INDEX.test(target)) return false;
+  return target.startsWith(SHARED) || (target.startsWith(SERVER) && file.startsWith(SERVER));
+}
+const foreignImports = (code: string, file = `${SERVER}provider.ts`) => importsOf(code).filter((i) => !ALLOWED.test(i) && !staysInside(i, file));
 const PRODUCT_WORD = /hourglass|clockify|timer|tracker|billable|timesheet|time[ _-]?entr/i;
 const PROVIDER_WORD = /stripe|paddle/i;
 const mayNameProvider = (file: string) => file === `${SERVER}settings.ts` || PROVIDER_WORD.test(file.split("/").at(-1) ?? "");
@@ -35,8 +41,11 @@ describe("the rest of the app", () => {
     expect(outside.filter((f) => deepImports(read(f), f, SERVER).length > 0)).toEqual([]);
   });
 
-  it("never names the tables", () => {
-    expect(outside.filter((f) => !isTest(f) && !f.startsWith("src/db/schema/") && TABLE.test(read(f)))).toEqual([]);
+  // The workspace purge lists the tables it leaves to the database, each with its reason. It has no query on them.
+  it("never names the tables, except as a key in the purge's list", () => {
+    const purge = "src/server/workspace-purge.ts";
+    const withoutKeys = (f: string) => (f === purge ? read(f).replace(/^ {2}billing_(checkouts|subscriptions): "[^"\n]+",$/gm, "") : read(f));
+    expect(outside.filter((f) => !isTest(f) && !f.startsWith("src/db/schema/") && TABLE.test(withoutKeys(f)))).toEqual([]);
   });
 });
 
@@ -55,6 +64,7 @@ describe("the scans see what they should", () => {
     'const a = await import("@/server/auth");',
     "const a = await import(`@/server/${name}`);",
     "const a = await import(name);",
+    "const a = await import(`./${name}`);",
     "const a = require('next/server');",
     'import {\n  a,\n} from "next/headers";',
   ])("a foreign import: %s", (code) => {
@@ -86,7 +96,15 @@ describe("the scans see what they should", () => {
     [`${SERVER}provider.ts`, "../billing-notes", false],
     [`${SERVER}providers/fake.ts`, "../../auth", false],
     [`${SERVER}providers/fake.ts`, "..", false],
+    [`${SERVER}providers/fake.ts`, "../", false],
+    [`${SERVER}providers/fake.ts`, "../index", false],
+    [`${SERVER}providers/fake.ts`, "../index.ts", false],
+    [`${SHARED}plan.ts`, "./types", true],
+    [`${SHARED}plan.ts`, "@/server/billing/store", false],
+    [`${SHARED}plan.ts`, "../../server/billing/store", false],
     [`${SERVER}providers/fake.ts`, "@/server/billing", false],
+    [`${SERVER}providers/fake.ts`, "@/server/billing/index", false],
+    [`${SERVER}provider.ts`, "./index", false],
   ])("in %s, %s is allowed: %s", (file, spec, allowed) => {
     expect(foreignImports(`import { a } from "${spec}";`, file)).toEqual(allowed ? [] : [spec]);
   });

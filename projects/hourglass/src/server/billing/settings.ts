@@ -19,6 +19,8 @@ type StripeSetting = "STRIPE_SECRET_KEY" | "STRIPE_WEBHOOK_SECRET" | "STRIPE_PRI
 const valueOf = (env: Env, name: string): string => env[name]?.trim() ?? "";
 
 const PRICE_ID = /^price_[A-Za-z0-9]+$/;
+/** `org` is a key for all accounts of an organization. */
+const LIVE_KEY = /^[sr]k_(org_)?live_/;
 
 /** `a=<id>|<older id>,b=<id>`. null: a key is missing, unknown or repeated, or an id is wrong or used twice. */
 function readPrices(value: string, keys: readonly string[]): Record<string, string[]> | null {
@@ -72,8 +74,12 @@ function fakeSettings(env: Env, o: Options): BillingSettings {
 /**
  * Throws an Error that names settings, never values. Empty counts as unset. The deploy rehearsal runs on a copy of
  * real data, so it gets no provider whatever the caller says.
+ *
+ * A live key has no business outside production, used or not. In production it doesn't matter while billing is off:
+ * emptying BILLING_PROVIDER is the emergency switch, and the app has to start then.
  */
 export function readBillingSettings(env: Env, o: Options): BillingSettings {
+  if (!o.live && LIVE_KEY.test(valueOf(env, "STRIPE_SECRET_KEY"))) throw new Error("STRIPE_SECRET_KEY must be a test key outside production, also while billing is off.");
   const provider = valueOf(env, "BILLING_PROVIDER");
   if (provider === "") return { provider: "off" };
   if (provider !== "fake" && provider !== "stripe") throw new Error("BILLING_PROVIDER must be fake or stripe, or unset to turn billing off.");
