@@ -30,7 +30,7 @@ async function typeOffline(page: Page, db: postgres.Sql, workspace: Workspace): 
 
 test("stays in the field, is said to be unsaved, and is saved when the connection is back", async ({ page, db, workspace }) => {
   const id = await typeOffline(page, db, workspace);
-  await expect(unsaved(page)).toContainText("isn't saved");
+  await expect.soft(unsaved(page)).toContainText("isn't saved");
   await expect(description(page)).toHaveValue(TYPED);
   expect(await stored(db, id)).toBe("Deep work");
 
