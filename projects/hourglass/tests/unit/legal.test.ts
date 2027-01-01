@@ -24,8 +24,8 @@ function strings(value: unknown): string[] {
 }
 const unbacked = (words: string[]) => words.filter((w) => UNBACKED.test(w));
 
-const NOBODY = { ...config.LEGAL, operator: null, contact: null, country: null, hosting: null };
-const SOMEBODY = { ...config.LEGAL, operator: "Acme Ltd", contact: "privacy@acme.test", country: "Ruritania", hosting: "A rack in a cellar" };
+const NOBODY = { ...config.LEGAL, operator: null, contact: null, country: null, hosting: null, law: null };
+const SOMEBODY = { ...config.LEGAL, operator: "Acme Ltd", contact: "privacy@acme.test", country: "Ruritania", hosting: "A rack in a cellar", law: "The courts of Ruritania" };
 const allWords = () => strings([config, config.privacySections(SOMEBODY), config.termsSections(SOMEBODY)]);
 
 describe("words we can't back", () => {
@@ -43,17 +43,21 @@ describe("words we can't back", () => {
 describe("what the owner has not decided", () => {
   it("shows as not set, never as an empty or made-up value", () => {
     const words = strings([config.privacySections(NOBODY), config.termsSections(NOBODY)]);
-    for (const label of ["Run by", "Contact address", "Country", "Hosting"]) expect(words).toContain(`${label}: Not set yet`);
+    for (const label of ["Run by", "Contact address", "Country", "Hosting", "Law and courts for a dispute"]) expect(words).toContain(`${label}: Not set yet`);
     for (const word of words) {
       expect(word.trim()).not.toBe("");
       expect(word).not.toMatch(/null|undefined|:\s*\.?$/);
     }
   });
 
-  it("is what the shipped pages say today", () => {
-    expect(config.LEGAL).toMatchObject({ draft: true, operator: null, contact: null, country: null, hosting: null });
-    expect(config.PRIVACY).toEqual(config.privacySections(NOBODY));
-    expect(config.TERMS).toEqual(config.termsSections(NOBODY));
+  it("leaves no gap in the shipped pages once they stop being a draft", () => {
+    if (!config.LEGAL.draft) expect(strings([config.PRIVACY, config.TERMS]).join(" ")).not.toContain("Not set yet");
+    expect(config.PRIVACY).toEqual(config.privacySections(config.LEGAL));
+    expect(config.TERMS).toEqual(config.termsSections(config.LEGAL));
+  });
+
+  it("shows the law that applies once it is set", () => {
+    expect(strings(config.termsSections(SOMEBODY))).toContain("Law and courts for a dispute: The courts of Ruritania");
   });
 
   it("shows a value once it is set, on both pages", () => {
@@ -88,9 +92,9 @@ describe("the numbers in the text are the numbers in the code", () => {
     const compose = read("infra/docker-compose.yml");
     expect(compose).toContain('options: { max-size: "10m", max-file: "5" }');
     expect(text).toContain("50 MB");
-    // The database services have no limit. Once they get one, this sentence changes.
+    // Once the database log rotates, this sentence changes.
     expect(compose.slice(compose.indexOf("x-db: &db"), compose.indexOf("x-app: &app"))).not.toContain("logging");
-    expect(text).toContain("No size limit is set on it yet");
+    expect(text).toContain("so old lines can stay for a long time");
   });
 });
 
