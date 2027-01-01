@@ -5,6 +5,7 @@ Builds a message, keeps it encrypted in the database until it is sent, and sends
 | file | what it does |
 |---|---|
 | `message.ts` | `renderEmail`: both parts of a message from plain text, in one layout |
+| `http-sender.ts` | `httpSender`: one POST in Resend's shape, and a code for every way it can fail |
 | `settings.ts` | `readEmailSettings`: `off`, `mailbox` or `http`, or an error that names the wrong setting |
 | `seal.ts` | `emailKeys`: encrypts a waiting message, and turns an address into a key for counting |
 | `sender.ts` | `Sender`: what a transport has to be |

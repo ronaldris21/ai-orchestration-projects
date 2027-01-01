@@ -82,6 +82,28 @@ describe("readBillingSettings", () => {
   });
 });
 
+describe("a live key", () => {
+  const providers = [undefined, "", " ", "fake", "stripe"];
+  const prefixes = ["sk_live_", "rk_live_", "sk_org_live_"];
+  const withLiveKey = (prefix: string, provider: string | undefined) => ({ ...stripe, BILLING_PROVIDER: provider, STRIPE_SECRET_KEY: ` ${prefix}${CANARY}` });
+
+  it.each(prefixes.flatMap((prefix) => providers.map((provider) => [prefix, provider] as const)))("%s outside production stops the start, with BILLING_PROVIDER %j", (prefix, provider) => {
+    const message = refusal(withLiveKey(prefix, provider), { fakeAllowed: true });
+    expect(message).toMatch(/^STRIPE_SECRET_KEY must be a test key outside production/);
+    expect(message).not.toContain(CANARY);
+    expect(message).not.toContain(prefix);
+  });
+
+  // Emptying BILLING_PROVIDER is how billing is switched off in an emergency. The app has to start then.
+  it.each(["sk_live_", "rk_live_"])("%s in production doesn't stop the start while billing is off", (prefix) => {
+    for (const provider of [undefined, "", " "]) expect(read(withLiveKey(prefix, provider), { live: true })).toEqual({ provider: "off" });
+  });
+
+  it("a test key stops no start while billing is off", () => {
+    for (const live of [false, true]) expect(read({ ...stripe, BILLING_PROVIDER: "" }, { live })).toEqual({ provider: "off" });
+  });
+});
+
 describe("the test provider", () => {
   const fake = { BILLING_PROVIDER: "fake" };
 
