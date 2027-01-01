@@ -8,7 +8,7 @@ import type { RunningTimer, TimerSnapshot } from "@/app/(app)/tracker/timer-type
 import { FormatProvider } from "@/lib/format/provider";
 import type { StopIntent } from "@/lib/stop-intent";
 import type { ProjectRef } from "./picker-types";
-import { sendStop } from "./send-stop";
+import { NO_ANSWER, sendStop } from "./send-stop";
 import { TIMER_TAKEN } from "./timer-running";
 import { TimerBar } from "./timer-bar";
 
@@ -275,6 +275,193 @@ describe("a read whose answer comes while an edit is on its way (CLK-479)", () =
     expect(taken).toHaveBeenCalledOnce();
     expect(screen.getByTestId("timer-elapsed").textContent).toBe("11:00:00");
     window.removeEventListener(TIMER_TAKEN, taken);
+  });
+});
+
+describe("a description whose save failed (CLK-483)", () => {
+  const TYPED = "Deep work, part 2";
+  const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+  const saved = (text: string) => ({ ok: true as const, value: timer({ description: text }) });
+  const note = () => screen.queryByTestId("timer-description-unsaved")?.textContent ?? null;
+  const dropped = () => screen.queryByTestId("timer-description-dropped")?.textContent ?? null;
+  /** The server can be reached: a read answers with `text` on the timer, and a write is stored. */
+  function reachable(text = "Deep work") {
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer({ description: text })));
+    vi.mocked(updateTimerAction).mockImplementation(async (_, patch) => saved(patch.description!));
+  }
+  /** The bar after `TYPED` was sent with the connection cut. */
+  async function cut() {
+    vi.mocked(getTimerAction).mockImplementation(lost);
+    vi.mocked(updateTimerAction).mockImplementation(lost);
+    render(bar(snapshot(timer())));
+    type(TYPED);
+    await pass(800);
+    expect(updateTimerAction).toHaveBeenCalledOnce();
+    vi.mocked(updateTimerAction).mockClear();
+  }
+
+  it("stays in the field, is said to be unsaved, and is saved once a read gets through", async () => {
+    await cut();
+    await pass(10_000);
+    expect(description().value).toBe(TYPED);
+    expect(note()).toMatch(/isn't saved/);
+    expect(updateTimerAction).not.toHaveBeenCalled();
+
+    reachable();
+    await pass(5_000);
+    expect(description().value).toBe(TYPED);
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: TYPED });
+    expect(note()).toBeNull();
+  });
+
+  it("is kept over the read that follows at once when only the write was lost", async () => {
+    vi.mocked(getTimerAction).mockResolvedValue(snapshot(timer()));
+    vi.mocked(updateTimerAction).mockImplementation(lost);
+    render(bar(snapshot(timer())));
+    type(TYPED);
+    await pass(800);
+    await pass(0);
+    expect(description().value).toBe(TYPED);
+    expect(note()).toMatch(/isn't saved/);
+  });
+
+  it("is sent as soon as the browser says it is online again", async () => {
+    await cut();
+    reachable();
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: TYPED });
+  });
+
+  it("is saved by the next edit", async () => {
+    await cut();
+    reachable();
+    type(`${TYPED}, done`);
+    await pass(800);
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: `${TYPED}, done` });
+    expect(note()).toBeNull();
+  });
+
+  it("is not written again when the save had arrived and only its answer was lost", async () => {
+    await cut();
+    reachable(TYPED);
+    await pass(5_000);
+    expect(updateTimerAction).not.toHaveBeenCalled();
+    expect(note()).toBeNull();
+  });
+
+  it("is not written over one changed elsewhere until the person says so", async () => {
+    await cut();
+    reachable("Theirs");
+    await pass(10_000);
+    fireEvent.blur(description());
+    await pass(0);
+    expect(updateTimerAction).not.toHaveBeenCalled();
+    expect(description().value).toBe(TYPED);
+    expect(note()).toContain("Theirs");
+
+    fireEvent.keyDown(description(), { key: "Enter" });
+    await pass(0);
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: TYPED });
+    expect(note()).toBeNull();
+  });
+
+  it("is written over one changed elsewhere by an edit made after that was said", async () => {
+    await cut();
+    reachable("Theirs");
+    await pass(5_000);
+    type("Mine after all");
+    await pass(800);
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: "Mine after all" });
+    expect(note()).toBeNull();
+  });
+
+  it("is carried by Stop when the timer still has the text the edit began from", async () => {
+    await cut();
+    reachable();
+    vi.mocked(sendStop).mockResolvedValue({ ok: true, value: { durationSeconds: 3600, discarded: false } });
+    await press("Stop");
+    expect(sendStop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }), expect.anything(), TYPED);
+    expect(dropped()).toBeNull();
+  });
+
+  it("is not carried by Stop over one changed elsewhere, and can still be copied", async () => {
+    await cut();
+    reachable("Theirs");
+    vi.mocked(sendStop).mockResolvedValue({ ok: true, value: { durationSeconds: 3600, discarded: false } });
+    await press("Stop");
+    expect(sendStop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }), expect.anything(), undefined);
+    expect(dropped()).toContain(TYPED);
+  });
+
+  it("is saved after a Stop that got no answer either, once a read gets through", async () => {
+    await cut();
+    vi.mocked(sendStop).mockResolvedValue(NO_ANSWER);
+    await press("Stop");
+    await pass(3_000);
+    expect(description().value).toBe(TYPED);
+    expect(note()).toMatch(/isn't saved/);
+    reachable();
+    await pass(5_000);
+    expect(updateTimerAction).toHaveBeenCalledExactlyOnceWith("a", { description: TYPED });
+    expect(note()).toBeNull();
+  });
+
+  it("can be copied when a read finds that the timer has ended, until that is dismissed", async () => {
+    await cut();
+    vi.mocked(getTimerAction).mockResolvedValue(IDLE);
+    await pass(5_000);
+    expect(state()).toBe("idle");
+    expect(dropped()).toContain(TYPED);
+    expect(note()).toBeNull();
+    await press("Dismiss");
+    expect(dropped()).toBeNull();
+  });
+
+  it("can be copied when the save is refused because the timer has ended", async () => {
+    vi.mocked(getTimerAction).mockResolvedValue(IDLE);
+    vi.mocked(updateTimerAction).mockResolvedValue({ ok: false, code: "not_found", error: "This timer isn't running anymore." });
+    render(bar(snapshot(timer())));
+    type(TYPED);
+    await pass(800);
+    expect(state()).toBe("idle");
+    expect(dropped()).toContain(TYPED);
+  });
+
+  it("stays after a read when the server refused the text itself, and is not sent again by itself", async () => {
+    reachable();
+    vi.mocked(updateTimerAction).mockResolvedValue({ ok: false, code: "invalid", error: "Description can be at most 3000 characters." });
+    render(bar(snapshot(timer())));
+    type(TYPED);
+    await pass(800);
+    await pass(10_000);
+    expect(description().value).toBe(TYPED);
+    expect(note()).toContain("at most 3000 characters");
+    expect(updateTimerAction).toHaveBeenCalledOnce();
+  });
+
+  it("does not hold up Stop when the server refused the text, and can still be copied", async () => {
+    reachable();
+    vi.mocked(updateTimerAction).mockResolvedValue({ ok: false, code: "invalid", error: "Too long." });
+    vi.mocked(sendStop).mockResolvedValue({ ok: true, value: { durationSeconds: 3600, discarded: false } });
+    render(bar(snapshot(timer())));
+    type(TYPED);
+    await pass(800);
+    await press("Stop");
+    expect(sendStop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }), expect.anything(), undefined);
+    expect(dropped()).toContain(TYPED);
+  });
+
+  it("stays after the next read when it was refused over the workspace, and is saved then", async () => {
+    render(bar(snapshot(timer())));
+    type(TYPED);
+    await pass(800); // every action is refused
+    expect(description().value).toBe(TYPED);
+    expect(note()).toMatch(/isn't saved/);
+    reachable();
+    await pass(5_000);
+    expect(description().value).toBe(TYPED);
+    expect(updateTimerAction).toHaveBeenLastCalledWith("a", { description: TYPED });
+    expect(note()).toBeNull();
   });
 });
 
