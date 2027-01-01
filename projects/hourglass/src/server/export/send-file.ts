@@ -1,7 +1,10 @@
 import "server-only";
 // Makes a CSV file and sends it in pieces, at the reader's pace (CLK-437). Both download routes answer through here. The
 // file is whole, and its database work over, before the first byte is sent; each piece is let go once it is sent.
+import { z } from "zod";
+import { reportAnsweredError } from "@/instrumentation-node";
 import { CSV_START, csvLine } from "@/lib/reports/csv";
+import { refusedDigest, WORKSPACE_MISSING } from "@/lib/shown-workspace";
 
 type Row = readonly string[];
 /** Adds rows to the file. Throws, which ends the making, once the file is too large or nobody waits for it any more. */
@@ -36,6 +39,17 @@ class NobodyWaits extends Error {}
 /** A refusal in the person's words: the page shows it beside the button. */
 export const refuse = (message: string, status: number) =>
   new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+
+/** The `workspace` of a download's address: the one the page that linked to it shows. Null when it names none. */
+export const linkedWorkspace = z.string().max(64).nullable().catch("not one");
+
+/** For the catch around a download's `getContext(link)`: 409 with the route's own words. Anything else goes on up. */
+export async function refuseLink(err: unknown, request: Request, routePath: string, words: { other: string; unnamed: string }): Promise<Response> {
+  const digest = refusedDigest(err);
+  if (!digest) throw err;
+  await reportAnsweredError(err, request, routePath);
+  return refuse(digest === WORKSPACE_MISSING ? words.unnamed : words.other, 409);
+}
 
 export async function sendFile(asked: FileRequest): Promise<Response> {
   const { request, userId } = asked;

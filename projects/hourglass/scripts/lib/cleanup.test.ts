@@ -1,16 +1,19 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { pidAlive } from "./proc";
 
 const FIXTURE = join(import.meta.dirname, "..", "..", "tests", "integration", "fixtures", "group-kill.ts");
-const waitFor = async (what: string, ok: () => boolean, ms = 10_000) => {
-  const until = Date.now() + ms;
-  while (!ok()) {
-    if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((r) => setTimeout(r, 50));
-  }
-};
+/** The pid on the run's `grandchild <pid>` line, however long that takes; rejects once the run can no longer print it. */
+const grandchildPid = (run: ChildProcess) =>
+  new Promise<number>((resolve, reject) => {
+    let out = "";
+    run.stdout!.on("data", (c: Buffer) => {
+      const pid = /grandchild (\d+)\n/.exec((out += c.toString()))?.[1];
+      if (pid) resolve(Number(pid));
+    });
+    run.once("close", (code) => reject(new Error(`the run ended (${code}) without printing the grandchild's pid`)));
+  });
 
 describe("killGroupOnCleanup", () => {
   it("SIGTERM to the run kills the stage's whole process group before the run exits", async () => {
@@ -20,17 +23,16 @@ describe("killGroupOnCleanup", () => {
     run.stdout.on("data", (c: Buffer) => (out += c.toString()));
     const exited = new Promise<number | null>((resolve) => run.once("exit", (code) => resolve(code)));
     let grandchild = 0;
-    try {
-      await waitFor("the grandchild's pid", () => /grandchild \d+/.test(out));
-      grandchild = Number(/grandchild (\d+)/.exec(out)?.[1]);
-      expect(pidAlive(grandchild)).toBe(true);
-      run.kill("SIGTERM");
-      expect(await exited).toBe(143);
-      expect(pidAlive(grandchild), "the grandchild blocked in spawnSync died with the group").toBe(false);
-      expect(out, "cleanups see that the run is shutting down, so a killed run records nothing").toContain("shutting-down:true");
-    } finally {
+    // Not a `finally`: that never runs when the test's own limit ends a wait, and this does.
+    onTestFinished(() => {
       run.kill("SIGKILL");
       if (grandchild > 0 && pidAlive(grandchild)) process.kill(grandchild, "SIGKILL");
-    }
+    });
+    grandchild = await grandchildPid(run);
+    expect(pidAlive(grandchild)).toBe(true);
+    run.kill("SIGTERM");
+    expect(await exited).toBe(143);
+    expect(pidAlive(grandchild), "the grandchild blocked in spawnSync died with the group").toBe(false);
+    expect(out, "cleanups see that the run is shutting down, so a killed run records nothing").toContain("shutting-down:true");
   }, 30_000);
 });
