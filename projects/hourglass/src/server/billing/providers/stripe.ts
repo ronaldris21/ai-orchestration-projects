@@ -149,7 +149,12 @@ export function stripeProvider(s: Extract<BillingSettings, { provider: "stripe" 
       const raw = inMode(found(await read(id)));
       const item = ourItem(raw) ?? (raw.items.data.length === 1 ? raw.items.data[0] : null);
       if (!item) throw new ProviderError("bad-answer");
-      const params = { quantity: String(seats), proration_behavior: charge === "now" ? "always_invoice" : "create_prorations" };
+      const params = {
+        quantity: String(seats),
+        proration_behavior: charge === "now" ? "always_invoice" : "create_prorations",
+        // A job asks, and nobody is there to confirm a payment. Without this Stripe takes the customer as present.
+        off_session: "true",
+      };
       const changed = found(await call("POST", path("subscription_items", item.id), { params, answer: CHANGED_ITEM }));
       inMode(changed.price);
       if (changed.quantity !== seats) throw new ProviderError("bad-answer");

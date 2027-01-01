@@ -8,9 +8,9 @@ const TOLERANCE_SECONDS = 300;
 
 /** The header is `t=<seconds>,v1=<hex>,v1=<hex>,v0=…`. Only `t` and `v1` are signed or count. */
 function readHeader(header: string): { t: string; signatures: Buffer[] } | null {
-  const entries = header.split(",").map((entry) => {
+  const entries = header.split(",").flatMap((entry) => {
     const at = entry.indexOf("=");
-    return { name: entry.slice(0, at).trim(), value: entry.slice(at + 1).trim() };
+    return at < 0 ? [] : [{ name: entry.slice(0, at).trim(), value: entry.slice(at + 1).trim() }];
   });
   const valuesOf = (name: string) => entries.filter((e) => e.name === name).map((e) => e.value);
   const [t, ...more] = valuesOf("t");
