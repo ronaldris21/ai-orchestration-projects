@@ -2,9 +2,10 @@
 // hosts, names) or the call refuses. It judges what the postgres.js client will really connect to, because the client lets the URL's query string (?host=, ?port=) and the
 // PG* environment variables override the URL. Reasons never contain the URL, a password or an environment value.
 import postgres from "postgres";
+import { PORTS } from "../config/ports";
 
-export const DEV_DB_PORT = 54321;
-export const TESTING_DB_PORT = 54322;
+export const DEV_DB_PORT = PORTS.db.development;
+export const TESTING_DB_PORT = PORTS.db.testing;
 /** Names of disposable databases on the testing server: `ci_<epoch ms>_<hex>` and `preview_<epoch ms>_<hex>`. */
 export const THROWAWAY_DB_NAME = /^(ci|preview)_(\d{13})_[0-9a-f]{6}$/;
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1"];

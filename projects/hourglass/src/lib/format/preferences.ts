@@ -1,5 +1,6 @@
 // No zod here: client bundles load this file, and zod's `new Function` probe violates the CSP.
-import type { DurationFormat, WeekStart } from "@/lib/time";
+import type { WeekStart } from "@/lib/dates";
+import type { DurationFormat } from "@/lib/time";
 
 export const WEEK_STARTS = ["monday", "sunday", "saturday"] as const;
 export const DATE_FORMATS = ["MM/DD/YYYY", "DD/MM/YYYY", "YYYY-MM-DD"] as const;

@@ -4,7 +4,7 @@
  */
 import { isCivilDate } from "@/lib/reports/summary-url";
 import { addDays, localDate, startOfWeekDate, type WeekStart } from "@/lib/time";
-import { civilLabel as label } from "@/lib/time/months";
+import { civilLabel as label } from "@/lib/dates";
 import { DEFAULT_SLOT, type Slot } from "./zoom";
 
 export const VIEWS = ["week", "day"] as const;

@@ -2,9 +2,9 @@
 
 import { useRef, useState } from "react";
 import { PageToolbar, ToolbarPage } from "@/components/layout/page";
-import { EntryToasts, useEntryToasts } from "@/components/tracker/entry-toasts";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SearchField } from "@/components/ui/search-field";
+import { Toasts, useToasts } from "@/components/ui/toasts";
 import { findPeople, type TeamTab } from "@/lib/team-list";
 import { InviteDialog } from "./invite-dialog";
 import { InviteList } from "./invite-list";
@@ -33,7 +33,7 @@ export function TeamView({ tab, members, invites, workspaceName, manage, note }:
   // One search per list: what was typed for one says nothing about the other.
   const [queries, setQueries] = useState({ members: "", invites: "" });
   const search = useRef<HTMLInputElement>(null);
-  const { toasts, push, dismiss } = useEntryToasts();
+  const { toasts, push, dismiss } = useToasts();
   const asks = useMemberAsks(workspaceName, (text) => void push({ kind: "info", text }));
 
   const query = queries[tab];
@@ -59,7 +59,7 @@ export function TeamView({ tab, members, invites, workspaceName, manage, note }:
       )}
 
       <ConfirmDialog request={asks.request} onClose={asks.close} returnFocus={asks.returnFocus} />
-      <EntryToasts toasts={toasts} onDismiss={dismiss} />
+      <Toasts toasts={toasts} onDismiss={dismiss} />
     </ToolbarPage>
   );
 }

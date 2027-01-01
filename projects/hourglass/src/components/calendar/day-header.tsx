@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { calendarHref } from "@/lib/calendar/nav";
 import type { Slot } from "@/lib/calendar/zoom";
 import { useFormat } from "@/lib/format/provider";
-import { civilLabel } from "@/lib/time/months";
+import { civilLabel } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 /** "Tuesday, March 10", as a pattern for civilLabel. */
