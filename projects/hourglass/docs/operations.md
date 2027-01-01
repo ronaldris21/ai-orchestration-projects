@@ -174,9 +174,10 @@ numbers out.
 - Either address is judged before the first connection: this machine, the testing port, the testing database by name, no
   `PG*` variable, no query string, no second host. A refusal starts with `refusing TEST_ADMIN_DATABASE_URL:` or
   `refusing the address in .env.testing:` and never shows the address. A refused variable does not fall back to the file.
-- The variable is for a checkout without a `.env.testing`. None of our scripts sets it. Commands that the deploy, `cd` and the
-  nightly run start don't inherit it, and the release gate's tests refuse to run with it. Its password is masked in everything
-  the scripts print.
+- The variable is for a checkout without a `.env.testing`. None of our scripts sets it. Commands that `cd` and the nightly run start
+  don't inherit it, and the release gate's tests refuse to run with it. A deploy started by hand passes the shell's whole
+  environment to most of its commands, this variable included (in the environment, never as an argument). Its password is masked
+  in everything the scripts print.
 - **It does not cover CI slots, port claims and the other locks yet**: `scripts/lib/lock.ts` still reads `.env.testing`. So
   `pnpm pipeline ci`, `pnpm pipeline preview`, `pnpm test:e2e` and `pnpm test:visual` need that file even when the variable is
   set. CLK-474 part 2 changes that.

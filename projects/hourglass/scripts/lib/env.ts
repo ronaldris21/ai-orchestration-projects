@@ -53,11 +53,20 @@ export function migrationBlockedReason(env: AppEnv, vars: Record<string, string 
   return null;
 }
 
-/** Hides the password in any postgres URL, plus any known secret values. Use on everything a script prints. */
+/** A known value as it may be printed: a postgres address keeps all but its password, anything else is hidden whole. */
+function masked(secret: string): string {
+  const address = secret.replace(/^(postgres(?:ql)?:\/\/[^:/?#]*:).*@/s, "$1***@");
+  return address === secret ? "***" : address;
+}
+
+/**
+ * Hides any known secret values, plus the password in any postgres URL. Use on everything a script prints. The known values
+ * go first, the longest before the rest: the pattern ends a password at its first `@`, and would leave what follows.
+ */
 export function maskSecrets(text: string, secrets: readonly string[] = knownSecrets()): string {
-  let out = text.replace(/(postgres(?:ql)?:\/\/[^:/\s@]+:)[^@\s]+@/g, "$1***@");
-  for (const s of secrets) if (s.length >= 6) out = out.split(s).join("***");
-  return out;
+  let out = text;
+  for (const s of secrets.filter((v) => v.length >= 6).sort((a, b) => b.length - a.length)) out = out.split(s).join(masked(s));
+  return out.replace(/(postgres(?:ql)?:\/\/[^:/\s@]+:)[^@\s]+@/g, "$1***@");
 }
 
 const registered = new Set<string>();

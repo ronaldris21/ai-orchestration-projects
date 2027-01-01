@@ -171,7 +171,7 @@ async function status(): Promise<number> {
   console.log("containers (compose project clockify)");
   for (const r of rows) console.log(`  ${r.Service.padEnd(10)} ${r.Image.padEnd(28)} ${r.State}${r.Health ? ` (${r.Health})` : ""}`);
 
-  for (const line of await DEPLOY.status.beforeHealth()) console.log(line);
+  for await (const line of DEPLOY.status.beforeHealth()) console.log(line);
 
   console.log("health");
   for (const e of ENVS) {
@@ -181,7 +181,7 @@ async function status(): Promise<number> {
     console.log(`  ${e.env.padEnd(12)} db ${e.db.padEnd(8)} ${dbState.padEnd(16)} app :${e.appPort} ${app}`);
     for (const line of await DEPLOY.status.besideApp(e.env, e.appPort, app)) console.log(line);
   }
-  for (const line of await DEPLOY.status.afterHealth()) console.log(line);
+  for await (const line of DEPLOY.status.afterHealth()) console.log(line);
   return 0;
 }
 

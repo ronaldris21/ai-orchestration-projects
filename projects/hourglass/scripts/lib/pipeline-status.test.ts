@@ -13,7 +13,7 @@ it.each([
 ] as const)("%s gives its first lines before it throws", async (part, reason, lines) => {
   const printed: string[] = [];
   const print = async () => {
-    for await (const line of await DEPLOY.status[part]()) printed.push(line);
+    for await (const line of DEPLOY.status[part]()) printed.push(line);
   };
   await expect(print()).rejects.toThrow(reason);
   expect(printed).toEqual(lines);

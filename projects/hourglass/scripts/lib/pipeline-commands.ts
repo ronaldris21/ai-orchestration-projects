@@ -21,10 +21,11 @@ export type DeployCommands = {
   plain: Record<string, (args: string[]) => Promise<number>>;
   status: {
     composeFiles: readonly string[];
-    beforeHealth: () => Promise<string[]>;
+    /** Lines around the health block, each given as soon as it is known: the first ones still show when a later one throws. */
+    beforeHealth: () => AsyncIterable<string>;
     /** Lines under an app's health line, which is `health`. */
     besideApp: (env: AppEnv, port: number, health: string) => Promise<string[]>;
-    afterHealth: () => Promise<string[]>;
+    afterHealth: () => AsyncIterable<string>;
   };
 };
 
@@ -41,7 +42,18 @@ function appImages(): string {
   return `app images\n  ${images ? images.split("\n").join("\n  ") : "(none built yet)"}`;
 }
 
-const indented = (lines: string[]) => lines.map((line) => `  ${line}`);
+// CLK-45: which commit each environment serves against its branch tip (pnpm pipeline cd keeps them equal).
+async function* beforeHealth(): AsyncGenerator<string> {
+  yield appImages();
+  yield "continuous deploy (origin tip as of the last fetch vs the commit /api/health reports)";
+  for (const line of await cdStatusLines()) yield `  ${line}`;
+}
+
+// CLK-2: which branch and commit each deployed environment runs.
+async function* afterHealth(): AsyncGenerator<string> {
+  yield "deployed";
+  for (const line of await deployedVersions()) yield `  ${line}`;
+}
 
 export const DEPLOY: DeployCommands = {
   guarded: {
@@ -63,14 +75,8 @@ export const DEPLOY: DeployCommands = {
   plain: { nightly: nightlyCommand },
   status: {
     composeFiles: ["infra/docker-compose.yml", "infra/docker-compose.app-dev.yml"],
-    // CLK-45: which commit each environment serves against its branch tip (pnpm pipeline cd keeps them equal).
-    beforeHealth: async () => [
-      appImages(),
-      "continuous deploy (origin tip as of the last fetch vs the commit /api/health reports)",
-      ...indented(await cdStatusLines()),
-    ],
+    beforeHealth,
     besideApp: async (env, port, health) => (env === "production" ? [await secondFamily(port, health)] : []),
-    // CLK-2: which branch and commit each deployed environment runs.
-    afterHealth: async () => ["deployed", ...indented(await deployedVersions())],
+    afterHealth,
   },
 };
