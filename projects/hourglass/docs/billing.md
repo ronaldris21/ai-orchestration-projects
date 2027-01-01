@@ -1,20 +1,20 @@
 # Billing: how the app charges, and what happens when something fails
 
 The design of the billing module, for whoever reviews it, operates it or takes it into another product. How to turn a
-provider on will be in `docs/operations.md`; the threat table will be in `docs/security.md`. Both come with the code.
+provider on is in `docs/operations.md`; the threat table is in `docs/security.md`. Both grow with the code.
 
 **State on 2027-01-01.** Nothing is sold, no provider is configured in any environment, and no request has gone to Stripe,
 not even in test mode. Prices and plans in the code are placeholders.
 
 | ticket | part | state |
 |---|---|---|
-| CLK-456 | rules, tables, the interface every provider fits | being built |
-| CLK-457 | receive signed events, bring our copy up to date | planned |
+| CLK-456 | rules, tables, the interface every provider fits | built |
+| CLK-457 | receive signed events, bring our copy up to date | the inbox and the sync are in review, the public address is being built |
 | CLK-458 | a local test provider with its own payment page and portal | planned |
 | CLK-459 | the "Plan" page for the owner of a workspace | planned |
 | CLK-460 | a plan's limit on people | planned |
 | CLK-461 | read-only when a plan has ended and the team is over the limit | planned |
-| CLK-462 | the Stripe adapter | planned |
+| CLK-462 | the Stripe adapter | built, not connected to the app yet |
 | CLK-463 | paid seats follow the team | planned |
 | CLK-464 | the daily check against the provider | planned |
 | CLK-465 | a deleted workspace stops paying | planned |
@@ -84,7 +84,7 @@ Invoices, card changes and cancelling are in the provider's portal.
 | open a checkout | the reference is the `Idempotency-Key`: the same key gives the same page |
 | two presses at once | an advisory lock per workspace: the second finds the first one's checkout |
 | a live subscription exists | refused |
-| change seats | the total is sent, not "+1"; no key, because a key would repeat a stored failure for a day |
+| change seats | the total is sent, not "+1"; no key, because a key would repeat a stored failure for a day. A seat bought in the middle of a paid year counts once it is paid: a declined card leaves the year as it was |
 | don't renew | a fixed value |
 
 A checkout whose request failed is **closed, not deleted**. Two presses share one key, and the second can be refused while the
@@ -123,7 +123,7 @@ In doubt the customer keeps the plan. Keeping one too long is the smaller mistak
 
 | what happens | what the app does |
 |---|---|
-| a payment fails | the plan stays 21 days, with a sentence and the date; Stripe retries for about 14 days by default |
+| a payment fails | the plan stays 21 days, with a sentence and the date. Stripe retries for about 14 days by default and could end the subscription before our 21, so set its retries to one month |
 | it is paid in that time | back to normal; a later failure starts a new 21 days |
 | the owner cancels | the plan stays until the end of what was paid |
 | the plan ended and the team is over the limit | everything can be read and exported; only new work is refused; nothing and nobody is removed |
@@ -141,6 +141,14 @@ The date is empty now, so that is every workspace. Once set it can only move lat
 changed. Removing the provider's setting gives everybody everything.
 
 ## How it is tested
+
+| file | what it proves |
+|---|---|
+| `src/lib/billing/plan.test.ts` | the rules: which plan a copy gives, grace, customers from before the date |
+| `tests/integration/billing-store.test.ts` | the tables, and that an older answer never replaces a newer one |
+| `tests/integration/billing-inbox.test.ts` | events against a real Postgres: twice, out of order, two processes, provider down |
+| `src/server/billing/providers/stripe*.test.ts` | the exact requests we would send, the answers, the signature |
+| `src/server/billing/boundary.test.ts` | no other part of the app reads the provider or its tables |
 
 CI never calls Stripe. The local test provider goes through the same signature, inbox and rules, so the whole loop runs in the
 browser. The Stripe adapter is tested with hand-signed events and the answers in Stripe's documentation. A command run by hand
