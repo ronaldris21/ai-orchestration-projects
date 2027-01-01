@@ -3,6 +3,7 @@
 import { isAPIError } from "better-auth/api";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { HOME_HREF } from "@/config/home";
 import { isValidEmail, parseLoginInput, PASSWORD_MAX } from "@/lib/login-input";
 import { tooMany } from "@/lib/too-many-attempts";
 import { getAuth } from "@/server/auth";
@@ -39,7 +40,7 @@ export async function signUp(_prev: FormState, form: FormData): Promise<FormStat
   if (!created.ok) return { error: "We couldn't create an account with those details. If you already have one, log in instead." };
   // Someone joining through an invite link accepts it next; everyone else now owns their new workspace.
   if (invite) redirect(`/invite/${encodeURIComponent(invite)}`);
-  redirect("/tracker");
+  redirect(HOME_HREF);
 }
 
 export async function logIn(_prev: FormState, form: FormData): Promise<FormState> {

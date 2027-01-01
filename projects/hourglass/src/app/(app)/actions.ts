@@ -6,6 +6,8 @@ import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { HOME_HREF } from "@/config/home";
+import { PRODUCT_PREFERENCE_FIELDS } from "@/config/preferences";
 import { preferencesSchema } from "@/lib/format/preferences-schema";
 import { PASSWORD_CHANGED_COOKIE, PASSWORD_CHANGED_PATH } from "@/lib/password-changed";
 import { tooMany } from "@/lib/too-many-attempts";
@@ -35,7 +37,7 @@ export async function switchWorkspace(form: FormData): Promise<void> {
   if (!s) redirect("/login");
   await switchActiveWorkspace(s, field(form, "workspaceId"));
   revalidatePath("/", "layout");
-  redirect("/tracker");
+  redirect(HOME_HREF);
 }
 
 export async function createWorkspaceAction(_prev: ActionState, form: FormData): Promise<ActionState> {
@@ -44,7 +46,7 @@ export async function createWorkspaceAction(_prev: ActionState, form: FormData):
   const name = nameField(form, "name", "Name your workspace (up to 80 characters).");
   if (!name.ok) return { error: name.error };
   await createWorkspaceForSession(s, name.value);
-  redirect("/tracker");
+  redirect(HOME_HREF);
 }
 
 export async function updateProfile(_prev: ActionState, form: FormData): Promise<ActionState> {
@@ -58,7 +60,7 @@ export async function updateProfile(_prev: ActionState, form: FormData): Promise
     weekStart: field(form, "week_start"),
     dateFormat: field(form, "date_format"),
     timeFormat: field(form, "time_format"),
-    durationFormat: field(form, "duration_format"),
+    ...Object.fromEntries(PRODUCT_PREFERENCE_FIELDS.map(({ key, name }) => [key, field(form, name)])),
   });
   if (!prefs.success) return { error: "Pick a valid option for each preference." };
   await updateMyProfile(s, { name: name.value, timezone, ...prefs.data });
@@ -139,7 +141,7 @@ export async function removeMemberAction(_prev: ActionState, form: FormData): Pr
   const res = await removeFromWorkspace(ctx, targetId);
   if (!res.ok) return { error: res.error };
   revalidatePath("/team");
-  if (targetId === ctx.user.id) redirect("/tracker");
+  if (targetId === ctx.user.id) redirect(HOME_HREF);
   return { ok: "Member removed." };
 }
 
@@ -175,5 +177,5 @@ export async function acceptInviteAction(_prev: ActionState, form: FormData): Pr
   if (!s) redirect("/login");
   const res = await acceptInviteForSession(s, field(form, "token"));
   if (!res.ok) return { error: res.error };
-  redirect("/tracker");
+  redirect(HOME_HREF);
 }
