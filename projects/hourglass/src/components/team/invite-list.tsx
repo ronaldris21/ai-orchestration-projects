@@ -43,7 +43,7 @@ function Revoke({ invite, asks }: { invite: InviteRow; asks: MemberAsks }) {
 }
 
 /** The mark on an invite whose sender may no longer invite, with the way to keep it. */
-function NotValid({ invite }: { invite: InviteRow }) {
+function NotValid({ invite, say }: { invite: InviteRow; say: MemberAsks["say"] }) {
   const { error, pending, run } = useRowAction();
   const keep = (button: HTMLElement) => {
     const row = button.closest("li");
@@ -56,7 +56,10 @@ function NotValid({ invite }: { invite: InviteRow }) {
         return r?.error ? { ok: false, message: r.error } : { ok: true };
       },
       // This button leaves the row, so focus moves to the row's Copy button.
-      () => row?.querySelector("button")?.focus(),
+      () => {
+        row?.querySelector("button")?.focus();
+        say(`Kept the invite for ${invite.email}.`);
+      },
     );
   };
   return (
@@ -87,7 +90,7 @@ function Row({ invite, asks }: { invite: InviteRow; asks: MemberAsks }) {
         </div>
         <Revoke invite={invite} asks={asks} />
       </div>
-      {!invite.valid && <NotValid invite={invite} />}
+      {!invite.valid && <NotValid invite={invite} say={asks.say} />}
     </li>
   );
 }

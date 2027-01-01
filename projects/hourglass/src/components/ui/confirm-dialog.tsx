@@ -1,7 +1,7 @@
 "use client";
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormError } from "@/components/ui/input";
@@ -9,7 +9,8 @@ import { FormError } from "@/components/ui/input";
 export type ConfirmRequest = {
   title: string;
   description: string;
-  confirmLabel: string;
+  /** Null once there is nothing left to confirm: only Cancel remains, and focus moves to it. */
+  confirmLabel: string | null;
   /** `destructive` (the default) paints the confirm button red; use `default` for an action that can be undone. */
   tone?: "destructive" | "default";
   errorTestId?: string;
@@ -53,15 +54,17 @@ function Answers({ shown, running, onCancel, onAnswer, cancelRef, confirmRef }: 
           {shown.alternative.label}
         </Button>
       )}
-      <Button
-        ref={confirmRef}
-        variant={shown?.tone === "default" ? "default" : "destructive-solid"}
-        onClick={() => onAnswer("confirm")}
-        pending={running === "confirm"}
-        disabled={waiting}
-      >
-        {shown?.confirmLabel}
-      </Button>
+      {shown?.confirmLabel !== null && (
+        <Button
+          ref={confirmRef}
+          variant={shown?.tone === "default" ? "default" : "destructive-solid"}
+          onClick={() => onAnswer("confirm")}
+          pending={running === "confirm"}
+          disabled={waiting}
+        >
+          {shown?.confirmLabel}
+        </Button>
+      )}
     </div>
   );
 }
@@ -76,6 +79,11 @@ export function ConfirmDialog({ request, onClose, returnFocus }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [answered, setAnswered] = useState<Answer>("confirm");
+  // The button that was pressed may be gone, which would leave focus on the page.
+  const spent = shown?.confirmLabel === null;
+  useEffect(() => {
+    if (spent && !pending) cancelRef.current?.focus();
+  }, [spent, pending]);
 
   function close() {
     if (pending) return;
@@ -99,10 +107,11 @@ export function ConfirmDialog({ request, onClose, returnFocus }: Props) {
 
   return (
     <Dialog open={request !== null} onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-w-sm has-data-alternative:max-w-md has-data-alternative:wrap-anywhere" initialFocus={shown?.focusConfirm ? confirmRef : cancelRef} finalFocus={returnFocus} aria-busy={pending || undefined}>
+      <DialogContent className="max-w-sm wrap-anywhere has-data-alternative:max-w-md" initialFocus={shown?.focusConfirm ? confirmRef : cancelRef} finalFocus={returnFocus} aria-busy={pending || undefined}>
         <div className="flex flex-col gap-2">
-          <DialogTitle>{shown?.title}</DialogTitle>
-          <DialogPrimitive.Description className="text-sm text-muted-foreground">{shown?.description}</DialogPrimitive.Description>
+          {/* Clear of the close button in the corner, which a title of one long word would run under. */}
+          <DialogTitle className="pr-8">{shown?.title}</DialogTitle>
+          {shown?.description && <DialogPrimitive.Description className="text-sm text-muted-foreground">{shown.description}</DialogPrimitive.Description>}
         </div>
         <FormError message={error} testId={shown?.errorTestId} />
         <Answers shown={shown} running={pending ? answered : null} onCancel={close} onAnswer={answer} cancelRef={cancelRef} confirmRef={confirmRef} />
