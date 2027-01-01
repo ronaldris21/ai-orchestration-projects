@@ -40,9 +40,11 @@ let calls: string[];
 /** Replaced by a test to script one answer. */
 let start: Provider["startCheckout"];
 let close: Provider["closeCheckout"];
+/** What the provider says about a subscription instead of the truth: another status, or a failure. */
+let answerAs: "incomplete" | ProviderError | null;
 beforeEach(() => {
   clock = new Date("2031-05-01T12:00:00Z");
-  [log, calls] = [[], []];
+  [log, calls, answerAs] = [[], [], null];
   start = (i) => fake.startCheckout(i);
   close = (id) => fake.closeCheckout(id);
 });
@@ -50,6 +52,11 @@ const provider = (): Provider => ({
   ...fake,
   startCheckout: (i) => (calls.push(`start ${i.reference}`), start(i)),
   closeCheckout: (id) => (calls.push(`close ${id}`), close(id)),
+  async getSubscription(id) {
+    if (answerAs instanceof Error) throw answerAs;
+    const found = await fake.getSubscription(id);
+    return found && { ...found, status: answerAs ?? found.status };
+  },
 });
 const deps = (): BillingDeps => ({ db, provider: provider(), now: () => clock, log: (e) => void log.push(e) });
 
@@ -266,6 +273,25 @@ describe("a checkout that was paid", () => {
     expect(await openOf(ws)).toEqual([]);
   });
 
+  it("with its first payment still pending: confirming, and it stays open", async () => {
+    const ws = await makeWorkspace();
+    const first = pageIn(await press(ws));
+    await pay(first);
+    answerAs = "incomplete";
+    for (let again = 0; again < 2; again++) expect(await press(ws, YEARLY)).toEqual({ ok: false, code: "confirming" });
+    expect(await copiesOf(ws)).toEqual([expect.objectContaining({ status: "incomplete" })]);
+    expect(await openOf(ws)).toHaveLength(1);
+  });
+
+  it("and the provider can't say more: confirming, no new page, and a line in the log", async () => {
+    const ws = await makeWorkspace();
+    await pay(pageIn(await press(ws)));
+    answerAs = new ProviderError("timeout");
+    expect(await press(ws, YEARLY)).toEqual({ ok: false, code: "confirming" });
+    expect(log).toEqual([{ evt: "billing_failed", step: "close-checkout", provider: "fake", workspaceId: ws, code: "timeout" }]);
+    expect(await openOf(ws)).toHaveLength(1);
+  });
+
   it("and ended since, lets somebody buy again", async () => {
     const ws = await makeWorkspace();
     const first = pageIn(await press(ws));
@@ -292,6 +318,17 @@ describe("a checkout the provider doesn't know", () => {
     log = [];
     expect(await press(ws)).toMatchObject({ ok: true });
     expect(log).toEqual([{ evt: "billing_gave_up", step: "close-checkout", provider: "fake", workspaceId: ws, code: "http-404" }]);
+  });
+
+  it("another provider's is not asked about here, and blocks as long", async () => {
+    const ws = await makeWorkspace();
+    await press(ws);
+    await db.update(billingCheckouts).set({ provider: "other" }).where(eq(billingCheckouts.workspaceId, ws));
+    calls = [];
+    expect(await press(ws)).toEqual({ ok: false, code: "provider_failed" });
+    expect(calls).toEqual([]);
+    later(25 * 60 * MINUTE);
+    expect(await press(ws)).toMatchObject({ ok: true });
   });
 
   it("any other failure never gives it up", async () => {
