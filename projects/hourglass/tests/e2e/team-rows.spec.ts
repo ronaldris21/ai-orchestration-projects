@@ -53,6 +53,16 @@ async function expectInside(element: Locator) {
   expect(over.sideways).toBeLessThanOrEqual(0);
 }
 
+/** Every element that takes the focus from now on, in order: the dialog by its role, a button by its words. */
+async function focusTrail(page: Page) {
+  const trail = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    document.addEventListener("focusin", (e) => seen.push((e.target as Element).getAttribute("role") ?? (e.target as Element).textContent ?? ""), true);
+    return seen;
+  });
+  return () => trail.jsonValue();
+}
+
 for (const width of [375, 1440]) {
   test(`two long invite addresses can be read in full at ${width}`, async ({ page, db, workspace }) => {
     await seedInvites(db, workspace, [longAddress("one"), longAddress("two")]);
@@ -117,12 +127,16 @@ test("at 375 a long address wraps inside the Revoke dialog, and once the person 
 
   // The person accepts while the question is open.
   await db`update workspace_invites set accepted_at = now() where workspace_id = ${workspace.id}`;
+  const trail = await focusTrail(page);
   await submitted(page, () => dialog.getByRole("button", { name: "Revoke invite" }).click());
   await expect(dialog.getByRole("alert")).toContainText(`${email} has already joined this workspace`);
   await expectInside(dialog.getByRole("alert"));
   await expectInside(dialog);
   await expect(dialog).not.toContainText("You can invite this address again");
   await expect(dialog.getByRole("button", { name: "Revoke invite" })).toHaveCount(0);
+  // From the pressed button straight to Cancel. Anywhere in between, and the dialog's focus keeper takes over, whose own
+  // next frame can take the focus back after Cancel had it.
+  expect(await trail()).toEqual(["Revoke invite", "Cancel"]);
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
