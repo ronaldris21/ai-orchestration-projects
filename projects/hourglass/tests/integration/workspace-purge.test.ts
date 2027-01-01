@@ -1,7 +1,7 @@
 // CLK-444: this is the code that removes customer data for good. It runs on its own migrated database: a purge on the
 // shared one could pick up another test's workspace. `digests` reads every table whole, so a row that changes or goes
 // missing anywhere outside the purged workspace fails the test.
-import { eq, is, sql as dsql } from "drizzle-orm";
+import { eq, is, isNull, sql as dsql } from "drizzle-orm";
 import { PgTable, getTableConfig, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -13,7 +13,7 @@ import { LEFT_TO_CASCADE, PURGE_ORDER, WORKSPACE_PURGE_LOCK_KEY, purgeDeleted, p
 import { createWorkspace } from "@/server/workspaces";
 import { MIGRATION_LOCK_KEY, type MigratedThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
 
-const { billableRates, clients, projects, tags, timeEntries, timeEntryTags, timeEntryTombstones, user, workspaceCurrencyChanges, workspaceInvites, workspaceMembers, workspaces } = schema;
+const { billableRates, billingCheckouts, billingSubscriptions, clients, projects, tags, timeEntries, timeEntryTags, timeEntryTombstones, user, workspaceCurrencyChanges, workspaceInvites, workspaceMembers, workspaces } = schema;
 
 let own: MigratedThrowawayDb;
 let sql: postgres.Sql;
@@ -75,6 +75,15 @@ const START = new Date("2026-12-01T09:00:00Z");
 const END = new Date("2026-12-01T10:00:00Z");
 const person = async (name: string) => (await db.insert(user).values({ id: crypto.randomUUID(), name, email: `${crypto.randomUUID()}@example.test` }).returning())[0]!.id;
 
+const subscriptionOf = (workspaceId: string) =>
+  ({ workspaceId, provider: "test", externalId: `sub_${workspaceId}`, customerId: "cus_1", status: "active", seats: 2, syncedSeq: 1n, syncedAt: START, createdAt: START }) as const;
+
+/** The one row a purge keeps: somebody is charged until the provider has stopped. Taken out, so that `digests` can read the rest. */
+async function takeKeptSubscription(workspaceId: string) {
+  const kept = await db.delete(billingSubscriptions).where(eq(billingSubscriptions.externalId, `sub_${workspaceId}`)).returning();
+  expect(kept).toEqual([expect.objectContaining({ ...subscriptionOf(workspaceId), workspaceId: null })]);
+}
+
 /** A workspace with more than one batch of 3 in the big tables and something in every table. `guest` is a member too. */
 async function fullWorkspace(name: string, owner: string, guest: string) {
   const workspaceId = await createWorkspace(db, owner, name);
@@ -90,6 +99,8 @@ async function fullWorkspace(name: string, owner: string, guest: string) {
   await db.insert(billableRates).values([{}, { projectId: p[1]!.id }, { userId: guest }].map((scope) => ({ workspaceId, currency: "USD", rateMinor: 5000, effectiveFrom: START, ...scope })));
   await db.insert(workspaceInvites).values({ workspaceId, email: "guest@example.test", token: crypto.randomUUID(), invitedBy: owner, expiresAt: new Date(Date.now() + 3_600_000) });
   await db.insert(workspaceCurrencyChanges).values({ workspaceId, fromCurrency: "USD", toCurrency: "EUR", changedBy: owner });
+  await db.insert(billingCheckouts).values({ workspaceId, provider: "test", priceKey: "team_monthly", seats: 2, trialDays: 0, expiresAt: END });
+  await db.insert(billingSubscriptions).values(subscriptionOf(workspaceId));
   return workspaceId;
 }
 
@@ -119,6 +130,7 @@ let other: string;
 beforeEach(async () => {
   await letGo();
   await db.update(workspaces).set({ purgeAt: null });
+  await db.delete(billingSubscriptions).where(isNull(billingSubscriptions.workspaceId));
   const [alice, bob] = [await person("Alice"), await person("Bob")];
   doomed = await fullWorkspace("Doomed Co", alice, bob);
   other = await fullWorkspace("Other Co", bob, alice);
@@ -140,6 +152,7 @@ describe("a workspace whose date has passed", () => {
     expect(transactions).toBe(14);
     expect(await rowsOf(doomed)).toEqual(allZero());
     expect(await digests(doomed)).toEqual(before);
+    await takeKeptSubscription(doomed);
     expect(await digests()).toEqual(before);
     expect(await rowsOf(other)).toEqual(otherRows);
     expect(await purgeOneWorkspace(db)).toBeNull();
@@ -158,6 +171,7 @@ describe("a workspace whose date has passed", () => {
       for (const name of Object.keys(LEFT_TO_CASCADE)) await sql`grant delete on ${sql(name)} to ${sql(own.appRole)}`;
     }
     expect(await rowsOf(doomed)).toEqual(allZero());
+    await takeKeptSubscription(doomed);
     expect(await digests()).toEqual(before);
   });
 
@@ -180,6 +194,7 @@ describe("a workspace whose date has passed", () => {
     }
     expect(seen).toEqual([2, 1, 3, 1, 3, 3, 2, 3, 3, 1, 2, 2]);
     expect(purge).toEqual({ workspaceId: doomed, deleted: 1, done: true });
+    await takeKeptSubscription(doomed);
     expect(await digests()).toEqual(before);
   });
 
@@ -208,6 +223,7 @@ describe("a workspace whose date has passed", () => {
     expect(await rowsOf(doomed)).toMatchObject({ time_entries: 1, projects: 4, workspaces: 1 });
     expect(await purgeOneWorkspace(db)).toMatchObject({ workspaceId: doomed, done: true });
     expect(await rowsOf(doomed)).toEqual(allZero());
+    await takeKeptSubscription(doomed);
     // The person who made the late entry is new, and stays.
     expect(await digests()).toEqual({ ...before, user: expect.any(String) as string });
   });
@@ -271,6 +287,7 @@ describe("it never waits long", () => {
     expect(await rowsOf(doomed)).toMatchObject({ time_entry_tombstones: 0, time_entries: 8, workspaces: 1 });
     await letGo();
     expect(await purgeOneWorkspace(db)).toMatchObject({ workspaceId: doomed, done: true });
+    await takeKeptSubscription(doomed);
     expect(await digests()).toEqual(before);
   });
 

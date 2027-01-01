@@ -46,6 +46,20 @@ export function fixtureFolder(extras: { name: string; sql: string }[]): FixtureF
   return { ...copy, tags: journal.entries.map((e) => e.tag), tag };
 }
 
+/** A copy of `source` whose journal stops before the migration whose tag matches `tag`: the database as it was until then. */
+export function beforeMigration(source: string, tag: RegExp): MigrationFolder {
+  const copy = copyOf(source, "hg-migrations-until-");
+  const journal = readJournal(copy.dir);
+  const cut = journal.entries.findIndex((e) => tag.test(e.tag));
+  if (cut < 0) {
+    copy.remove();
+    throw new Error(`no migration matches ${String(tag)}`);
+  }
+  journal.entries = journal.entries.slice(0, cut);
+  writeJournal(copy.dir, journal);
+  return { ...copy, tags: journal.entries.map((e) => e.tag) };
+}
+
 /**
  * A copy of `source` whose journal stops before its first concurrently migration: the part Drizzle's own migrate() can
  * run. A prefix, not a filter, so the database's last created_at stays below every migration left for runMigrations.
