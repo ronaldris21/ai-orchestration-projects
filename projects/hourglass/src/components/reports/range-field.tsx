@@ -36,7 +36,7 @@ export function RangeField({ presets, today }: { presets: SummaryPreset[]; today
   return (
     <DateField
       label={`Select dates: ${preset ? `${preset.label}, ` : ""}${range}`}
-      className="max-md:basis-full md:min-w-56"
+      className="max-md:basis-full md:min-w-56 lg:max-w-72"
       iconsOnPhone
       triggerData={{ "data-from": from, "data-to": to, "data-preset": preset?.name ?? "custom" }}
       presets={presets.map((p) => ({ name: p.label, pressed: p === preset, onPick: () => go({ ...params, from: p.from, to: p.to }) }))}
@@ -46,8 +46,11 @@ export function RangeField({ presets, today }: { presets: SummaryPreset[]; today
       onClose={() => setStart(null)}
       hint={start ? `From ${fmt.date(start, { year: true })}. Now pick the last day.` : "Pick the first day, then the last day."}
     >
-      <span className="truncate tabular-nums">{preset?.label ?? range}</span>
-      {preset && <span className="truncate font-normal text-muted-foreground tabular-nums max-md:hidden">{range}</span>}
+      {/* From 1024px up a name and a range too wide for the field take two short lines, as in the Calendar: the filters keep their row. */}
+      <span className="contents lg:flex lg:min-w-0 lg:flex-wrap lg:items-center lg:gap-x-2 lg:leading-4">
+        <span className="truncate tabular-nums">{preset?.label ?? range}</span>
+        {preset && <span className="truncate font-normal text-muted-foreground tabular-nums max-md:hidden">{range}</span>}
+      </span>
     </DateField>
   );
 }

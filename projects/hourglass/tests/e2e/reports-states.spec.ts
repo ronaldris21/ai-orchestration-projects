@@ -227,9 +227,10 @@ test("reports: at 1440 the widest range there is, beside the widest preset name,
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/reports/summary");
   await pickPreset(page, "Last 30 days");
-  const [name, range] = [dateField(page).locator("span").first(), dateField(page).locator("span").last()];
-  await expect(name).toHaveText("Last 30 days");
-  const [from, to] = ["2026-09-28", "2027-09-28"];
+  const [name, range] = [dateField(page).getByText("Last 30 days", { exact: true }), dateField(page).locator("span").last()];
+  await expect(name).toBeVisible();
+  await expect(page).toHaveURL(/[?&]from=/); // the report for it is on the page, so nothing is drawn again below
+  const [from, to] = ["2026-05-28", "2027-05-28"]; // no pair of months is wider
   for (const dateFormat of DATE_FORMATS) {
     const fmt = createFormatter({ ...DEFAULT_PREFERENCES, dateFormat, timeZone });
     const text = `${fmt.date(from, { year: true })} – ${fmt.date(to, { year: true })}`;
