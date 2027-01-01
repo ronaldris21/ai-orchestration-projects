@@ -48,6 +48,7 @@ const provider: Provider = {
   priceId: unused,
   priceKey: (id) => (id === "price_1" ? "team_monthly" : null),
   startCheckout: unused,
+  closeCheckout: unused,
   openPortal: unused,
   listSubscriptions: unused,
   setSeats: unused,

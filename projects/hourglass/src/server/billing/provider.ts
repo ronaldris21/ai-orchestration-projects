@@ -17,6 +17,9 @@ export type CheckoutInput = {
 
 export type WebhookEvent = { eventId: string; type: string; occurredAt: Date | null; subscriptionId: string | null };
 
+/** `subscriptionId` is null while the provider has not made it yet. */
+export type ClosedCheckout = { state: "closed" } | { state: "paid"; subscriptionId: string | null };
+
 /** One payment provider. A call that fails throws a ProviderError. */
 export type Provider = {
   id: string;
@@ -26,6 +29,8 @@ export type Provider = {
   /** Old prices too. */
   priceKey(id: string): string | null;
   startCheckout(i: CheckoutInput): Promise<{ checkoutId: string; url: string }>;
+  /** Afterwards nobody can pay on its page, or somebody has. Asking again gives the same answer. */
+  closeCheckout(checkoutId: string): Promise<ClosedCheckout>;
   openPortal(i: { customerId: string; subscriptionId: string; returnUrl: string }): Promise<{ url: string }>;
   /** null: the provider says it doesn't exist. */
   getSubscription(id: string): Promise<ProviderSubscription | null>;

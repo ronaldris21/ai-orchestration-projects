@@ -1,7 +1,7 @@
 import "server-only";
 
 export { handleDue, receiveWebhook, type Received } from "./inbox";
-export { ProviderError, type CheckoutInput, type Provider, type ProviderSubscription, type WebhookEvent } from "./provider";
+export { ProviderError, type CheckoutInput, type ClosedCheckout, type Provider, type ProviderSubscription, type WebhookEvent } from "./provider";
 export { readBillingSettings, type BillingSettings } from "./settings";
 export { beginCheckout, beginPortal, type PortalResult, type Purchase, type StartResult } from "./checkout";
 export { fakeProvider, fakeSecret, type FakeCheckout, type FakeProvider, type FakeStep, type FakeSubscription } from "./providers/fake";
