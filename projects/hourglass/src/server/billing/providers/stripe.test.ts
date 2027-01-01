@@ -341,7 +341,7 @@ describe("setSeats", () => {
     await expect(stripe.setSeats("sub_1a", 5, charge)).resolves.toBe("done");
     expect(sent).toEqual([
       ["GET", "/v1/subscriptions/sub_1a", {}],
-      ["POST", "/v1/subscription_items/si_1a", { quantity: "5", proration_behavior: behavior }],
+      ["POST", "/v1/subscription_items/si_1a", { quantity: "5", proration_behavior: behavior, off_session: "true" }],
     ]);
     expect(headers[1]).not.toHaveProperty("Idempotency-Key");
   });

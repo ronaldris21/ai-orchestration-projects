@@ -97,6 +97,11 @@ describe("the signature", () => {
     expect(read(`payload=a25aefc6, v1=${GOOD}, secret=whsec_****=x, v0=${BEFORE}, destination=we_1madeUp, t=${T}`)).toEqual(EVENT);
   });
 
+  it.each(["tX", "t", "v1", ""])("ignores an entry without a value: %j", (entry) => {
+    expect(read(`${entry},t=${T},v1=${GOOD}`)).toEqual(EVENT);
+    expect(read(`t=${T},v1=${GOOD},${entry}`)).toEqual(EVENT);
+  });
+
   it.each([
     ["no header", null],
     ["an empty header", ""],

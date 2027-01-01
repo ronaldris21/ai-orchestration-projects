@@ -595,10 +595,10 @@ The facts below are from docs.stripe.com, read on 2026-12-31 for API version `20
    | If all retries for a payment fail | **Cancel the subscription** | By then the plan has lapsed anyway. "Leave past-due" would go on charging somebody who has no plan |
    | When the first payment attempt for a renewal fails | do **not** pause | A paused subscription has no plan, from the first day |
 
-   No custom retry schedule and no automation that changes these. A payment that works between day 21 and the end of the month brings the plan back by itself.
-4. **Checkout settings.** Leave "limit customers to one subscription" off: Stripe recognizes a customer by the email address, and one person may pay for two workspaces. We refuse a second subscription for the same workspace ourselves.
+   No custom retry schedule and no automation that changes these. A payment that works between day 21 and the end of the month brings the plan back by itself. Stripe doesn't retry a card issued in India: the first run on the test account (CLK-478) checks what happens to its subscription.
+4. **Checkout settings.** Leave "limit customers to one subscription" off: Stripe recognizes a customer by the email address, and one person may pay for two workspaces. We refuse a second subscription for the same workspace ourselves. Turn **Adaptive Pricing off** in the payment settings: it lets a customer pay in the local currency, at a higher price, while our Plan page shows the price's own currency.
 5. **Customer portal.** Cancel subscription: on, at the end of the billing period. Payment methods, billing information and invoice history: on. Switch plan, update quantities and pause subscriptions: **off**. We set the number of people, and a pause would take the plan away.
-6. **Key.** A restricted key (`rk_…`), never the full one (`sk_…`), with only these permissions:
+6. **Key.** A restricted key (`rk_…`), never the full one (`sk_…`). The dashboard calls it "Create secret key": choose custom permissions there, not full access, and only these:
 
    | permission | for |
    |---|---|
@@ -607,7 +607,7 @@ The facts below are from docs.stripe.com, read on 2026-12-31 for API version `20
    | Subscriptions: write (includes read, and the items) | reading them, the number of people, stopping the renewal |
    | Prices: read (`plan_read`) | a purchase names a price |
 
-7. **Webhook endpoint.** Address `<app>/api/billing/webhook/stripe`, API version `2026-12-16.endive`, snapshot events (not thin ones), and exactly these five: `customer.subscription.created`, `.updated`, `.deleted`, `.paused`, `.resumed`.
+7. **Webhook endpoint.** Address `<app>/api/billing/webhook/stripe`, API version `2026-12-16.endive`, snapshot events (not thin ones), and exactly these five: `customer.subscription.created`, `.updated`, `.deleted`, `.paused`, `.resumed`. If that version isn't offered any more, take the newest: of an event we read only the id, type, date, mode and the subscription's id. The version of our own requests doesn't depend on it.
 8. **Settings**, in the environment's own file: `BILLING_PROVIDER` (`stripe`), `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICES` (`team_monthly=<price id>,team_yearly=<price id>`). Then deploy. A missing or wrong one stops the boot and is named, never shown. A test key is refused in production, and a live key everywhere else.
 
 **Turning billing off in an emergency:** empty `BILLING_PROVIDER` and deploy. The other settings may stay: in production a live key doesn't stop the boot then, and nothing uses it. Outside production a live key always stops it, also with billing off or on the test provider, because it has no business there.

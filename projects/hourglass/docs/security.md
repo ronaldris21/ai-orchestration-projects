@@ -77,7 +77,7 @@ Rule: an event counts only when Stripe signed its exact bytes with our secret in
 | event | A real event is sent again later | 300 s in both directions; the time is part of what is signed | "s after it was signed"; "a newer time in the header" |
 | event | A weaker signature scheme is accepted | Only `v1` counts | "doesn't count" |
 | event | Events are lost while the secret is changed | Any of several `v1` may match | "accepts one of several v1" |
-| event | A real event in a shape we don't know is dropped in silence | An error, so the sender tries again. Only what isn't signed is refused for good | "signed, but …" |
+| event | A real event in a shape we don't know is dropped in silence | An error in our log, not a refusal as if it weren't signed. Stripe sends it again either way, as after every answer but a 2xx | "signed, but …" |
 | event, answer | Test data reaches production, or the other way round | `livemode` is compared in every event and every answer; the key's prefix at the boot | "the other mode", both ways; `settings.test.ts` |
 | answer | Stripe changes a field or a status and somebody gets or loses a plan | The version is pinned, every answer is checked with zod, an unknown status is an error | `stripe.test.ts` "refuses …" |
 | key | A live key lies in an environment where money isn't real, unused and unnoticed | Outside production a live key stops the boot whatever `BILLING_PROVIDER` says. In production with billing off it doesn't: that is the emergency switch | `settings.test.ts` "a live key" |
