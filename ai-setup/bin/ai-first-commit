@@ -46,6 +46,7 @@ is_secret() {
     part=${rest%%/*}; rest=${rest#*/}
     case "$part" in
       .env.example|.env.sample|*.env.example|*.env.sample) ;;
+      [!.]*.env.ts|[!.]*.env.[cm]ts|[!.]*.env.d.ts) ;; # TypeScript source, such as process.env.d.ts
       .env*|*.env|*.env.*|id_rsa|id_dsa|id_ecdsa|id_ed25519|*.pem|*.key|*.p12|*.pfx|credentials.json|.npmrc|.netrc) found=0 ;;
     esac
   done
