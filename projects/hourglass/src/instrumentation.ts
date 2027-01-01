@@ -4,20 +4,22 @@ import { rateLimitProfile } from "@/lib/rate-limit-profile";
 
 const nodeRuntime = () => process.env.NEXT_RUNTIME === "nodejs";
 
-// Runs once when the server starts. A misconfigured limiter profile or billing setting stops the boot
-// instead of serving with weak limits or giving plans away.
+// Runs once when the server starts. A misconfigured limiter profile, billing or email setting stops the
+// boot instead of serving with weak limits, giving plans away or losing mail.
 // Next only logs an error thrown here and keeps the process up, so exit explicitly.
 export async function register() {
   if (nodeRuntime()) (await import("./instrumentation-node")).installLogging();
   try {
     rateLimitProfile(process.env);
     if (nodeRuntime()) await (await import("./instrumentation-node")).checkBilling();
+    if (nodeRuntime()) await (await import("./instrumentation-node")).checkMail();
   } catch (err) {
     console.error(`hourglass: refusing to start: ${err instanceof Error ? err.message : String(err)}`);
     if (nodeRuntime()) (await import("./instrumentation-node")).exitBoot();
     throw err;
   }
   if (nodeRuntime()) await (await import("./instrumentation-node")).startPurger();
+  if (nodeRuntime()) await (await import("./instrumentation-node")).startMail();
 }
 
 // One line per server error: route pattern (never the concrete path, which has query strings and invite tokens),

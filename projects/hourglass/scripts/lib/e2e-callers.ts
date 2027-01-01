@@ -16,6 +16,7 @@ const START_CALL = /(?<!function )\bstartStandalone\(/g;
 const INLINE_START_CALL = /(?<!function )\bstartStandalone\(\{([^}]*)\}\)/g;
 const PREVIEW_OPTIONS = /appEnv:\s*"preview"/;
 const OWNER_URL = /\bdatabaseUrl:\s*(?:\w+\.url\b|process\.env\.E2E_DATABASE_URL\b)/;
+const SUITE_DATABASE = /\bprocess\.env\.E2E_APP_DATABASE_URL\b/;
 const CI_E2E_OPTION_NAMES = Object.keys(CI_E2E_SERVER);
 const SPAWNS_STANDALONE = /\bSTANDALONE_SERVER\b|["']standalone["']\s*,\s*["']server\.js["']|\b(?:spawn|exec|fork)\w*\([^)]*standalone\/server\.js/;
 
@@ -52,6 +53,7 @@ export function e2eServerProblems(sources: SourceFile[]): string[] {
       if (!args.includes("...CI_E2E_SERVER")) problems.push(`${file}: starts an e2e server without ...CI_E2E_SERVER`);
       else if (CI_E2E_OPTION_NAMES.some((name) => new RegExp(`\\b${name}\\b`).test(args))) problems.push(`${file}: overrides ${CI_E2E_OPTION_NAMES.join(" or ")} next to ...CI_E2E_SERVER`);
     }
+    if (SUITE_DATABASE.test(text) && inline.some((args) => !/\bsharedDatabase: true\b/.test(args))) problems.push(`${file}: starts a second server on the suite's database; pass sharedDatabase: true, so it takes no email of the first`);
     if (inline.some((args) => OWNER_URL.test(args))) problems.push(`${file}: connects its server as the database owner; pass appUrl (or E2E_APP_DATABASE_URL)`);
     return problems;
   });
