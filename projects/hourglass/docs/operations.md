@@ -509,7 +509,8 @@ grants them again.
 **A backup brings deleted workspaces back.** Before the restore, save the `id` and `purge_at` of every workspace in the running
 database. After it, and before `app-prod` starts, set the saved dates again. A restored workspace that is not on the saved list
 was removed since the backup, or lost in the accident you are restoring from: give it a date that has passed only when you know
-it was removed. The `workspace_deleted` and `workspace_purge` log lines say so, back to the last release only.
+it was removed. The `workspace_deleted` and `workspace_purge` log lines say so, back to the last release only. A later
+`workspace_restored` line of the same id means that it must stay.
 
 Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
 
@@ -532,6 +533,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
 {"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
 {"level":"info","evt":"workspace_deleted","time":"…","workspaceId":"<id>","app":{…}}
+{"level":"info","evt":"workspace_restored","time":"…","workspaceId":"<id>","app":{…}}
 {"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
 {"level":"error","evt":"workspace_purge_overdue","time":"…","overdue":1,"workspaceId":"<id>","app":{…}}
 ```
@@ -551,6 +553,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
 - `workspace_deleted` (CLK-445): the owner deleted a workspace. Its id and the time, not who or its name. Its data goes 14
   days after this line. After a restore from a backup these lines say what to delete again (see "Restore").
+- `workspace_restored` (CLK-446): the owner restored it before its date. The id and the time, as above.
 - `workspace_purge_overdue` (CLK-445): **the alert**. `overdue` workspaces are still there more than 2 hours after their
   date; `workspaceId` is the one that waits longest. Written when the count changes. See "Workspace purge" below.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
@@ -596,7 +599,9 @@ date in Settings, "Delete workspace": 14 days ahead (`WORKSPACE_GRACE_DAYS` in `
   provider has stopped.
 - **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
   own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.
-- **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
+- **To stop it** for one workspace, its owner restores it on the profile, or on the page to create a workspace (CLK-446).
+  Without an owner (the account was deleted) nobody can, and it goes on its date. By hand: take its date away
+  (`purge_at = null`) before the date passes. What was removed stays
   removed, and its members are the first to go.
 - **If it fails**: the line is an `error` with the workspace's id, the SQLSTATE and the table or constraint, and the next tick
   tries the same workspace again. Workspaces due after it are not held up, unless the failure itself takes the whole 10 s,
