@@ -587,6 +587,8 @@ The facts below are from docs.stripe.com, read on 2026-12-31 for API version `20
 7. **Webhook endpoint.** Address `<app>/api/billing/webhook/stripe`, API version `2026-12-16.endive`, snapshot events (not thin ones), and exactly these five: `customer.subscription.created`, `.updated`, `.deleted`, `.paused`, `.resumed`.
 8. **Settings**, in the environment's own file: `BILLING_PROVIDER` (`stripe`), `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICES` (`team_monthly=<price id>,team_yearly=<price id>`). Then deploy. A missing or wrong one stops the boot and is named, never shown. A test key is refused in production, and a live key everywhere else.
 
+**Turning billing off in an emergency:** empty `BILLING_PROVIDER` and deploy. The other settings may stay: in production a live key doesn't stop the boot then, and nothing uses it. Outside production a live key always stops it, also with billing off or on the test provider, because it has no business there.
+
 **A new price for the same plan:** create it at Stripe and put its id first, the old one after a `|`: `team_monthly=<new id>|<old id>`. The first is sold, and who pays the old one keeps the plan.
 
 **Changing the webhook secret:** at Stripe, "Roll secret" on the endpoint, and let the old one expire after up to 7 days, not at once. Until then Stripe signs every event with both, and we accept either. Put the new one in `STRIPE_WEBHOOK_SECRET` and deploy before the old one expires. Events that were refused in between are sent again by Stripe, or from its dashboard.

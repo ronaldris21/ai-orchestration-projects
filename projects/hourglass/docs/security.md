@@ -80,6 +80,7 @@ Rule: an event counts only when Stripe signed its exact bytes with our secret in
 | event | A real event in a shape we don't know is dropped in silence | An error, so the sender tries again. Only what isn't signed is refused for good | "signed, but …" |
 | event, answer | Test data reaches production, or the other way round | `livemode` is compared in every event and every answer; the key's prefix at the boot | "the other mode", both ways; `settings.test.ts` |
 | answer | Stripe changes a field or a status and somebody gets or loses a plan | The version is pinned, every answer is checked with zod, an unknown status is an error | `stripe.test.ts` "refuses …" |
+| key | A live key lies in an environment where money isn't real, unused and unnoticed | Outside production a live key stops the boot whatever `BILLING_PROVIDER` says. In production with billing off it doesn't: that is the emergency switch | `settings.test.ts` "a live key" |
 | request | The key is sent to another host | The host is a constant, and a redirect is an error | `stripe-http.test.ts` "follows no redirect" (real servers) |
 | request | An id from outside changes the address of a request | An id must look like one before it becomes part of a path | `stripe.test.ts` "asks nothing for an id like" |
 | key | The key leaks and does more than we need | A restricted key (`docs/operations.md`, "Turning Stripe on") | the owner's step |

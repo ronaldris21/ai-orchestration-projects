@@ -242,6 +242,17 @@ describe("getSubscription", () => {
     expect(await read(subscription({}, [item({ price: price(o) })]))).toMatchObject(expected);
   });
 
+  // Stripe writes them small, and our table takes only three capitals.
+  it.each([
+    ["usd", "USD"],
+    ["eur", "EUR"],
+    ["jpy", "JPY"],
+  ])("the currency %s becomes %s", async (theirs, ours) => {
+    const row = await read(subscription({}, [item({ price: price({ currency: theirs }) })]));
+    expect(row?.currency).toBe(ours);
+    expect(row?.currency).toMatch(/^[A-Z]{3}$/);
+  });
+
   it("a metered price has no number of seats", async () => {
     const metered = price({ recurring: { interval: "month", interval_count: 1, usage_type: "metered" } });
     expect(await read(subscription({}, [item({ price: metered, quantity: undefined })]))).toMatchObject({ seats: 0 });
