@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type 
 import * as schema from "@/db/schema";
 import type { ReportFilterState } from "@/lib/reports/filters";
 import type { Context } from "@/server/context";
+import { emailKeys, queueEmail } from "@/server/email";
 import { createLoginGuard } from "@/server/rate-limit";
 import { purgeOneWorkspace } from "@/server/workspace-purge";
 import { type AccountDb, changes, contextOf, deleteAccount, type Device, holding, openAccountDb, PASSWORD, type Person, secondsAgo, signIn, signUp, snapshot } from "./helpers/account-db";
@@ -20,7 +21,7 @@ const { entryAmountMinor } = await import("@/server/entry-amounts");
 const { getDetailedExport, getDetailedReport, getSummaryReport } = await import("@/server/reports");
 const { getAuth } = await import("@/server/auth");
 
-const { account, billableRates, projects, session, tags, timeEntries, timeEntryTags, timeEntryTombstones, user, verification, workspaceCurrencyChanges, workspaceInvites, workspaceMembers, workspaces } = schema;
+const { account, billableRates, billingCheckouts, billingEvents, billingSubscriptions, clients, projects, session, tags, timeEntries, timeEntryTags, timeEntryTombstones, user, verification, workspaceCurrencyChanges, workspaceInvites, workspaceMembers, workspaces } = schema;
 
 let own: AccountDb;
 let sql: AccountDb["sql"];
@@ -34,7 +35,7 @@ afterAll(async () => {
   await own?.close();
 });
 beforeEach(async () => {
-  await sql`truncate "user", workspaces, verification, login_attempts cascade`;
+  await sql`truncate "user", workspaces, verification, login_attempts, email_outbox, billing_events cascade`;
   logged = vi.spyOn(process.stderr, "write").mockReturnValue(true);
 });
 afterEach(() => {
@@ -67,6 +68,9 @@ const KEEPS_THE_ID = [
   "workspace_invites.invited_by",
 ];
 
+/** The app's own settings: nothing of a person. */
+const NOT_FILLED = ["app_meta"];
+
 /** Zelda owns Solo alone and is an admin of Olga's Team, with something of hers in every table that can hold it. */
 async function world() {
   const zelda = await signUp(own, "Zelda Quillfeather");
@@ -82,6 +86,7 @@ async function world() {
     { id: crypto.randomUUID(), identifier: olga.email, value: olga.id, expiresAt: soon() },
   ]);
 
+  await db.insert(clients).values({ workspaceId: team, name: "Acme" });
   const [project] = await db.insert(projects).values({ workspaceId: team, name: "Rocket", color: "#112233" }).returning();
   const [tag] = await db.insert(tags).values({ workspaceId: team, name: "Deep work" }).returning();
   const entries = await db
@@ -101,6 +106,12 @@ async function world() {
   ]);
   await db.insert(workspaceCurrencyChanges).values({ workspaceId: team, fromCurrency: "EUR", toCurrency: "USD", changedBy: zelda.id });
   await db.insert(timeEntryTombstones).values({ entryId: crypto.randomUUID(), workspaceId: team, userId: zelda.id, createdBy: zelda.id, deletedBy: zelda.id, description: "undo me", startedAt: START, endedAt: at(1), billable: false, createdAt: START, expiresAt: soon() });
+  const message = { kind: "reset-password", to: zelda.email, content: { subject: "For Zelda Quillfeather", text: zelda.email, html: zelda.email }, expiresAt: soon() };
+  const limits = { perRecipientHour: 5, perRecipientDay: 5, perKindHour: 5 };
+  expect(await queueEmail(db, message, { keys: emailKeys("integration-test-secret-0123456789"), limits, on: true })).toMatchObject({ ok: true });
+  await db.insert(billingCheckouts).values({ workspaceId: solo, provider: "stripe", priceKey: "pro-month", seats: 1, trialDays: 14, expiresAt: soon() });
+  await db.insert(billingSubscriptions).values({ provider: "stripe", externalId: "sub_solo", workspaceId: solo, customerId: "cus_solo", status: "active", seats: 1, syncedSeq: BigInt(1), syncedAt: START, createdAt: START });
+  await db.insert(billingEvents).values({ provider: "stripe", eventId: "evt_solo", type: "subscription.updated", subscriptionId: "sub_solo", receivedAt: START, dueAt: START });
   return { zelda, olga, solo, team, project: project!, entries };
 }
 
@@ -173,7 +184,11 @@ describe("the account and the person", () => {
     const { zelda, solo, team } = await world();
     await invite(team, zelda.email, zelda);
     await invite(team, "friend@example.test", zelda);
-    expect(await deleteAccount(await signIn(zelda))).toEqual({ ok: true });
+    const device = await signIn(zelda);
+    expect(await deleteAccount(device, "not her password")).toEqual({ ok: false, code: "wrong-password" });
+    const before = await snapshot(sql);
+    expect(Object.keys(before).filter((table) => before[table]!.length === 0), "world() fills every table, or the search below says nothing about it").toEqual(NOT_FILLED);
+    expect(await deleteAccount(device)).toEqual({ ok: true });
     await db.update(workspaces).set({ purgeAt: dsql`now()` }).where(eq(workspaces.id, solo));
     expect(await purgeOneWorkspace(db)).toMatchObject({ workspaceId: solo, done: true });
 

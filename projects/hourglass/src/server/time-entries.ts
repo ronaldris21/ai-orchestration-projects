@@ -482,6 +482,7 @@ async function addedBefore(tx: Tx, me: Caller, ownerId: string, { id, startAt, e
 /** createEntry inside the caller's transaction, for `ownerId`, whom the caller has already been allowed to act for. */
 async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInput>, ownerId = me.user.id): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = data;
+  if (!(await holdAccount(tx, ownerId))) return fail("not_found", MEMBER_CHANGE_MESSAGES.not_found);
   const before = await addedBefore(tx, me, ownerId, data);
   if (before) return before;
   const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
