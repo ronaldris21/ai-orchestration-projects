@@ -122,7 +122,7 @@ describe("an action", () => {
   });
 });
 
-// CLK-380: these three also compared a field of their own form. getContext()'s check is the only one they have.
+// CLK-380: getContext()'s check is the only one these three have, so each is proved against the real one.
 describe("a rate or currency change", () => {
   let rateId: number;
 

@@ -12,7 +12,7 @@ import { removeDefaultRateAction, setDefaultRateAction } from "./actions";
 type RateRow = { id: number; value: string; amount: string; date: string | null; label: string };
 type Fields = { changing?: RateRow; rate: string; starts: "date" | "beginning"; date: string };
 /** `kept`: other currencies that have rates, which don't apply now. */
-type Props = { workspaceId: string; currency: string; today: string; hasRates: boolean; rates: RateRow[]; kept: string[] };
+type Props = { currency: string; today: string; hasRates: boolean; rates: RateRow[]; kept: string[] };
 /** The server's answer, or why it gave none. */
 type Answer = RateResult | { ok: false; error: string; field?: undefined };
 
@@ -33,7 +33,7 @@ const sentFields = (shown: Fields, form: FormData): Fields => ({
 });
 
 export function DefaultRate(props: Props) {
-  const { workspaceId, currency, today, rates, kept } = props;
+  const { currency, today, rates, kept } = props;
   const [{ draft, answer }, show] = useState<{ draft?: Fields; answer?: Answer }>({});
   const [asking, setAsking] = useState<ConfirmRequest | null>(null);
   const [pending, startTransition] = useTransition();
@@ -70,7 +70,6 @@ export function DefaultRate(props: Props) {
     <div className="@container flex flex-col gap-4 rounded-lg border bg-card p-5 shadow-xs">
       {/* A client function, so that React keeps an early press and sends it once loaded. Not reset: the typed values stay. */}
       <form action={save} onReset={(e) => e.preventDefault()} aria-busy={pending || undefined} className="flex flex-col gap-3">
-        <input type="hidden" name="workspaceId" value={workspaceId} />
         <input type="hidden" name="currency" value={currency} />
         {fields.changing && <input type="hidden" name="rateId" value={fields.changing.id} />}
         {fields.changing && <p className="text-sm">You&apos;re changing the rate {fields.changing.label}. Your other rates keep their amounts and start dates.</p>}
