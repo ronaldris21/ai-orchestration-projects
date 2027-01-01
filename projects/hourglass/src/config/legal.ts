@@ -100,7 +100,8 @@ const KEPT: LegalRow[] = [
     kept: "At most 50 MB. Older lines are dropped.",
   },
   {
-    // Kept as long as the database's container: infra/docker-compose.yml; docs/operations.md, "Logs".
+    // Production's database, whose log has no limit until CLK-101's cutover creates its new container; CLK-101 changes
+    // this sentence after its Phase 3. infra/docker-compose.yml; docs/operations.md, "Logs".
     what: "The database's own log",
     why: "To find faults. It can quote a value the database refused, such as a name that is already in use.",
     kept: "There is no fixed number of days, so old lines can stay for a long time.",

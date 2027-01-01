@@ -156,14 +156,20 @@ async function inspect({ items, attr, click }: { items: { id: string; name: stri
   return found;
 }
 
-/** Waits for the finite animations of the open `root`: a dialog that is still fading in shows nothing yet. */
+/**
+ * Waits for the finite animations of the open `root`: a dialog that is still fading in shows nothing yet. One whose fade
+ * hasn't started has no animation to wait for, so a `root` nobody can see is looked at again, for 2 s at most.
+ */
 const settled = (page: Page, root: string) => page.locator(root).filter({ visible: true }).evaluateAll(async (roots) => {
   const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  await frames();
-  await Promise.all(document.getAnimations().filter((a) => {
-    const target = (a.effect as KeyframeEffect | null)?.target;
-    return target && a.effect!.getComputedTiming().endTime !== Infinity && roots.some((r) => r.contains(target) || target.contains(r));
-  }).map((a) => a.finished.catch(() => {})));
+  const end = performance.now() + 2000;
+  do {
+    await frames();
+    await Promise.all(document.getAnimations().filter((a) => {
+      const target = (a.effect as KeyframeEffect | null)?.target;
+      return target && a.effect!.getComputedTiming().endTime !== Infinity && roots.some((r) => r.contains(target) || target.contains(r));
+    }).map((a) => a.finished.catch(() => {})));
+  } while (performance.now() < end && roots.some((r) => r.isConnected && !r.checkVisibility({ opacityProperty: true })));
   await frames();
 });
 

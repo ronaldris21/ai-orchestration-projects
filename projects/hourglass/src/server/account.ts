@@ -1,7 +1,7 @@
 import "server-only";
 // The signed-in user's own account: their workspaces, the active one, their profile, and joining by invite. These
 // run with a session but possibly without a workspace (e.g. /welcome), so they take the Session from getSession().
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { session as sessionTable, user } from "@/db/schema";
 import type { Preferences } from "@/lib/format";
@@ -38,9 +38,9 @@ export async function createWorkspaceForSession(s: Session, name: string): Promi
   return id;
 }
 
-/** Updates the signed-in user's own name, time zone and display preferences (validated by the caller). */
+/** Updates the signed-in user's own name, time zone and display preferences (validated by the caller). Not once the account is deleted. */
 export async function updateMyProfile(s: Session, fields: { name: string; timezone: string } & Preferences): Promise<void> {
-  await getDb().update(user).set(fields).where(eq(user.id, s.user.id));
+  await getDb().update(user).set(fields).where(and(eq(user.id, s.user.id), isNull(user.deletedAt)));
 }
 
 /** Accepts an invite addressed to the signed-in user's email and switches to that workspace. */

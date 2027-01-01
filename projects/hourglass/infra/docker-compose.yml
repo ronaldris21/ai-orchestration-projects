@@ -6,8 +6,9 @@ name: clockify
 # oom_score_adj. Values: 2x the measured peak, with floors. db-prod is left unchanged on purpose: CLK-101's cutover to its
 # own Docker daemon creates it with mem_reservation 512m, oom_score_adj -900 (not -1000) and stop_grace_period 60s. A
 # differing block would let a plain `docker compose up -d` recreate it with no backup. Never run that command.
-# json-file rotation for the app containers: 5 files of 10 MB each, so a log flood can't fill the disk. The db services
-# are not listed on purpose: changing one recreates it on the next plain `up`, which would restart production's database.
+# json-file rotation: 5 files of 10 MB each, so a log flood can't fill the disk. The app containers, db-dev and db-test
+# have it (the two databases from their hand-run recreate, docs/operations.md "Logs"). db-prod is recreated only by
+# CLK-101's cutover, so neither its block nor x-db, which it merges, names it.
 x-logging: &logging
   driver: json-file
   options: { max-size: "10m", max-file: "5" }
@@ -45,6 +46,7 @@ services:
   db-dev:
     <<: *db
     env_file: ../.env.development
+    logging: *logging
     ports: ["127.0.0.1:54321:5432"]
     volumes: [db-dev:/var/lib/postgresql]
     stop_grace_period: 60s # Postgres stops on SIGINT (fast shutdown); the default would SIGKILL it mid-checkpoint
@@ -53,6 +55,7 @@ services:
   db-test:
     <<: *db
     env_file: ../.env.testing
+    logging: *logging
     ports: ["127.0.0.1:54322:5432"]
     volumes: [db-test:/var/lib/postgresql]
     stop_grace_period: 60s
@@ -67,7 +70,7 @@ services:
     <<: *app
     image: hourglass:${HOURGLASS_TEST_TAG:-none}
     env_file: ../.env.testing
-    environment: { APP_ENV: testing, NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-test:5432", APP_URL: "http://localhost:3100", BETTER_AUTH_URL: "http://localhost:3100" }
+    environment: { APP_ENV: testing, NODE_ENV: production, PORT: "3000", HOSTNAME: 0.0.0.0, DB_HOSTPORT: "db-test:5432", APP_URL: "http://localhost:3100", BETTER_AUTH_URL: "http://localhost:3100", EMAIL_TRANSPORT: mailbox }
     ports: ["127.0.0.1:3100:3000"]
     depends_on: { db-test: { condition: service_healthy } }
     mem_limit: 768m

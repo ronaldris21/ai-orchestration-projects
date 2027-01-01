@@ -9,8 +9,8 @@ import { APP_ENVS, type AppEnv, maskSecrets, readEnvFile } from "./lib/env";
 
 const USAGE = `usage: pnpm email:check --env <${APP_ENVS.join("|")}> --to <your own address>`;
 const TIMEOUT_MS = 10_000;
-/** After these the request may have reached the provider. */
-const UNSURE = new Set(["timeout", "network", "bad-answer"]);
+/** After these the provider may have taken the message. */
+const UNSURE = /^(timeout|network|bad-answer|http-5\d\d)$/;
 /** The one shape of a provider's id that is printed: it can hold no address and no sentence. */
 const PRINTABLE_ID = /^[\w-]{1,100}$/;
 
@@ -58,7 +58,7 @@ export async function emailCheck(args: readonly string[], d: Deps = {}): Promise
       return 0;
     }
     const then = result.retry ? "The app would try again until the message expires." : "The app would give up on this message.";
-    const what = UNSURE.has(result.code)
+    const what = UNSURE.test(result.code)
       ? `No clear answer: ${result.code}. The message may have been sent: look for it before you run this again, which sends another.`
       : `Not sent: ${result.code}.`;
     say(`${what} ${then} The codes are in docs/operations.md, "Email".`);

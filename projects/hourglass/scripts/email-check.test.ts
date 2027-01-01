@@ -74,6 +74,7 @@ describe("email:check", () => {
   it.each([
     ["bad-answer", { body: "<html></html>" }],
     ["network", { fail: "drop" as const }],
+    ["http-504", { status: 504 }],
     ["timeout", {}],
   ])("does not claim that nothing was sent after %s", async (code, o) => {
     // What the 10 s limit does to a request, without the wait: its signal has already ended.

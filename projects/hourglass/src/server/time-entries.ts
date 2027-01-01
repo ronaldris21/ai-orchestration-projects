@@ -1,6 +1,7 @@
 import "server-only";
 // Time entries (owner: CLK-4). Every exported function reads the caller from getContext() (the session) and never
-// takes a user or workspace id that decides access. Rules:
+// takes a user or workspace id that decides access. The exceptions, lockUserTimer and stopRunning, are for
+// src/config/privacy.ts, which passes the session's own user. Rules:
 // - A member reads and writes only their own entries; an owner or admin, any entry in their workspace. An owner or admin
 //   adds time for a member only through entryTransaction (CLK-29): the entry is the member's, createdBy the caller.
 // - Nobody reaches another workspace's entries. An id the caller may not touch answers "not found", like a missing one.
@@ -32,6 +33,7 @@ import type { z } from "zod";
 import { getDb } from "@/db/client";
 import type { TagChange } from "@/components/tracker/picker-types";
 import type { Concerns, Overlap } from "@/lib/time";
+import { stripBidiControls } from "@/lib/text";
 import { timeEntries, timeEntryTombstones, workspaceMembers, type TimeEntry, type TimeEntryTombstone, type WorkspaceRole } from "@/db/schema";
 import { getContext } from "./context";
 import {
@@ -58,6 +60,7 @@ import {
   resolveBillable,
   runningProblem,
   runningTimerPatch,
+  writableOver,
   secondsBetween,
   startTimerInput,
   TOO_MANY_TAGS,
@@ -70,7 +73,7 @@ import {
   type UpdateEntryPatch,
 } from "./time-entry-input";
 import { STOP_MAX_AGE_MS, STOP_MAX_AHEAD_MS, STOP_MAX_TRANSIT_MS } from "@/lib/stop-intent";
-import { UUID, type Db } from "./workspaces";
+import { holdAccount, requireAccount, UUID, type Db } from "./workspaces";
 
 export type { EntryView, TimeEntry };
 export type EntryErrorCode = "not_found" | "invalid" | "conflict";
@@ -78,7 +81,7 @@ export type EntryErrorCode = "not_found" | "invalid" | "conflict";
 export type ShownTimes = { startAt: Date; endAt: Date | null };
 export type EntryResult<T> =
   | { ok: true; value: T }
-  | { ok: false; code: EntryErrorCode; error: string; fieldErrors?: Record<string, string[]>; current?: ShownTimes };
+  | { ok: false; code: EntryErrorCode; error: string; fieldErrors?: Record<string, string[]>; current?: ShownTimes; description?: string };
 /** A timer whose stop the caller hasn't heard back about, and how long ago Stop was pressed. */
 export type Stopping = { id: string; agoMs: number };
 /** The previous running timer that startTimer stopped, or discarded when it had run for less than a second. */
@@ -188,7 +191,7 @@ function accessible(me: Caller) {
 }
 
 /** Serializes every running-timer write of one user (across workspaces) until the transaction ends. */
-async function lockUserTimer(tx: Tx, userId: string): Promise<void> {
+export async function lockUserTimer(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hourglass.time_entries.running'), hashtext(${userId}))`);
 }
 
@@ -204,7 +207,7 @@ async function dbNow(tx: Executor, agoMs = 0): Promise<Date> {
  * Stops `userId`'s running timer (in any workspace) at `at`, or at its 999-hour mark if that comes first. Discards it
  * when it started at or after `at`.
  */
-async function stopRunning(tx: Tx, userId: string, at: Date, workspaceId?: string): Promise<StoppedTimer | null> {
+export async function stopRunning(tx: Tx, userId: string, at: Date, workspaceId?: string): Promise<StoppedTimer | null> {
   const running = and(eq(timeEntries.userId, userId), isNull(timeEntries.endedAt), workspaceId ? eq(timeEntries.workspaceId, workspaceId) : undefined);
   const [row] = await tx.select().from(timeEntries).where(running).for("update").limit(1);
   if (!row) return null;
@@ -261,6 +264,7 @@ async function withTimerLock<T>(db: Db, userId: string, fn: (tx: Tx) => Promise<
     try {
       return await db.transaction(async (tx) => {
         await lockUserTimer(tx, userId);
+        await requireAccount(tx, userId);
         return fn(tx);
       });
     } catch (err) {
@@ -395,11 +399,13 @@ export async function stopTimer(opts: StopOptions = {}): Promise<EntryResult<Sto
  * workspace. The entry is checked to be running and the caller's under the timer lock, before anything is written: a
  * stopped entry, or anyone else's, is not found and stays untouched. A start that moves over the caller's other entries
  * (up to now) is not saved until the patch carries `confirmed: true` (`NeedsConfirmation`); other edits never ask.
+ * With `over`, a description is written only over one of those (CLK-483): with another one stored, nothing is saved and
+ * the conflict says which it is. Checked and written under the same lock.
  */
-export async function updateRunningTimer(id: string, patch: RunningTimerPatch & { confirmed: true }): Promise<EntryResult<TimeEntry>>;
-export async function updateRunningTimer(id: string, patch: Omit<RunningTimerPatch, "startAt" | "confirmed"> & { startAt?: undefined }): Promise<EntryResult<TimeEntry>>;
-export async function updateRunningTimer(id: string, patch: RunningTimerPatch): Promise<EntryResult<TimeEntry> | NeedsConfirmation>;
-export async function updateRunningTimer(id: string, patch: RunningTimerPatch): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
+export async function updateRunningTimer(id: string, patch: RunningTimerPatch & { confirmed: true }, over?: string[]): Promise<EntryResult<TimeEntry>>;
+export async function updateRunningTimer(id: string, patch: Omit<RunningTimerPatch, "startAt" | "confirmed"> & { startAt?: undefined }, over?: string[]): Promise<EntryResult<TimeEntry>>;
+export async function updateRunningTimer(id: string, patch: RunningTimerPatch, over?: string[]): Promise<EntryResult<TimeEntry> | NeedsConfirmation>;
+export async function updateRunningTimer(id: string, patch: RunningTimerPatch, over?: string[]): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const { db, me } = await caller();
   const parsed = runningTimerPatch.safeParse(patch);
   if (!parsed.success) return invalid(parsed.error);
@@ -408,10 +414,8 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
     withTimerLock(db, me.user.id, async (tx) => {
       const running = await runningHere(tx, me);
       if (!running || typeof id !== "string" || running.id !== id) return fail("not_found", "This timer isn't running anymore.");
-      if (startAt) {
-        const refused = await refuseStartMove(tx, running, { startAt, expected, confirmed });
-        if (refused) return refused;
-      }
+      const refused = await refuseRunningEdit(tx, running, { description: rest.description, over, startAt, expected, confirmed });
+      if (refused) return refused;
       const plan = await planRefs(tx, me.workspace.id, running, { projectId, tags, billable });
       if (!plan.ok) return plan.result;
       const [updated] = await tx
@@ -424,6 +428,26 @@ export async function updateRunningTimer(id: string, patch: RunningTimerPatch): 
       return ok(updated);
     }),
   );
+}
+
+/** The refusal of a description the sender may not write over the stored one, or null (see updateRunningTimer). */
+function describedElsewhere(row: TimeEntry, sent: string | undefined, unchecked: string[] | undefined): EntryResult<never> | null {
+  const named = writableOver.safeParse(unchecked);
+  if (!named.success) return invalid(named.error);
+  const over = named.data;
+  if (sent === undefined || !over) return null;
+  const has = stripBidiControls(row.description).trim(); // an old row may never have been normalised
+  if (has === sent || over.includes(has)) return null;
+  return { ok: false, code: "conflict", error: "The description changed somewhere else, so it wasn't saved.", description: row.description };
+}
+
+type RunningEdit = { description?: string; over?: string[]; startAt?: Date; expected?: ShownTimes; confirmed?: boolean };
+
+/** Why these changes can't be made to the running timer as it is stored now, or null. */
+async function refuseRunningEdit(tx: Tx, running: TimeEntry, { description, over, startAt, expected, confirmed }: RunningEdit) {
+  const changed = describedElsewhere(running, description, over);
+  if (changed || !startAt) return changed;
+  return refuseStartMove(tx, running, { startAt, expected, confirmed });
 }
 
 /**
@@ -480,6 +504,7 @@ async function addedBefore(tx: Tx, me: Caller, ownerId: string, { id, startAt, e
 /** createEntry inside the caller's transaction, for `ownerId`, whom the caller has already been allowed to act for. */
 async function createIn(tx: Tx, me: Caller, data: z.output<typeof createEntryInput>, ownerId = me.user.id): Promise<EntryResult<TimeEntry> | NeedsConfirmation> {
   const { projectId, tagIds, billable, startAt, endAt, confirmed, ...rest } = data;
+  if (!(await holdAccount(tx, ownerId))) return fail("not_found", MEMBER_CHANGE_MESSAGES.not_found);
   const before = await addedBefore(tx, me, ownerId, data);
   if (before) return before;
   const refs = await checkRefs(tx, me.workspace.id, { projectId, tagIds }, NO_REFS);
@@ -705,6 +730,7 @@ class RestoreAborted extends Error {
 async function restoreFromTombstone(tx: Tx, me: Caller, t: TimeEntryTombstone): Promise<EntryResult<TimeEntry>> {
   if (!(await mayActFor(tx, me, t.userId))) return fail("not_found", UNDO_GONE);
   await lockUserTimer(tx, t.userId);
+  if (!(await holdAccount(tx, t.userId))) return fail("not_found", UNDO_GONE);
   if (!t.endedAt) {
     const problem = runningProblem(t.startedAt, await dbNow(tx));
     if (problem) return { ok: false, code: "invalid", error: problem, fieldErrors: { startedAt: [problem] } };

@@ -23,14 +23,14 @@ const CI_ONLY: Record<string, string> = {
 
 const CI = "ci_1733500000000_abc123";
 
-async function ciSpawnEnv(): Promise<Record<string, string>> {
+async function ciSpawnEnv(over: { sharedDatabase?: true } = {}): Promise<Record<string, string>> {
   let env: Record<string, string> = {};
   const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), exitCode: 0, signalCode: null });
   const spawnChild = ((_cmd: string, _args: readonly string[], options: { env: Record<string, string> }) => {
     env = { ...options.env };
     return child;
   }) as never;
-  const server = launchStandalone({ databaseUrl: "postgres://u:p@127.0.0.1:54322/x", ...CI_E2E_SERVER, quiet: true }, 3333, spawnChild);
+  const server = launchStandalone({ databaseUrl: "postgres://u:p@127.0.0.1:54322/x", ...CI_E2E_SERVER, ...over, quiet: true }, 3333, spawnChild);
   await server.stop();
   return env;
 }
@@ -70,6 +70,12 @@ describe("the release gate's container and CI's e2e server", () => {
 
   it("the gate passes no env file, so every setting is in the compared argv", async () => {
     expect((await releaseGateArgv()).filter((a) => a.startsWith("--env-file"))).toEqual([]);
+  });
+
+  // Each server has its own secret: one that took a message of another could not open it, and would give up on it.
+  it("a second server on the suite's database sends no email", async () => {
+    expect((await ciSpawnEnv()).EMAIL_TRANSPORT).toBe("mailbox");
+    expect((await ciSpawnEnv({ sharedDatabase: true })).EMAIL_TRANSPORT).toBe("");
   });
 
   it("both enforce the script CSP, the mode the CSP specs assert", () => {
@@ -121,6 +127,7 @@ const server = await startStandalone({ databaseUrl, ...CI_E2E_SERVER, quiet: tru
     ["CI_E2E_SERVER plus its own appEnv", "tests/e2e/mixed.spec.ts", compliant.replace("quiet", 'appEnv: "x", quiet'), /mixed\.spec\.ts.*appEnv/],
     ["options built outside the call", "scripts/lib/indirect.ts", "const o = { databaseUrl };\nawait startStandalone(o);", /indirect\.ts.*inline/],
     ["no import of ./e2e-server", "tests/e2e/noimport.spec.ts", "await startStandalone({ databaseUrl, ...CI_E2E_SERVER });", /noimport\.spec\.ts.*import/],
+    ["the suite's database and email of its own (CLK-452)", "tests/e2e/second.spec.ts", compliant.replace("databaseUrl,", "databaseUrl: process.env.E2E_APP_DATABASE_URL,"), /second\.spec\.ts.*sharedDatabase/],
     ["the owner's database URL (CLK-85)", "tests/e2e/owner.spec.ts", `${compliant.replace("databaseUrl,", "databaseUrl: db.url,")}`, /owner\.spec\.ts.*database owner/],
     ["launchStandalone, which skips the port claim", "scripts/lib/launcher.ts", "launchStandalone({ databaseUrl }, 3300);", /launcher\.ts.*launchStandalone/],
     ["the standalone script spawned directly", "tests/e2e/raw.spec.ts", 'spawn("node", [STANDALONE_SERVER]);', /raw\.spec\.ts.*without startStandalone/],

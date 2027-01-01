@@ -353,10 +353,12 @@ One Docker VM serves every environment. A VM-wide OOM kills the process with the
 `oom_score_adj`); `mem_reservation` (cgroup `memory.low`) does not stop the OOM killer from choosing the container.
 - **Production**: app-prod `oom_score_adj` -500 and a `mem_reservation` at its next swap, **no `mem_limit`** (a cap would
   cause the kill this prevents). db-prod has no protection yet: its compose block is unchanged (a plain `up -d` can't
-  recreate it), and CLK-101's cutover to its own Docker daemon creates it with 512m / -900 / 60 s.
+  recreate it), and CLK-101's cutover to its own Docker daemon creates it with 512m / -900 / 60 s and the log rotation
+  ("Logs").
 - **Development and testing**: `mem_limit` (swap = 2 x) on db-dev, db-test, app-dev, app-test. The apps get it at their
   next deploy; db-dev and db-test live (`docker update`, never a restart; skipped, with "NOT updated" in the log and the deploy going on, when the container uses over 80 % of the new limit or docker can't be read). Too low (OOM kills in `docker logs`)? Run
-  `docker update --memory <bigger> --memory-swap <2x> <container>`, then fix compose in a PR.
+  `docker update --memory <bigger> --memory-swap <2x> <container>`, then fix compose in a PR. `docker update` can't set
+  log options or the stop timeout: those need "Recreate a development or testing database" below.
 - Values: 2 x the measured peak, with floors (`pnpm mem sample --seconds N`). `pnpm mem check`: every running service
   matches compose (exit 1 on a mismatch; db-dev/db-test recreate-only fields are a note). `pnpm mem probe <container>`: `victim=B` (exit 0) means it is protected.
 
@@ -503,13 +505,22 @@ Only for data loss or corruption. Stop writes first (`docker compose -f infra/do
       sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
       < .ai-setup/backups/prod-<time>-<sha>.dump
 
+**A restore brings deleted people and workspaces back (CLK-447).** Before it, save from the running database the ids of the
+deleted people and every workspace with its date; ids only, no names:
+
+    docker compose -f infra/docker-compose.yml exec -T db-prod sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
+    select 'person', id, deleted_at from "user" where deleted_at is not null;
+    select 'workspace', id, purge_at from workspaces;
+    SQL
+
+After it, and before `app-prod` starts: delete each saved person again whose `deleted_at` is null, and give a date again to
+each workspace that had one in the list or is missing from it. There is no script for it yet, so write the statements down
+and have them reviewed first. A missing workspace can also be one that the accident took: give it a date only
+when you know it was deleted. If the running database can't be read, the `account_deleted`, `workspace_deleted` and
+`workspace_purge` log lines are all there is, and they reach back only to the last release.
+
 The dump carries the app role's grants, so on a server that has no `hourglass_app` add `--no-privileges`; the next deploy
 grants them again.
-
-**A backup brings deleted workspaces back.** Before the restore, save the `id` and `purge_at` of every workspace in the running
-database. After it, and before `app-prod` starts, set the saved dates again. A restored workspace that is not on the saved list
-was removed since the backup, or lost in the accident you are restoring from: give it a date that has passed only when you know
-it was removed. The `workspace_deleted` and `workspace_purge` log lines say so, back to the last release only.
 
 Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
 
@@ -517,7 +528,8 @@ Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints t
 
 Read them with `docker logs clockify-app-prod-1` (`app-test`, `app-dev` likewise). Every line the app prints is one JSON
 object; the app containers keep 5 files of 10 MB each (`json-file`, set in `infra/docker-compose*.yml`; a deploy recreates
-the container with it). The database containers keep Docker's default until their next recreate (db-prod: CLK-101's cutover).
+the container with it). `db-dev` and `db-test` have the same setting, and their containers get it at the recreate below,
+never from a deploy. `db-prod` keeps Docker's default, which has no limit, until CLK-101's cutover.
 
 Messages are deliberately absent. drizzle-orm's error message lists every bound value and Postgres messages quote the
 offending input, so a customer's text can sit in any message. A line carries only an allowlist: the digest, the route
@@ -534,6 +546,9 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"info","evt":"workspace_deleted","time":"…","workspaceId":"<id>","app":{…}}
 {"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
 {"level":"error","evt":"workspace_purge_overdue","time":"…","overdue":1,"workspaceId":"<id>","app":{…}}
+{"level":"info","evt":"email_sent","time":"…","id":"<id|null>","kind":"reset-password","attempts":1,"code":null,"ms":182,"app":{…}}
+{"level":"error","evt":"email_tick","time":"…","error":{…},"app":{…}}
+{"level":"info","evt":"account_deleted","time":"…","userId":"<id>","app":{…}}
 ```
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
@@ -553,8 +568,62 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   days after this line. After a restore from a backup these lines say what to delete again (see "Restore").
 - `workspace_purge_overdue` (CLK-445): **the alert**. `overdue` workspaces are still there more than 2 hours after their
   date; `workspaceId` is the one that waits longest. Written when the count changes. See "Workspace purge" below.
+- `email_sent` (info), `email_retry` and `email_limited` (warn), `email_failed` (error) (CLK-452): one line per thing that happened
+  to a message: its row id, kind, `attempts`, a `code` of ours and `ms`. Never an address, a link or a word of the message.
+  `email_status`: the transport, `failedLastDay` and `waitingSeconds`, when they change and at least once an hour.
+  `email_tick`: a round of the email worker failed as a whole, at most one line a minute. See "Email" below.
+- `account_deleted` (CLK-447): one line once a person's account is deleted, with their random id and nothing else about them.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
+
+### Production's database container (CLK-101)
+**`db-prod` is never recreated in place, and never by a deploy.** Its log has no limit until CLK-101's cutover, which
+creates a new container with the limit on production's own Docker daemon. **When:** on the day the owner picks, as a step
+of that release (`human-required/open/20261206-1825-prod-docker-daemon-cutover.md`). **How long:** announced as up to 10
+minutes, about 2 expected. **Back:** CLK-101's `cutover.sh` (not in the repository yet) rolls back by itself when a check
+fails; `cutover.sh reverse` moves every row back until Phase 3, seven days later (it refuses once a deploy has removed a
+column). If CLK-101 is given up, CLK-98's attended command (not built yet) is the other way, and this paragraph changes
+with it.
+
+### Recreate a development or testing database (CLK-481)
+Docker sets log options and the stop timeout when it creates a container. Run this by hand, once for `db-dev`, then once
+for `db-test`, after the compose change is on `dev`. `<db>` is the one service; **always name it**, because `db-prod` is
+in the same file. `<main>` is the main checkout, whose env files are used where they are (no copy, nothing printed).
+`<slot>` is a clean checkout of the `dev` tip. Expected: 10 to 30 seconds without that database, 60 at most; development
+(:3000) or testing (:3100) shows errors meanwhile, customers notice nothing.
+
+1. **Before.** `docker inspect -f '{{.Image}}' clockify-<db>-1` equals
+   `docker image inspect -f '{{.Id}}' postgres:18-alpine`. If not, stop: this would also be a Postgres update.
+2. **Quiet.** For both databases, pause the cd loop: a development deploy that meets `db-dev` going down fails, and cd
+   doesn't try a failed commit again. `pnpm pipeline status` shows a live loop on its `cd:` line. `pnpm pipeline cd:uninstall`
+   stops only the launchd agent. A loop that a shell wrapper keeps alive: read its pid in `.ai-setup/runs/cd/cd-live.json`, find
+   the wrapper with `ps -o pid,ppid,command`, stop the wrapper first and then the loop (SIGINT), between two passes, and check
+   that both are gone. For `db-test` also: no deploy, no CI, no preview. Tell the other agents first, wait until
+   `"$AI_SETUP_ROOT/bin/ai-load-gate" --wait -- true` passes, and check that this prints nothing:
+   ```sh
+   docker exec clockify-db-test-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select application_name from pg_stat_activity where application_name like '\''hglock %'\''"'
+   ```
+3. **Look.** Run the command of step 4 with `--dry-run` after `up`. Its container lines name `clockify-<db>-1` only (also
+   under a temporary name, `<12 hex>_clockify-<db>-1`). A warning about stopped orphan containers (`clockify-mcp-*`,
+   `clockify-pgmcp-*`) is expected. **Never follow its hint to add `--remove-orphans`, and never add `-y`.** Stop if a
+   container line names another container, if a network or volume line appears, or if it asks to recreate a volume.
+4. **Do.**
+   ```sh
+   docker compose --project-directory <main>/projects/hourglass/infra \
+     -f <slot>/projects/hourglass/infra/docker-compose.yml -f <slot>/projects/hourglass/infra/docker-compose.app-dev.yml \
+     up --detach --no-deps --pull never --timeout 60 --wait <db>
+   ```
+   Both files, because with the first alone the running `app-dev` counts as an orphan. `--timeout 60` matters: a container made before CLK-68 has a stop timeout of 1 s, which can cut Postgres off while it
+   shuts down.
+5. **After.** `docker inspect -f '{{json .HostConfig.LogConfig}} {{.Config.StopTimeout}}' clockify-<db>-1` prints
+   `json-file` with `max-size` 10m and `max-file` 5, and 60. `docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' clockify-<db>-1`
+   prints `clockify_<db>`. `docker logs clockify-<db>-1` has no "not properly shut down". In `pnpm mem check`, run in
+   `<slot>/projects/hourglass`, the lines of `db-dev` and `db-test` say `ok`; `app-prod` can be a MISMATCH until its next
+   production deploy, so don't expect exit 0. :3000 (for `db-test`, :3100) answers `/api/health`. Start the same cd loop
+   again, check the `cd:` line of `pnpm pipeline status`, and note the result in the ticket.
+
+**Back:** revert the commit and do the same steps again (also when `--wait` fails). The data is in the volume either way,
+and the old container's log goes with the old container.
 
 ## Tombstone purge (CLK-144)
 
@@ -582,6 +651,7 @@ processes on one database take turns and a locked row is retried on the next tic
 A workspace with a `purge_at` is deleted: nobody sees it from that moment, and once the date has passed the app removes its
 rows and then the workspace itself. **This can't be undone.** After it, only the backups hold the rows. The owner sets the
 date in Settings, "Delete workspace": 14 days ahead (`WORKSPACE_GRACE_DAYS` in `src/server/workspace-deletion.ts`, CLK-445).
+Deleting an account sets it too, a minute ahead, for the workspaces that person owned alone (CLK-447).
 
 - **Schedule**: `src/server/workspace-purge.ts` runs after the tombstone purge in the same 60 s tick and can't fail it. One
   workspace per tick, the longest due first, for at most 10 s (a batch that has started finishes). When one fails, the run
@@ -590,10 +660,10 @@ date in Settings, "Delete workspace": 14 days ahead (`WORKSPACE_GRACE_DAYS` in `
   `tombstone_purge` line is written after it, so that line's `ms` includes both.
 - **Order**: the members and invites go first, then the data, children before parents. So a version that does not know
   `purge_at` can't open a workspace that is partly removed.
-- **What stays**: people and their logins, who belong to no one workspace, and `email_outbox`. A message there has no
-  workspace, its text is deleted once it is sent or given up, and its row goes after 30 days. Also a workspace's rows in
-  `billing_subscriptions`, without the workspace: ids, a status, amounts and dates, because somebody is charged until the
-  provider has stopped.
+- **What stays**: people and their logins, who belong to no one workspace (`docs/security.md`, "Deleting an account"), and
+  `email_outbox`. A message there has no workspace, its text is deleted once it is sent or given up, and its row goes after
+  30 days. Also a workspace's rows in `billing_subscriptions`, without the workspace: ids, a status, amounts and dates,
+  because somebody is charged until the provider has stopped.
 - **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
   own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.
 - **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
@@ -617,12 +687,13 @@ date in Settings, "Delete workspace": 14 days ahead (`WORKSPACE_GRACE_DAYS` in `
 ## Email (CLK-452)
 
 The email module (`src/server/email/`) sends through one HTTP provider. **It is off until the settings below are set**, and agents never turn it on
-for production: that is the owner's step. The running app does not read these settings yet (CLK-452's wiring part adds that).
+for production: that is the owner's step. app-dev, app-test, e2e runs and previews use the local mailbox (below). The app reads the
+settings when it starts, in `src/server/mailer.ts`. One that is missing, wrong or not allowed stops the start, and the log names it.
 
 | setting in `.env.<env>` | meaning |
 |---|---|
 | `EMAIL_TRANSPORT` | empty or unset: off. `http`: a provider. `mailbox`: a local mailbox for tests, never in production. |
-| `EMAIL_FROM` | `mail@example.com` or `Name <mail@example.com>`, on a domain the provider has verified. A name with one of `( ) < > [ ] : ; @ \ , . "` goes in double quotes, with the whole value in single quotes in the file: `EMAIL_FROM='"Acme, Inc." <mail@example.com>'` |
+| `EMAIL_FROM` | `mail@example.com` or `Name <mail@example.com>`, on a domain the provider has verified. A name with one of `( ) < > [ ] : ; @ \ , . "` goes in double quotes, with the whole value in single quotes in the file: `EMAIL_FROM='"Acme, Inc." <mail@example.com>'`. Invisible characters are refused. |
 | `EMAIL_HTTP_URL` | the provider's send endpoint, `https://` only. For Resend: `https://api.resend.com/emails` |
 | `EMAIL_HTTP_KEY` | the provider's API key. A key that may only send is enough. |
 
@@ -638,7 +709,7 @@ domain, turn its **open and click tracking off** (tracking rewrites the links in
 file, from this checkout, and prints no setting (only a usage error repeats what you typed). **Agents never run it against
 production**: like turning email on, that is the owner's step. It exits 0 when the provider accepted the message (check that
 it arrives), 1 when it did not say so, 2 when the command was wrong. The settings it names when it refuses are the ones to fix.
-After `timeout`, `network` or `bad-answer` the message may have been sent: look for it before you run the check again,
+After `timeout`, `network`, `bad-answer` or an `http-5xx` the message may have been sent: look for it before you run the check again,
 because every run sends a new one.
 
 | code | what to look at |
@@ -651,7 +722,37 @@ because every run sends a new one.
 | `timeout` | no answer within 10 s |
 | `bad-answer` | a success status without a message id, or with more than 64 KB: `EMAIL_HTTP_URL` is probably not the send endpoint |
 
-**Turn it off:** remove `EMAIL_TRANSPORT` from `.env.<env>` and deploy.
+**Turn it off:** remove `EMAIL_TRANSPORT` from `.env.<env>` and deploy. What waits then is not sent, and fails at its expiry date.
+
+**The local mailbox** (`EMAIL_TRANSPORT=mailbox`) keeps the last 500 messages in the app's memory, until it restarts. Read one address with
+`GET /api/mailbox?to=<address>`, without a login: `{ "messages": [{ id, to, subject, text, html, at }] }`, newest first. Anybody who reaches
+the app can read it, so it is allowed only where `APP_ENV` is `development`, `testing`, `e2e` or `preview`. Anywhere else the app doesn't
+start, and the address is a 404. Compose sets it for app-dev and app-test. For `pnpm dev`, put it in
+`.env.development`; app-dev uses the same database, so a message can then be in either mailbox.
+
+**Watch it:** `/api/health` is public, so its `email` field says only `ok` or `late`: `late` when a message waits more than 120 s past its time,
+or when the worker finished no round in the last 120 s (also in the first seconds after a start). It never changes the HTTP status.
+`pnpm pipeline status` prints it with the counts of the newest `email_status` log line:
+
+| `pipeline status` | meaning |
+|---|---|
+| `email=ok http` | all right, and which transport the running app uses: `off`, `mailbox` or `http` |
+| `failed=<n>` | messages given up in the last 24 hours |
+| `waiting=<n>s` | how long the longest-due message has waited past its time |
+| `email=?` | an image that predates the field |
+
+**When messages fail or wait:**
+- `failed=`: find the `email_failed` lines. Their `code` is in the table above, or `expired` (it was tried until its expiry date; the `email_retry`
+  lines with the same `id` say why) or `unreadable` (see below). A failed message is not sent again: its content is gone, so the person asks
+  for a new one. `expired` can also mean that it was sent and the confirmation was lost.
+- `email_retry` lines: the provider refuses or doesn't answer. They are the only sign until messages fail, because one that is tried again has its
+  next time still ahead and is not late. Put right what the `code` says and deploy. Messages that have not expired then go out by themselves.
+- `waiting=` with `off`: email was turned off while messages waited. With a transport: the provider is slow and more comes in than goes out.
+- `email=late` without `waiting=`: the worker can't reach the database (`email_tick` lines), or has stopped. If it stays, restart the app.
+- `email_limited`: an address passed 5 messages an hour or 10 a day, or a kind passed 200 an hour. Nothing was queued.
+
+**A new `BETTER_AUTH_SECRET`** makes every waiting message `unreadable`: it fails at once and can't be sent again. Nobody gets what was asked for
+in the minutes before the change. Two apps with different secrets on one database do the same to each other, so only one of them may have a transport.
 
 ## Bidi control cleanup (CLK-155)
 

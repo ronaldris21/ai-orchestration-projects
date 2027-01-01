@@ -48,8 +48,8 @@ async function fixture({ ownerFirst = true } = {}) {
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
-const add = (fx: Fixture, scope: RateScope) => setRate(fx.admin, scope, { workspaceId: fx.ws, rate: "60", from: "2026-07-01", currency: "USD" });
-const toEuro = (fx: Fixture, confirmed: boolean) => setCurrency(fx.admin, { workspaceId: fx.ws, from: "USD", to: "EUR", confirmed });
+const add = (fx: Fixture, scope: RateScope) => setRate(fx.admin, scope, { rate: "60", from: "2026-07-01", currency: "USD" });
+const toEuro = (fx: Fixture, confirmed: boolean) => setCurrency(fx.admin, { from: "USD", to: "EUR", confirmed });
 
 /** Everything a settings change can write, for one workspace. */
 const state = async (ws: string) => ({
@@ -68,7 +68,7 @@ const CHANGES: { name: string; run: (fx: Fixture) => Promise<unknown>; refused: 
   { name: "a workspace rate", run: (fx) => add(fx, null), refused: byCode },
   { name: "a project rate", run: (fx) => add(fx, { projectId: fx.projectId }), refused: byCode },
   { name: "a person's rate", run: (fx) => add(fx, { userId: fx.ids.member }), refused: byCode },
-  { name: "a correction", run: (fx) => setRate(fx.admin, null, { workspaceId: fx.ws, rateId: fx.rateId, rate: "70", from: "2026-01-01", currency: "USD" }), refused: byCode },
+  { name: "a correction", run: (fx) => setRate(fx.admin, null, { rateId: fx.rateId, rate: "70", from: "2026-01-01", currency: "USD" }), refused: byCode },
   { name: "a removal", run: (fx) => removeRate(fx.admin, null, fx.rateId), refused: byCode },
   { name: "a confirmed currency change", run: (fx) => toEuro(fx, true), refused: byCode },
   // Not yet confirmed, the answer would be a question with the currency and the rate counts in it.
