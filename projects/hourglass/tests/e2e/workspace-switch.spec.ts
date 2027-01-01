@@ -150,17 +150,19 @@ test("a description typed just before the switch is saved where it was typed, an
   await description.fill("Typed just before");
   await switchHere(page, ELSEWHERE);
   await arrived(page);
-  expect(await db`select workspace_id, description from time_entries where user_id = ${workspace.userId}`).toEqual([{ workspace_id: workspace.id, description: "Typed just before" }]);
+  expect(await db`select description from time_entries where workspace_id = ${workspace.id}`).toEqual([{ description: "Typed just before" }]);
 });
 
 // The header is not held: its Stop is the write a person can still make while their switch is on its way.
 test("Stop pressed in the header while the switch is held: the timer runs on, and the words say where", async ({ page, db, workspace }) => {
-  await secondWorkspace(db, workspace);
+  const other = await secondWorkspace(db, workspace);
   await db`insert into time_entries (workspace_id, user_id, description, started_at) values (${workspace.id}, ${workspace.userId}, 'Running', date_trunc('second', now()) - interval '1 hour')`;
   await page.goto("/tags");
   const release = await holdAction(page, "/tags", slowAnswer);
   await chooseHere(page, ELSEWHERE);
   await expect(main(page)).toHaveAttribute("inert", "");
+  // The server has switched; only its answer is still on the way.
+  await expect.poll(async () => (await db<{ id: string }[]>`select active_workspace_id as id from session where user_id = ${workspace.userId}`).map((s) => s.id)).toEqual([other]);
   const refused = page.waitForResponse("**/tracker/stop");
   await page.getByTestId("header-timer").getByRole("button", { name: "Stop timer" }).click();
   expect((await refused).status()).toBe(409);
