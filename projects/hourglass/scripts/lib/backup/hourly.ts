@@ -229,7 +229,7 @@ export async function runHourlyBackup(deps: HourlyDeps, trigger: BackupRun["trig
   try {
     appendRow(deps.dir, backup);
   } catch (err) {
-    deps.log(`could not write runs.tsv: ${firstLine(err)}`);
+    deps.log(maskSecrets(`could not write runs.tsv: ${firstLine(err)}`));
   }
   deps.log(`hourly backup ${backup.result}: ${backup.file || "no file"}${backup.note ? ` (${backup.note})` : ""}`);
   return backup;
