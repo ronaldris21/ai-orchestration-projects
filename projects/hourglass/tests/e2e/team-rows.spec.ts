@@ -129,13 +129,15 @@ test("at 375 a long address wraps inside the Revoke dialog, and once the person 
   await expect(heading(page)).toBeFocused();
 });
 
-test("Keep says what happened and leaves focus in the row", async ({ page, db, workspace }) => {
-  const email = shortAddress(workspace);
+test("Keep says what happened, inside a phone's screen, and leaves focus in the row", async ({ page, db, workspace }) => {
+  const email = longAddress("one");
   await seedInvites(db, workspace, [email], { valid: false });
+  await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/team?tab=invites");
   await inviteRow(page, email).getByRole("button", { name: "Keep invite" }).focus();
   await submitted(page, () => page.keyboard.press("Enter"));
   await expect(toast(page)).toHaveText(`Kept the invite for ${email}.`);
+  await expectInside(toast(page));
   await expect(page.getByRole("button", { name: "Keep invite" })).toHaveCount(0);
   await expect(inviteRow(page, email).getByRole("button", { name: `Copy link for ${email}` })).toBeFocused();
 });
