@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { hashPassword } from "better-auth/crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createThrowawayDb, MIGRATIONS_DIR, runMigrations, type ThrowawayDb } from "../../scripts/lib/db";
+import { throughTag } from "./helpers/migration-fixture";
 
 const jar = vi.hoisted(() => ({ set: [] as string[] }));
 
@@ -30,17 +28,6 @@ let getAuth: typeof import("@/server/auth").getAuth;
 let logIn: typeof import("@/app/(auth)/actions").logIn;
 let mayOpenSession: typeof import("@/server/email-proof").mayOpenSession;
 
-function migrationsBefore(): string {
-  const dir = mkdtempSync(join(tmpdir(), "hg-migrations-before-"));
-  cpSync(MIGRATIONS_DIR, dir, { recursive: true });
-  const file = join(dir, "meta", "_journal.json");
-  const journal = JSON.parse(readFileSync(file, "utf8")) as { entries: { tag: string }[] };
-  const last = journal.entries.findIndex((e) => e.tag === LAST_BEFORE);
-  if (last < 0) throw new Error(`no migration ${LAST_BEFORE}`);
-  writeFileSync(file, JSON.stringify({ ...journal, entries: journal.entries.slice(0, last + 1) }));
-  return dir;
-}
-
 /** An account as the previous version leaves it: it names no column that version didn't have. */
 async function rowsFromBefore(email: string, emailVerified = false): Promise<string> {
   const id = randomUUID();
@@ -55,11 +42,11 @@ const before = { form: "before-form@example.test", seeded: "before-seeded@exampl
 
 beforeAll(async () => {
   database = await createThrowawayDb("ci");
-  const earlier = migrationsBefore();
+  const earlier = throughTag(MIGRATIONS_DIR, LAST_BEFORE);
   try {
-    await runMigrations(database.url, { migrationsFolder: earlier });
+    await runMigrations(database.url, { migrationsFolder: earlier.dir });
   } finally {
-    rmSync(earlier, { recursive: true, force: true });
+    earlier.remove();
   }
   sql = postgres(database.url, { max: 2, onnotice: () => {} });
   const formUser = await rowsFromBefore(before.form);

@@ -50,7 +50,7 @@ function createAuth() {
       },
     },
     // Returning false makes better-auth skip the insert: a refused address creates no user, account or session, and an
-    // account that still has to confirm its address gets no session, whichever call asked for one.
+    // account that still has to confirm its address gets no session, whichever better-auth call asked for one.
     databaseHooks: {
       user: { create: { before: async (u) => (refuseReservedEmail(u.email) ? false : undefined) } },
       session: { create: { before: async (s) => ((await mayOpenSession(s.userId)) ? undefined : false) } },
