@@ -300,4 +300,15 @@ fresh 1; t T-9 in-progress 1; run "$bin" T-1 b1; refused "no .state/max-builders
 for bad in abc 0 '' '2 3' $'2\n3' -1; do
   cap "$bad"; refused ".state/max-builders '${bad//$'\n'/ }' refuses and names the file" '\.state/max-builders'
 done
+
+# the log line's time: UTC with its zone, and the cap reads it on a pool (lines without the zone, above, still count)
+iso() { jq -rn --argjson m "$1" 'now - $m * 60 | strftime("%Y-%m-%dT%H:%MZ")'; }
+zoned() { fresh 1 pool; t T-9 in-progress; printf -- '- %s · orchestrator · ready → in-progress. Assigned to b-T-9.\n' "$(iso "$1")" >> "$r/.ai-setup/tickets/T-9-x.md"; run "$pooled" T-1 b1; }
+fresh 1 pool; run "$pooled" T-1 b1
+if grep -Eq '^- [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z · orchestrator · ready → in-progress\. Assigned to b1\.$' "$r/.ai-setup/tickets/T-1-x.md"; then
+  ok "the assignment line is written with a UTC time and its zone"; else no "the assignment line: $(tail -1 "$r/.ai-setup/tickets/T-1-x.md")"; fi
+t T-2 ready; run "$pooled" T-2 b2
+if [ "$rc" != 0 ] && says 'T-1 +b1 +in-progress'; then ok "the line it writes counts against the cap"; else no "the line it writes does not count (rc $rc: $out)"; fi
+zoned 10; refused "a zoned line 10 minutes old counts" 'T-9 +b-T-9 +in-progress'
+zoned 45; assigned "a zoned line 45 minutes old is not counted" 'not counted.* T-9'
 exit $fail
