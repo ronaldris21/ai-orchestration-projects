@@ -134,16 +134,14 @@ describe("which rate the reports use", () => {
   });
 
   it("a rate saved on a project's screen prices that project's time and no other", async () => {
-    await rate(5000);
     const [projectId, other] = [await newProject("Priced"), await newProject("Other")];
-    await entry({ at: "2026-08-03T09:00:00Z", projectId });
-    await entry({ at: "2026-08-04T09:00:00Z", projectId: other });
+    await entry({ at: "2026-10-03T09:00:00Z", projectId });
+    await entry({ at: "2026-10-04T09:00:00Z", projectId: other });
     const form = new FormData();
     for (const [name, value] of Object.entries({ rate: "80", starts: "beginning", currency: "USD" })) form.set(name, value);
     expect(await setRateAction({ projectId }, form)).toMatchObject({ ok: true });
-    const { groups } = await summary("project");
-    expect(groups.map((g) => g.amount!.minor).sort()).toEqual([5000, 8000]);
-    expect(groups.find((g) => g.amount!.minor === 8000)).toMatchObject({ label: "Priced" });
+    const { groups } = await summary("project", null, month("10"));
+    expect(Object.fromEntries(groups.map((g) => [g.label, g.amount!.minor]))).toEqual({ Priced: 8000, Other: 6000 });
   });
 
   it("a new workspace or project rate from today, and a removed member, leave last month's reports identical", async () => {

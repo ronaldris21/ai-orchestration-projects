@@ -338,7 +338,7 @@ describe("the three actions, for the workspace, a project and a person", () => {
   it("refuses a scope that is missing or malformed, and never takes it for the workspace", async () => {
     await add("50", "2026-01-01");
     const [before, id] = [await dump(), await idOf(5000)];
-    const wrong = [undefined, {}, "", "null", 0, false, [], { projectId, userId: people.member }, { projectId: null }, { projectId: undefined }, { userId: "" }, { projectId, more: 1 }];
+    const wrong = [undefined, {}, "", "null", 0, false, [], { projectId, userId: people.member }, { projectId: null }, { projectId: undefined }, { userId: "a\u0000b" }, { projectId, more: 1 }];
     for (const scope of wrong) {
       const refused = { ok: false, code: "invalid", error: RELOAD };
       expect([await actions.readRatesAction(scope), await actions.setRateAction(scope, typed("1")), await actions.removeRateAction(scope, id)]).toEqual([refused, refused, refused]);
