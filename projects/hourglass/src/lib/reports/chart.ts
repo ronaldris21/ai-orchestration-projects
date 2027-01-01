@@ -1,7 +1,7 @@
 import type { Formatter } from "@/lib/format";
 import type { Group } from "@/lib/reports/summary-url";
 import { addDays, startOfWeekDate, type WeekStart } from "@/lib/time";
-import { monthStart } from "@/lib/time/months";
+import { monthStart } from "@/lib/dates";
 
 export type ChartUnit = "day" | "week" | "month";
 /** Inclusive civil dates. A day bucket has `from === to`; a week or month bucket is clipped to the report's range. */

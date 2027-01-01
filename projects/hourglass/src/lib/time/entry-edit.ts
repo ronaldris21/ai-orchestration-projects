@@ -2,7 +2,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { parseDuration } from "./duration";
 import { formatClock, parseClock, typedEndDate } from "./manual-entry";
 import { type ClockText, missingTime, wallInstants } from "./wall-time";
-import { addDays, localDate, localDateTime } from "./zone";
+import { addDays, localDate, localDateTime } from "../dates/zone";
 
 /** The fields of an entry's time editor, as the user types them: the start's local date and two local clocks. */
 export type RangeFields = { date: string; start: string; end: string };
