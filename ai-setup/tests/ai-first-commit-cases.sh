@@ -47,6 +47,8 @@ three() { [ "$(git -C "$1" for-each-ref --format='%(refname:short)' refs/heads |
 one_commit() { [ "$(git -C "$r" rev-list --all --count)" = 1 ]; }
 holds() { git -C "$r" ls-tree -r -z --name-only main | tr '\0\n' '\n?' | grep -qxF -- "$1"; }
 lacks() { ! holds "$1"; }
+# lines <text> <line...>: every one of them is a line of the text, or the end of one.
+lines() { local t=$1 f; shift; for f; do grep -qE "(^| )$f\$" <<<"$t" || return 1; done; }
 
 # ---- a new repository
 new; mkdir -p "$r/projects/demo/my dir"; echo x > "$r/projects/demo/my dir/two
@@ -173,7 +175,50 @@ new; run; for b in main dev testing; do git -C "$o" update-ref -d "refs/heads/$b
 echo dummy > "$r/projects/demo/prod.env"; git -C "$r" add -f projects/demo/prod.env; git -C "$r" commit -q --amend --no-edit
 refuses 4 "an env file added to the script's own commit" "projects/demo/prod.env"
 
+# ---- key files and env names with a suffix: the same list, whatever the letter case
+keys=(id_rsa id_dsa id_ecdsa id_ed25519 server.pem service.key cert.p12 cert.pfx credentials.json .npmrc .netrc prod.env.local prod.env.bak up/ID_RSA up/Server.PEM up/Prod.Env.Local)
+for where in projects/demo human-required/open; do
+  new; mkdir -p "$r/$where/up"; for f in "${keys[@]}"; do echo dummy > "$r/$where/$f"; done
+  refuses 4 "key files and env names with a suffix in $where" .npmrc "pull request" "${keys[@]/#/$where/}"
+done
+new; mkdir "$r/up"; for f in "${keys[@]}"; do echo dummy > "$r/$f"; git -C "$r" add -- "$f"; done
+refuses 4 "the same, staged at the root" "${keys[@]}"
+for f in "${keys[@]}"; do
+  new; mkdir -p "$r/projects/demo/up"; echo dummy > "$r/projects/demo/$f"; run; rc=$?
+  check "$f alone is refused" eval '[ $rc = 4 ] && [ -z "$(refs "$r")$(refs "$o")" ]'
+done
+alike=(projects/demo/{id_rsa.pub,prod.env.example,next-env.d.ts,monkey.ts,keys.json})
+new; for f in "${alike[@]}"; do echo x > "$r/$f"; done; run; rc=$?
+check "names that only look alike are committed" eval '[ $rc = 0 ] && lines "$(git -C "$r" ls-tree -r --name-only main)" "${alike[@]}"'
+check "and listed before the push" lines "$(sed '/new branch/,$d' "$tmp/out")" "${alike[@]}"
+check "what kickoff wrote is not in that list" eval '! grep -qE "CLAUDE.md|demo-tests.md" "$tmp/out"'
+
+# ---- the steps printed with exit 3, run as they are printed
+# printed <branch>: runs them in $r; only the placeholder is filled in.
+printed() { (cd "$r" && sed -n 's/^       \(git .*\)$/\1/p' "$tmp/out" | sed "s/<that branch>/$1/" > "$tmp/steps" && [ -s "$tmp/steps" ] && bash -e "$tmp/steps") > "$tmp/steps.out" 2>&1; }
+team; echo x > "$r/projects/demo/app.ts"; mkdir -p "$r/projects/demo/my dir"
+bait=(projects/demo/prod.env projects/demo/service.key "projects/demo/my dir/prod.env.bak" human-required/open/id_rsa)
+for f in "${bait[@]}"; do echo dummy > "$r/$f"; done
+echo mine > "$r/mine.txt"; echo dummy > "$r/root.pem"; git -C "$r" add mine.txt root.pem projects/demo/service.key
+refuses 3 "a team repository with env and key files: they are named, and so is the rest" projects/demo/prod.env projects/demo/service.key 'my\ dir/prod.env.bak' human-required/open/id_rsa root.pem projects/demo/app.ts
+if printed main; then ok "the printed steps run as they are"; else bad "the printed steps: $(tail -3 "$tmp/steps.out" | tr '\n' '|')"; fi
+got=$(git -C "$r" diff --name-only main setup/demo 2>/dev/null)
+check "they commit what kickoff wrote" lines "$got" projects/demo/{CLAUDE.md,.gitignore,.ai-setup/config.json,.ai-setup/classes.tsv} .claude/rules/demo-tests.md .claude/settings.json .ai-slot-include human-required/open/.gitkeep
+check "and no env file, no key file, no other work" eval '[ -n "$got" ] && ! grep -qE "env|key|pem|id_rsa|mine|app.ts" <<<"$got"'
+echo dummy > "$r/projects/demo/late.env"; git -C "$r" checkout -q -f main; git -C "$r" branch -q -D setup/demo; setup; run; echo dummy > "$r/projects/demo/later.key"; printed main
+check "nor one that came after they were printed" eval '[ -n "$(git -C "$r" diff --name-only main setup/demo)" ] && ! git -C "$r" diff --name-only main setup/demo | grep -qE "env|key"'
+team; printf '.claude/\n' > "$r/.gitignore"; run; printed main; rc=$?
+check "with .claude/ git-ignored the printed steps still run" [ $rc = 0 ]
+
 # ---- other things to fix first
+new; printf '.claude/*\n!.claude/settings.json\n!.claude/rules/\n' > "$r/.gitignore"; run; rc=$?
+check "an ignore file that lets the setup files through is no reason to stop" eval '[ $rc = 0 ] && holds .claude/settings.json && holds .claude/rules/demo-tests.md'
+new; git init -q "$r/projects/demo/web"; save "$r/projects/demo/web" a; git -C "$r" add projects/demo/web 2>/dev/null
+refuses 4 "a git repository inside the project, staged" "projects/demo/web"
+new; printf '#!/bin/sh\nsed "1s/^/X-1 /" "$1" > "$1.n" && mv "$1.n" "$1"\n' > "$r/.git/hooks/commit-msg"; chmod +x "$r/.git/hooks/commit-msg"; run; rc=$?
+check "a git hook changes the subject: exit 1, it says so, nothing pushed" eval '[ $rc = 1 ] && grep -q "another subject" "$tmp/out" && [ -z "$(refs "$o")" ]'
+team; git -C "$tmp/seed$n" tag v1; git -C "$tmp/seed$n" push -q "$o" v1; git -C "$o" update-ref -d refs/heads/main; rm -rf "$r"; git init -q "$r"; git -C "$r" remote add origin "$o"; setup
+refuses 3 "an origin that holds only a tag" "refs/tags/v1"
 new; echo '.claude/' > "$r/.gitignore"
 refuses 4 "a git-ignored .claude/" ".gitignore:1:.claude/" ".claude/rules/demo-tests.md"
 git -C "$r" add -f .claude/rules .claude/settings.json; run; rc=$?
