@@ -405,6 +405,117 @@ describe("getSummaryChart", () => {
   });
 });
 
+describe("a group shows its 50 largest descriptions and sums the rest", () => {
+  const FOLDED = "Other (12 entries)";
+  const range = { from: "2026-11-02", to: "2026-11-08" };
+  let w: World;
+  /** Website: 60 descriptions, the longer the higher its number. Brand: exactly 50. Internal: 51. */
+  beforeAll(async () => {
+    w = await makeWorld();
+    const entry = (project: string, description: string, seconds: number, billable = false) => ({
+      ws: w.wsA,
+      user: w.ann.id,
+      at: "2026-11-03T15:00:00Z",
+      seconds,
+      project,
+      description,
+      billable,
+    });
+    const named = (project: string, count: number) =>
+      Array.from({ length: count }, (_, i) => entry(project, `task ${String(i + 1).padStart(2, "0")}`, 1000 + (i + 1) * 10, i % 2 === 0));
+    await seed([
+      ...named(w.projects.web, 60),
+      // Two more entries of the shortest: the row counts entries, not descriptions.
+      entry(w.projects.web, "task 01", 5, true),
+      entry(w.projects.web, "task 01", 6),
+      ...named(w.projects.brand, 50),
+      ...named(w.projects.internal, 50),
+      entry(w.projects.internal, "", 9000),
+    ]);
+  });
+
+  async function both(input: Pick<Parameters<typeof getSummaryReport>[0], "group" | "sub">) {
+    const shown = await getSummaryReport({ ...range, ...input });
+    const full = await getSummaryReport({ ...range, ...input }, { everyDescription: true });
+    if (!shown.ok || !full.ok) throw new Error("expected both reports");
+    return { shown: shown.value, full: full.value };
+  }
+  const billableOf = (xs: { billableSeconds: number }[]) => xs.reduce((n, x) => n + x.billableSeconds, 0);
+  const groupNamed = (r: { groups: { label: string; children: { label: string; seconds: number }[] }[] }, label: string) => r.groups.find((g) => g.label === label)!;
+
+  it("keeps the 50 largest in order and puts the rest last, however much it adds up to", async () => {
+    as(w.owner, w.wsA, "owner");
+    const { shown, full } = await both({ group: "project", sub: "description" });
+    const web = groupNamed(shown, "Website");
+    expect(web.children).toHaveLength(51);
+    expect(web.children.slice(0, 50)).toEqual(groupNamed(full, "Website").children.slice(0, 50));
+    expect(web.children[0]!.label).toBe("task 60");
+    expect(web.children[49]!.label).toBe("task 11");
+    // 12 entries: one each of task 02 to 10, and three of task 01.
+    expect(web.children[50]).toMatchObject({ key: null, label: FOLDED, folded: 12, seconds: sumOf(groupNamed(full, "Website").children.slice(50)) });
+    expect(web.children[50]!.seconds).toBeGreaterThan(web.children[0]!.seconds);
+  });
+
+  it("leaves a group of 50 as it was, and folds the one entry of a group of 51", async () => {
+    as(w.owner, w.wsA, "owner");
+    const { shown, full } = await both({ group: "project", sub: "description" });
+    expect(groupNamed(shown, "Brand")).toEqual(groupNamed(full, "Brand"));
+    const internal = groupNamed(shown, "Internal").children;
+    expect(internal.map((c) => c.label).slice(0, 2)).toEqual(["(No description)", "task 50"]);
+    expect(internal.at(-1)).toMatchObject({ label: "Other (1 entry)", seconds: 1010 });
+  });
+
+  it.each(["project", "client", "user", "tag"] as const)("by %s: every group's rows add up to it, and no total moves", async (group) => {
+    as(w.owner, w.wsA, "owner");
+    const { shown, full } = await both({ group, sub: "description" });
+    const totals = (r: typeof shown) => r.groups.map((g) => [g.key, g.seconds, g.billableSeconds]);
+    expect(totals(shown)).toEqual(totals(full));
+    expect([shown.totalSeconds, shown.billableSeconds]).toEqual([full.totalSeconds, full.billableSeconds]);
+    for (const g of shown.groups) {
+      expect(g.children.length).toBeLessThanOrEqual(51);
+      expect([sumOf(g.children), billableOf(g.children)]).toEqual([g.seconds, g.billableSeconds]);
+    }
+  });
+
+  it("folds descriptions only: 51 projects under a person are all listed", async () => {
+    const other = await makeWorld();
+    const many = await db
+      .insert(schema.projects)
+      .values(Array.from({ length: 51 }, (_, i) => ({ workspaceId: other.wsA, name: `P${i}`, color: "#2563eb" })))
+      .returning({ id: schema.projects.id });
+    await seed(many.map((p, i) => ({ ws: other.wsA, user: other.ann.id, at: "2026-11-03T15:00:00Z", seconds: 100 + i, project: p.id })));
+    as(other.owner, other.wsA, "owner");
+    expect((await report({ group: "user", sub: "project" })).groups[0]!.children).toHaveLength(51);
+  });
+});
+
+// New York falls back on 2026-11-01: that day is 25 hours long, and 01:30 happens twice.
+describe("a range over the end of daylight saving", () => {
+  it("holds every entry of its three local days, in the report and in the chart's days", async () => {
+    const w = await makeWorld();
+    const at = (instant: string, seconds: number, description: string) => ({ ws: w.wsA, user: w.ann.id, at: instant, seconds, description, project: w.projects.web });
+    await seed([
+      at("2026-10-31T03:59:00Z", 1, "10-30 23:59 EDT"),
+      at("2026-10-31T04:00:00Z", 10, "10-31 00:00 EDT"),
+      at("2026-11-01T05:30:00Z", 100, "11-01 01:30 EDT"),
+      at("2026-11-01T06:30:00Z", 1000, "11-01 01:30 EST"),
+      at("2026-11-03T04:59:00Z", 10_000, "11-02 23:59 EST"),
+      at("2026-11-03T05:00:00Z", 100_000, "11-03 00:00 EST"),
+    ]);
+    as(w.owner, w.wsA, "owner");
+    const r = await report({ from: "2026-10-31", to: "2026-11-02", sub: "description" });
+    expect(r.totalSeconds).toBe(11_110);
+    expect(sumOf(r.groups[0]!.children)).toBe(11_110);
+    const chart = await getSummaryChart({ from: "2026-10-31", to: "2026-11-02" });
+    if (!chart.ok) throw new Error(chart.error);
+    expect(chart.value.buckets.map((b) => [b.from, b.seconds])).toEqual([
+      ["2026-10-31", 10],
+      ["2026-11-01", 1100],
+      ["2026-11-02", 10_000],
+    ]);
+  });
+});
+
 describe("speed", () => {
   it("summarises about 1,500 entries in under 300 ms", async () => {
     const w = await makeWorld();
