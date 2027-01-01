@@ -333,10 +333,12 @@ One Docker VM serves every environment. A VM-wide OOM kills the process with the
 `oom_score_adj`); `mem_reservation` (cgroup `memory.low`) does not stop the OOM killer from choosing the container.
 - **Production**: app-prod `oom_score_adj` -500 and a `mem_reservation` at its next swap, **no `mem_limit`** (a cap would
   cause the kill this prevents). db-prod has no protection yet: its compose block is unchanged (a plain `up -d` can't
-  recreate it), and CLK-101's cutover to its own Docker daemon creates it with 512m / -900 / 60 s.
+  recreate it), and CLK-101's cutover to its own Docker daemon creates it with 512m / -900 / 60 s and the log rotation
+  ("Logs").
 - **Development and testing**: `mem_limit` (swap = 2 x) on db-dev, db-test, app-dev, app-test. The apps get it at their
   next deploy; db-dev and db-test live (`docker update`, never a restart; skipped, with "NOT updated" in the log and the deploy going on, when the container uses over 80 % of the new limit or docker can't be read). Too low (OOM kills in `docker logs`)? Run
-  `docker update --memory <bigger> --memory-swap <2x> <container>`, then fix compose in a PR.
+  `docker update --memory <bigger> --memory-swap <2x> <container>`, then fix compose in a PR. `docker update` can't set
+  log options or the stop timeout: those need "Recreate a development or testing database" below.
 - Values: 2 x the measured peak, with floors (`pnpm mem sample --seconds N`). `pnpm mem check`: every running service
   matches compose (exit 1 on a mismatch; db-dev/db-test recreate-only fields are a note). `pnpm mem probe <container>`: `victim=B` (exit 0) means it is protected.
 
@@ -490,7 +492,8 @@ grants them again. Then start `app-prod` and check `pnpm pipeline status`. A fai
 
 Read them with `docker logs clockify-app-prod-1` (`app-test`, `app-dev` likewise). Every line the app prints is one JSON
 object; the app containers keep 5 files of 10 MB each (`json-file`, set in `infra/docker-compose*.yml`; a deploy recreates
-the container with it). The database containers keep Docker's default until their next recreate (db-prod: CLK-101's cutover).
+the container with it). `db-dev` and `db-test` have the same setting, and their containers get it at the recreate below,
+never from a deploy. `db-prod` keeps Docker's default, which has no limit, until CLK-101's cutover.
 
 Messages are deliberately absent. drizzle-orm's error message lists every bound value and Postgres messages quote the
 offending input, so a customer's text can sit in any message. A line carries only an allowlist: the digest, the route
@@ -522,6 +525,46 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
+
+### Production's database container (CLK-101)
+**`db-prod` is never recreated in place, and never by a deploy.** Its log has no limit until CLK-101's cutover, which
+creates a new container with the limit on production's own Docker daemon. **When:** on the day the owner picks, as a step
+of that release (`human-required/open/20261206-1825-prod-docker-daemon-cutover.md`). **How long:** announced as up to 10
+minutes, about 2 expected. **Back:** CLK-101's `cutover.sh` rolls back by itself when a check fails; `cutover.sh reverse`
+moves every row back until Phase 3, seven days later (it refuses once a deploy has removed a column). If CLK-101 is given
+up, CLK-98's attended command (not built yet) is the other way, and this paragraph changes with it.
+
+### Recreate a development or testing database (CLK-481)
+Docker sets log options and the stop timeout when it creates a container. Run this by hand, once for `db-dev`, then once
+for `db-test`, after the compose change is on `dev`. `<db>` is the one service; **always name it**, because `db-prod` is
+in the same file. `<main>` is the main checkout, whose env files are used where they are (no copy, nothing printed).
+`<slot>` is a clean checkout of the `dev` tip. Expected: 10 to 30 seconds without that database, 60 at most; development
+(:3000) or testing (:3100) shows errors meanwhile, customers notice nothing.
+
+1. **Before.** `docker inspect -f '{{.Image}}' clockify-<db>-1` equals
+   `docker image inspect -f '{{.Id}}' postgres:18-alpine`. If not, stop: this would also be a Postgres update.
+2. **Quiet (`db-test` only).** No deploy, no cd cycle, no CI, no preview: tell the other agents first, pause the cd loop
+   (`pnpm pipeline status` shows a live one on its `cd:` line; `docs/deploy.md`), wait until
+   `"$AI_SETUP_ROOT/bin/ai-load-gate" --wait -- true` passes, and check that this prints nothing:
+   ```sh
+   docker exec clockify-db-test-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select application_name from pg_stat_activity where application_name like '\''hglock %'\''"'
+   ```
+3. **Look.** The command of step 4 with `--dry-run` added names `clockify-<db>-1` and nothing else.
+4. **Do.**
+   ```sh
+   docker compose --project-directory <main>/projects/hourglass/infra -f <slot>/projects/hourglass/infra/docker-compose.yml \
+     up --detach --no-deps --pull never --timeout 60 --wait <db>
+   ```
+   `--timeout 60` matters: a container made before CLK-68 has a stop timeout of 1 s, which can cut Postgres off while it
+   shuts down.
+5. **After.** `docker inspect -f '{{json .HostConfig.LogConfig}} {{.Config.StopTimeout}}' clockify-<db>-1` prints
+   `json-file` with `max-size` 10m and `max-file` 5, and 60. `docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' clockify-<db>-1`
+   prints `clockify_<db>`. `docker logs clockify-<db>-1` has no "not properly shut down". `pnpm mem check` is green, and
+   :3000 (for `db-test`, :3100) answers `/api/health`. Resume the cd loop if step 2 paused it, and note the result in the
+   ticket.
+
+**Back:** revert the commit and do the same steps again (also when `--wait` fails). The data is in the volume either way,
+and the old container's log goes with the old container.
 
 ## Tombstone purge (CLK-144)
 
