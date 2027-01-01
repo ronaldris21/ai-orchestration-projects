@@ -11,6 +11,8 @@ const PENDING: Record<string, string> = {
   ".github/": "CLK-251",
   "ai-setup/bin/ai-merge": "CLK-241",
   "ai-setup/bin/ai-ci-record": "CLK-244",
+  "src/server/plan.ts": "CLK-456",
+  "src/app/api/billing/": "CLK-457",
 };
 
 /** Beside a listed file, and not listed: a normal review and CI catch an average mistake here. A folder ends in `/`. */
@@ -38,6 +40,9 @@ const HARMLESS: Record<string, string[]> = {
   ],
   "Formats the rows the report queries return, which scope them by role; reports-export tests cover a member's file and formulas": [
     "src/server/export/",
+  ],
+  "The text of the last-workspace cookie: what opens from it is checked against membership by src/server/last-workspace.ts, which is listed": [
+    "src/lib/last-workspace.ts",
   ],
   "Holds the login limiter's counts: it has its own tests, and the limits are in rate-limit.ts, which is listed": [
     "src/server/expiring-store.ts",
@@ -104,6 +109,7 @@ const HARMLESS: Record<string, string[]> = {
     "src/lib/too-many-attempts.ts",
     "src/lib/utils.ts",
   ],
+  "Words, pictures and links of the public page and the menu": ["src/config/landing.ts", "src/config/navigation.tsx"],
   "A retention number; the DELETE that uses it is in tombstone-purge.ts, which is listed": ["src/lib/tombstone-retention.ts"],
   "Connection limits: a mistake is a slow or refused query, not lost data": ["src/db/client.ts"],
   "Development data and seeded logins; what keeps them off other databases is listed": [

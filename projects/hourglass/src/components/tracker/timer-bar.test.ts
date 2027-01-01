@@ -9,6 +9,7 @@ import { FormatProvider } from "@/lib/format/provider";
 import type { StopIntent } from "@/lib/stop-intent";
 import type { ProjectRef } from "./picker-types";
 import { sendStop } from "./send-stop";
+import { TIMER_TAKEN } from "./timer-running";
 import { TimerBar } from "./timer-bar";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
@@ -238,6 +239,42 @@ describe("a refused edit of the running timer", () => {
     await pass(0);
     expect(updateTimerAction).toHaveBeenCalledTimes(2);
     expect(updateTimerAction).toHaveBeenLastCalledWith("a", { description: "Deep work, part 2" });
+  });
+});
+
+describe("a read whose answer comes while an edit is on its way (CLK-479)", () => {
+  function pending<T>() {
+    let answer!: (value: T) => void;
+    return { promise: new Promise<T>((resolve) => (answer = resolve)), answer: (value: T) => answer(value) };
+  }
+
+  it("is sent again when the edit is answered, and not before or at the next poll", async () => {
+    const read = pending<TimerSnapshot>();
+    const edits = [pending<{ ok: true; value: RunningTimer }>(), pending<{ ok: true; value: RunningTimer }>()];
+    const now = timer({ description: "Typed", startedAt: "2026-03-09T01:00:00.000Z" });
+    vi.mocked(getTimerAction).mockReturnValueOnce(read.promise).mockResolvedValue(snapshot(now));
+    vi.mocked(updateTimerAction).mockReturnValueOnce(edits[0]!.promise).mockReturnValueOnce(edits[1]!.promise);
+    const taken = vi.fn();
+    window.addEventListener(TIMER_TAKEN, taken);
+    render(bar(snapshot(timer())));
+
+    fireEvent.focus(window);
+    type("Typed");
+    fireEvent.blur(description());
+    await press(/^Project:/);
+    read.answer(snapshot(timer()));
+    await pass(0);
+    edits[0]!.answer({ ok: true, value: now });
+    await pass(0);
+    expect(getTimerAction).toHaveBeenCalledOnce();
+    expect(taken).not.toHaveBeenCalled();
+
+    edits[1]!.answer({ ok: true, value: now });
+    await pass(0);
+    expect(getTimerAction).toHaveBeenCalledTimes(2);
+    expect(taken).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("timer-elapsed").textContent).toBe("11:00:00");
+    window.removeEventListener(TIMER_TAKEN, taken);
   });
 });
 

@@ -208,6 +208,10 @@ describe("redactText", () => {
 });
 
 describe("secretValues", () => {
+  it.each(["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"])("collects %s", (name) => {
+    expect(secretValues({ [name]: "provider-secret-value" })).toEqual(["provider-secret-value"]);
+  });
+
   it("collects secret-named values and the password of DATABASE_URL, not other variables", () => {
     const got = secretValues({
       BETTER_AUTH_SECRET: "auth-secret-value",

@@ -6,6 +6,7 @@ import { getDb } from "@/db/client";
 import { session as sessionTable, timeEntries, user, workspaceMembers, workspaces } from "@/db/schema";
 import type { Preferences } from "@/lib/format";
 import type { Session } from "./context";
+import { rememberWorkspace } from "./last-workspace";
 import { acceptInvite, type Result } from "./members";
 import { createWorkspace, listMemberships, resolveMembership } from "./workspaces";
 
@@ -14,6 +15,7 @@ async function setActiveWorkspace(s: Session, workspaceId: string) {
     .update(sessionTable)
     .set({ activeWorkspaceId: workspaceId })
     .where(and(eq(sessionTable.id, s.sessionId), eq(sessionTable.userId, s.user.id)));
+  await rememberWorkspace(s.user.id, workspaceId);
 }
 
 /** The workspaces the signed-in user belongs to, oldest membership first. */

@@ -34,6 +34,7 @@ const OTHER_WAYS: Record<string, string> = {
   "activeWorkspaceId:src/server/auth.ts": "declares the session field",
   "activeWorkspaceId:src/server/context.ts": "getContext() itself",
   "activeWorkspaceId:src/server/error-context.ts": "the ids on an error's log line",
+  "activeWorkspaceId:src/server/last-workspace.ts": "login opens the remembered workspace, only for a member of it (CLK-400)",
   "activeWorkspaceId:src/server/workspaces.ts": "resolves the membership behind it",
   "getOptionalContext:src/app/welcome/page.tsx": "a read: does the person have a workspace at all",
   "getOptionalContext:src/server/context.ts": "getContext() itself",
