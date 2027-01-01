@@ -5,23 +5,26 @@ import "server-only";
 // - Each batch locks the workspace row and reads the date again, and each DELETE names the workspace and the date
 //   itself. No date, or one that is ahead, means nothing is touched, so a restore stops it between two batches.
 // Threats and tests: docs/security.md, "Deleting a workspace".
-import { type SQL, sql } from "drizzle-orm";
+import { type SQL, notInArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { getDb } from "@/db/client";
 import { billableRates, clients, projects, tags, timeEntries, timeEntryTombstones, workspaceInvites, workspaceMembers, workspaces } from "@/db/schema";
 import { type AppInfo, workspacePurgeLine } from "@/lib/error-log";
 import { type AppDb, PURGE_LOCK_TIMEOUT_MS } from "./tombstone-purge";
 
-/** Children before parents, each with its batch size. Projects are few per batch: each one is checked against time_entries. */
+/**
+ * Members and invites first, so a version that does not know `purge_at` can't open a partly removed workspace. Then
+ * children before parents. Projects are few per batch: each one is checked against time_entries.
+ */
 export const PURGE_ORDER: readonly { table: PgTable; batch: number }[] = [
+  { table: workspaceMembers, batch: 500 },
+  { table: workspaceInvites, batch: 500 },
   { table: timeEntryTombstones, batch: 500 },
   { table: timeEntries, batch: 500 },
   { table: billableRates, batch: 500 },
   { table: projects, batch: 50 },
   { table: clients, batch: 500 },
   { table: tags, batch: 500 },
-  { table: workspaceInvites, batch: 500 },
-  { table: workspaceMembers, batch: 500 },
 ];
 
 /** Tables the purge leaves to a cascade, each with the reason. */
@@ -84,10 +87,13 @@ async function runStep(db: AppDb, purge: WorkspacePurge, step: Step, deadline: n
   return null;
 }
 
+/** `except`: ids of workspaces to pass over. */
+type PurgeOptions = { budgetMs?: number; batch?: number; except?: string[] };
+
 /** One workspace whose date has passed, at most `budgetMs`. Null when there is none or another process has the lock. */
-export async function purgeOneWorkspace(db: AppDb, opts: { budgetMs?: number; batch?: number } = {}): Promise<WorkspacePurge | null> {
+export async function purgeOneWorkspace(db: AppDb, opts: PurgeOptions = {}): Promise<WorkspacePurge | null> {
   const deadline = Date.now() + (opts.budgetMs ?? WORKSPACE_PURGE_BUDGET_MS);
-  const [next] = await db.execute<{ id: string }>(sql`select id from ${workspaces} where purge_at <= now() order by purge_at limit 1`);
+  const [next] = await db.execute<{ id: string }>(sql`select id from ${workspaces} where purge_at <= now() and ${notInArray(workspaces.id, opts.except ?? [])} order by purge_at limit 1`);
   if (!next) return null;
   const purge: WorkspacePurge = { workspaceId: next.id, deleted: 0, done: false };
   const steps: Step[] = PURGE_ORDER.map(({ table, batch }) => {
@@ -106,21 +112,34 @@ export async function purgeOneWorkspace(db: AppDb, opts: { budgetMs?: number; ba
   return { ...purge, done: true };
 }
 
-/** One run of the job. Writes a line when rows went or it failed, and never throws: the tombstone purge shares its tick. */
-export async function purgeDeleted({ write, app, db }: { write: (line: string) => void; app: AppInfo; db?: AppDb }): Promise<void> {
-  const started = Date.now();
-  let purge: WorkspacePurge | null = null;
-  let err: unknown = null;
+async function tryPurge(db: AppDb | undefined, opts: PurgeOptions): Promise<{ purge: WorkspacePurge | null; err: unknown }> {
   try {
-    purge = await purgeOneWorkspace(db ?? getDb());
+    return { purge: await purgeOneWorkspace(db ?? getDb(), opts), err: null };
   } catch (e) {
-    if (e instanceof WorkspacePurgeFailed) purge = e.purge;
-    err = (e instanceof WorkspacePurgeFailed ? e.cause : e) ?? new Error("workspace purge failed");
+    if (e instanceof WorkspacePurgeFailed) return { purge: e.purge, err: e.cause ?? e };
+    return { purge: null, err: e ?? new Error("workspace purge failed") };
   }
-  if (err === null && !purge?.deleted) return;
-  try {
-    write(workspacePurgeLine({ purge, err, ms: Date.now() - started, now: new Date(), app }));
-  } catch {
-    // writing the line failed: the next tick still runs
-  }
+}
+
+/**
+ * One run of the job: one due workspace and, each time one fails, the next, within one budget. Writes a line for each
+ * that lost rows or failed. Never throws: the tombstone purge shares its tick.
+ */
+export async function purgeDeleted({ write, app, db }: { write: (line: string) => void; app: AppInfo; db?: AppDb }): Promise<void> {
+  const deadline = Date.now() + WORKSPACE_PURGE_BUDGET_MS;
+  const failed: string[] = [];
+  do {
+    const started = Date.now();
+    const { purge, err } = await tryPurge(db, { budgetMs: deadline - started, except: failed });
+    if (err !== null || purge?.deleted) {
+      try {
+        write(workspacePurgeLine({ purge, err, ms: Date.now() - started, now: new Date(), app }));
+      } catch {
+        // writing the line failed: the purge still goes on
+      }
+    }
+    // With no workspace to pass over, the pick itself failed and would fail again.
+    if (err === null || !purge) return;
+    failed.push(purge.workspaceId);
+  } while (Date.now() < deadline);
 }

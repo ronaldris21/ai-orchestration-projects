@@ -528,19 +528,22 @@ rows and then the workspace itself. **This can't be undone.** After it, only the
 sets the date yet.
 
 - **Schedule**: `src/server/workspace-purge.ts` runs after the tombstone purge in the same 60 s tick and can't fail it. One
-  workspace per tick, the longest due first, for at most 10 s (a batch that has started finishes). A large workspace takes
-  several ticks, with a line for each; the last has `"done":true`. `deleted` counts the workspace's row and leaves out rows
-  that went by a cascade. The tick's `tombstone_purge` line is written after it, so that line's `ms` includes both.
+  workspace per tick, the longest due first, for at most 10 s (a batch that has started finishes). When one fails, the run
+  goes on with the next due workspace in the time that is left. A large workspace takes several ticks, with a line for each;
+  the last has `"done":true`. `deleted` counts the workspace's row and leaves out rows that went by a cascade. The tick's
+  `tombstone_purge` line is written after it, so that line's `ms` includes both.
+- **Order**: the members and invites go first, then the data, children before parents. So a version that does not know
+  `purge_at` can't open a workspace that is partly removed.
 - **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
   own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.
 - **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
-  removed.
+  removed, and its members are the first to go.
 - **If it fails**: the line is an `error` with the workspace's id, the SQLSTATE and the table or constraint, and the next tick
-  tries the same workspace again. Workspaces due after it wait until it succeeds.
+  tries the same workspace again. Workspaces due after it are not held up.
 - **After a rollback** to a version that does not know `purge_at`, a hidden workspace is visible again until the next deploy,
-  and nothing is purged.
-- **Not covered**: nothing alerts on a purge that keeps failing, and a future row-level-security policy (CLK-105) must let the
-  purge work on the workspace it removes.
+  and nothing is purged. One whose removal had started stays out of reach: its members are gone.
+- **Not covered**: nothing alerts on a purge that keeps failing yet (owed by CLK-445), and a future row-level-security
+  policy (CLK-105) must let the purge work on the workspace it removes.
 
 ## Bidi control cleanup (CLK-155)
 

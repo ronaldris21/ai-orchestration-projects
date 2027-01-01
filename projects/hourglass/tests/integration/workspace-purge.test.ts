@@ -58,12 +58,12 @@ async function rowsOf(workspaceId: string) {
 }
 const allZero = () => Object.fromEntries([...tenantTables, "workspaces"].map((name) => [name, 0]));
 
-/** Row count and digest of every table in the database, leaving out the rows of one workspace. */
-async function digests(without: string | null = null) {
+/** Row count and digest of every table in the database, leaving out the rows of the workspaces named. */
+async function digests(...without: string[]) {
   const out: Record<string, string> = {};
   for (const { name } of tablesIn(schema)) {
     const column = name === "workspaces" ? "id" : "workspace_id";
-    const rest = without !== null && (name === "workspaces" || tenantTables.includes(name)) ? sql`where ${sql(column)} <> ${without}` : sql``;
+    const rest = name === "workspaces" || tenantTables.includes(name) ? sql`where ${sql(column)} <> all(${without}::uuid[])` : sql``;
     const [row] = await sql<{ d: string }[]>`select count(*) || ':' || md5(coalesce(string_agg(t::text, '|' order by t::text), '')) as d from ${sql(name)} t ${rest}`;
     out[name] = row!.d;
   }
@@ -133,9 +133,9 @@ describe("a workspace whose date has passed", () => {
 
     const purge = await purgeOneWorkspace(afterEachBatch(async () => void transactions++), { batch: 3 });
 
-    // 4 tombstones, 8 entries, 3 rates, 4 projects, 2 clients, 2 tags, 1 invite, 2 members and the workspace.
+    // 2 members, 1 invite, 4 tombstones, 8 entries, 3 rates, 4 projects, 2 clients, 2 tags and the workspace.
     expect(purge).toEqual({ workspaceId: doomed, deleted: 27, done: true });
-    // In threes: 2 + 3 + 2 + 2 + 1 + 1 + 1 + 1, and the workspace.
+    // In threes: 1 + 1 + 2 + 3 + 2 + 2 + 1 + 1, and the workspace.
     expect(transactions).toBe(14);
     expect(await rowsOf(doomed)).toEqual(allZero());
     expect(await digests(doomed)).toEqual(before);
@@ -161,9 +161,19 @@ describe("a workspace whose date has passed", () => {
       seen.push(purge.deleted);
       purge = await purgeOneWorkspace(db, { batch: 3, budgetMs: 0 });
     }
-    expect(seen).toEqual([3, 1, 3, 3, 2, 3, 3, 1, 2, 2, 1, 2]);
+    expect(seen).toEqual([2, 1, 3, 1, 3, 3, 2, 3, 3, 1, 2, 2]);
     expect(purge).toEqual({ workspaceId: doomed, deleted: 1, done: true });
     expect(await digests()).toEqual(before);
+  });
+
+  it("loses its people and invites before anything else, so an older version can't open it half removed", async () => {
+    const full = await rowsOf(doomed);
+    await setDate(doomed, "-1 second");
+    const after: Record<string, number>[] = [];
+    await purgeOneWorkspace(afterEachBatch(async () => void after.push(await rowsOf(doomed))), { batch: 1 });
+    const data = Object.keys(full).filter((name) => name !== "workspace_members" && name !== "workspace_invites");
+    const firstLoss = after.find((rows) => data.some((name) => rows[name]! < full[name]!));
+    expect(firstLoss).toMatchObject({ workspace_members: 0, workspace_invites: 0 });
   });
 
   it("takes an entry that came in late on its next run", async () => {
@@ -205,8 +215,8 @@ describe("nothing is touched without a date that has passed", () => {
     const before = await digests(doomed);
     const rows = await rowsOf(doomed);
     const purge = await purgeOneWorkspace(afterEachBatch(() => setDate(doomed, date)), { batch: 3 });
-    expect(purge).toEqual({ workspaceId: doomed, deleted: 3, done: false });
-    expect(await rowsOf(doomed)).toEqual({ ...rows, time_entry_tombstones: 1 });
+    expect(purge).toEqual({ workspaceId: doomed, deleted: 2, done: false });
+    expect(await rowsOf(doomed)).toEqual({ ...rows, workspace_members: 0 });
     expect(await digests(doomed)).toEqual(before);
     expect(await purgeOneWorkspace(db)).toBeNull();
   });
@@ -307,7 +317,30 @@ describe("the job", () => {
     await holdOpen(`select 1 from time_entries where workspace_id = '${doomed}' for update`);
     const lines = await run();
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({ level: "warn", evt: "workspace_purge", workspaceId: doomed, deleted: 4, done: false, error: { pgCode: "55P03" } });
+    expect(lines[0]).toMatchObject({ level: "warn", evt: "workspace_purge", workspaceId: doomed, deleted: 7, done: false, error: { pgCode: "55P03" } });
+  });
+
+  it("goes on with the next due workspace when one fails, and tries the failed one again in the next run", async () => {
+    const third = await fullWorkspace("Third Co", await person("Carol"), await person("Dave"));
+    const [project] = await db.select().from(projects).where(eq(projects.workspaceId, doomed));
+    // The app refuses such an entry. The database allows it, and it restricts the delete of the project.
+    const [blocker] = await db.insert(timeEntries).values({ workspaceId: third, userId: await person("Erin"), projectId: project!.id, startedAt: START }).returning();
+    await setDate(doomed, "-1 hour");
+    await setDate(other, "-1 minute");
+    const before = await digests(doomed, other);
+
+    const lines = await run();
+
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ level: "error", workspaceId: doomed, done: false, error: { pgCode: "23001" } });
+    expect(lines[1]).toMatchObject({ level: "info", workspaceId: other, deleted: 27, done: true, error: null });
+    expect(await rowsOf(other)).toEqual(allZero());
+    expect(await rowsOf(doomed)).toMatchObject({ projects: 4, workspaces: 1 });
+    expect(await digests(doomed, other)).toEqual(before);
+
+    await db.delete(timeEntries).where(eq(timeEntries.id, blocker!.id));
+    expect(await run()).toMatchObject([{ level: "info", workspaceId: doomed, done: true }]);
+    expect(await rowsOf(doomed)).toEqual(allZero());
   });
 
   it("never throws, not even when the line can't be written", async () => {

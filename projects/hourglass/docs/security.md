@@ -58,9 +58,11 @@ Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at on
 | access | A member still gets in through the active workspace, the switcher or an invite | `liveWorkspace` in every query that turns a membership or an invite into access | `tests/integration/workspace-hidden.test.ts`, one case per reader |
 | purge | A new table keeps the data of a deleted workspace | `PURGE_ORDER` and `LEFT_TO_CASCADE` together name every table with a `workspace_id` | "every table with a workspace_id is purged or left to a cascade" |
 | purge | It holds locks for long, or two processes purge at once | Batches, a 500 ms `lock_timeout`, an advisory lock, 10 s per run | "gives up on a held row"; "leaves a workspace whose row someone holds"; "while another process purges" |
+| purge | One workspace that keeps failing keeps the others from being removed | It is logged and skipped, and the run goes on with the next due one; the next run tries it again | "goes on with the next due workspace when one fails" |
+| access | After a rollback, an older version opens a workspace that is partly removed | Members and invites are the first rows to go | "loses its people and invites before anything else" |
 | log | A customer's text reaches the log | The line has the workspace's id, counts, the time and a sanitized error | `src/lib/error-log.test.ts` "workspacePurgeLine" |
 
-Accepted: after a rollback to a version that does not know the column, a hidden workspace is visible again until the next deploy, and nothing is purged meanwhile.
+Accepted: after a rollback to a version that does not know the column, a hidden workspace whose removal has not started is visible again until the next deploy, and nothing is purged meanwhile.
 
 ## Stop (CLK-354)
 
