@@ -12,6 +12,9 @@ const held = vi.hoisted(() => ({ later: [] as (() => Promise<void>)[] }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: (run: () => Promise<void>) => void held.later.push(run) }));
 const { POST } = await import("@/app/api/billing/webhook/[provider]/route");
 
+const { startBillingWorker } = await import("@/server/billing");
+const { startBilling } = await import("@/server/plan");
+
 const { billingCheckouts, billingEvents, billingSubscriptions, workspaces } = schema;
 const CANARY = "canary7f3a";
 const KEY = ["sk", "test", CANARY].join("_");
@@ -133,6 +136,33 @@ it("a wrong key ends nobody's plan: a 401 is tried again, and a 404 leaves the c
   expect(await copies()).toEqual(before);
   const outcome = async (id: string) => (await db.select({ outcome: billingEvents.outcome }).from(billingEvents).where(eq(billingEvents.eventId, id)))[0]?.outcome;
   expect([await outcome("evt_2b"), await outcome("evt_3c")]).toEqual([null, "unknown_subscription"]);
+});
+
+it("the jobs of the app handle what is due, turn after turn, and count it", async () => {
+  const { reference } = await purchase();
+  const due = (eventId: string, subscriptionId: string) => db.insert(billingEvents).values({ provider: "stripe", type: "t", eventId, subscriptionId, receivedAt: new Date(0), dueAt: new Date(0) });
+  const outcomes = async () => Object.fromEntries((await events()).map((e) => [e.eventId, e.outcome]));
+  const written: string[] = [];
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    stripeSays({ error: { code: "resource_missing" } }, 404);
+    await due("evt_gone", "sub_gone");
+    startBilling((line) => void written.push(line));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(async () => expect(await outcomes()).toEqual({ evt_gone: "unknown_subscription" }));
+
+    stripeSays(subscription(reference));
+    await due("evt_next", "sub_1a");
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.waitFor(async () => expect(await outcomes()).toEqual({ evt_gone: "unknown_subscription", evt_next: "applied" }));
+    expect(await copies()).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(25_000);
+    await vi.waitFor(() => expect(written.map((line) => JSON.parse(line))).toContainEqual(expect.objectContaining({ evt: "billing_attention", unassignedLastDay: 1, gaveUpLastDay: 0, oldestDueSeconds: null })));
+  } finally {
+    startBillingWorker([], () => {}).stop();
+    vi.useRealTimers();
+  }
 });
 
 it("S27: the key, the secret, an address, an amount and Stripe's words are in no line, row or answer", async () => {

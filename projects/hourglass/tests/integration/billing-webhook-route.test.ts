@@ -75,6 +75,11 @@ const post = (o: { to?: string; body?: BodyInit; headers?: Record<string, string
     new Request("https://app.test/api/billing/webhook/x", { method: "POST", body: o.body ?? "{}", headers: { signature: "good", ...o.headers }, ...{ duplex: "half" } }),
     { params: Promise.resolve({ provider: o.to ?? "test" }) },
   );
+/** A body that says when somebody starts to read it. */
+const watched = () => {
+  const pull = vi.fn((c: ReadableStreamDefaultController) => c.close());
+  return { pull, body: new ReadableStream({ pull }, { highWaterMark: 0 }) };
+};
 const stored = () => db.select().from(billingEvents);
 
 describe("the webhook address", () => {
@@ -107,8 +112,9 @@ describe("the webhook address", () => {
     ["another provider is configured", () => void use({ db: noQuery }), "stripe"],
   ])("answers 404 when %s, and reads nothing", async (_, prepare, to) => {
     prepare();
-    expect((await post({ to })).status).toBe(404);
-    expect(read).toEqual([]);
+    const { pull, body } = watched();
+    expect((await post({ to, body })).status).toBe(404);
+    expect(pull).not.toHaveBeenCalled();
   });
 
   it("answers 500 when the database fails, so that the provider sends it again", async () => {
@@ -145,8 +151,7 @@ describe("the size of a body", () => {
   });
 
   it("is refused by its declared length before anything is read", async () => {
-    const pull = vi.fn();
-    const body = new ReadableStream({ pull }, { highWaterMark: 0 });
+    const { pull, body } = watched();
     expect((await post({ body, headers: { "content-length": String(MAX + 1) } })).status).toBe(413);
     expect(pull).not.toHaveBeenCalled();
   });
@@ -155,6 +160,7 @@ describe("the size of a body", () => {
     let sent = 0;
     const body = new ReadableStream({
       pull(c) {
+        if (sent >= 2 * MAX) return c.close();
         sent += 65_536;
         c.enqueue(new Uint8Array(65_536));
       },

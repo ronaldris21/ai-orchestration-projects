@@ -665,7 +665,7 @@ A missing, wrong or forbidden setting stops the boot with `refusing to start:` a
 | answer | why |
 |---|---|
 | 200 | stored, or we had it already |
-| 400 | the signature is missing, wrong or more than 5 minutes old |
+| 400 | the signature is missing, wrong or more than 5 minutes old, or the event is of the other mode: a test event in production, a live one anywhere else |
 | 404 | billing is off, or another provider is configured |
 | 413 | more than 256 KB |
 | 500 | the database failed, or a signed event has a shape we don't know. The provider sends it again, for days |
@@ -677,7 +677,7 @@ A missing, wrong or forbidden setting stops the boot with `refusing to start:` a
 | `billing_gave_up` | error | ten tries failed. Fix what `code` says, then send the event again from the provider's dashboard |
 | `billing_unknown_subscription` | error | **somebody may have paid and has no plan.** `not-found`: the provider doesn't know it, so look at the key and the account first; nobody's plan was changed. `no-reference` or `unknown-reference`: it wasn't bought through our page, or its workspace is gone. Look the subscription up at the provider. Once the cause is fixed, send the event again |
 | `billing_unknown_price` | error | a price is missing in `STRIPE_PRICES`. The customer has the best plan until it is added |
-| `billing_unsigned` | warn | at most one a minute, with the `count` since the last one. Many of them: the signing secret is wrong, or somebody is guessing |
+| `billing_unsigned` | warn | at most one a minute, with the `count` since the last one. Many of them: the signing secret is wrong, the events are of the other mode (test or live), or somebody is guessing |
 | `billing_failed` | error | `step` is `receive` (answered 500), `after`, `start`, or the job `inbox` or `numbers`. A job runs again at its next turn |
 | `billing_attention` | error | **a person has to look.** `gaveUpLastDay` and `unassignedLastDay` count the events of the last day that ended as `billing_gave_up` and `billing_unknown_subscription`; `oldestDueSeconds` is how late the oldest waiting event is, and over 15 minutes is too late. Without numbers and with a `code`, they couldn't be read. The lines before it have the ids. Written once when things turn wrong, then at most once an hour while they stay wrong. The alert to a person (CLK-56) listens to this name, so keep it |
 
