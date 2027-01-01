@@ -90,10 +90,9 @@ export function useWatchedSwitch() {
   return { action, pending, unconfirmed, error };
 }
 
-/** `waiting` is given where the switch is watched: the chosen item then shows it is working, and no item sends until the answer. */
-function WorkspaceItem({ name, current, waiting }: { name: string; current: boolean; waiting?: boolean }) {
-  const { pending } = useFormStatus();
-  const working = waiting !== undefined && pending;
+/** The chosen item shows that it is working, and no item sends while `waiting` for an answer. */
+function WorkspaceItem({ name, current, waiting }: { name: string; current: boolean; waiting: boolean }) {
+  const { pending: working } = useFormStatus();
   const Icon = working ? LoaderCircle : Check;
   return (
     // aria-disabled, not disabled: the pressed item keeps the focus while it waits and after a failure.

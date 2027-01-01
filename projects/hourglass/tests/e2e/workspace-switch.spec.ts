@@ -153,22 +153,21 @@ test("a description typed just before the switch is saved where it was typed, an
   expect(await db`select description from time_entries where workspace_id = ${workspace.id}`).toEqual([{ description: "Typed just before" }]);
 });
 
-// The header is not held: its Stop is the write a person can still make while their switch is on its way.
-test("Stop pressed in the header while the switch is held: the timer runs on, and the words say where", async ({ page, db, workspace }) => {
-  const other = await secondWorkspace(db, workspace);
+// Its words would go with the shell that the switch draws again, so the header's Stop is held with the page.
+test("the header's Stop takes no press while the switch is held", async ({ page, db, workspace }) => {
+  await secondWorkspace(db, workspace);
   await db`insert into time_entries (workspace_id, user_id, description, started_at) values (${workspace.id}, ${workspace.userId}, 'Running', date_trunc('second', now()) - interval '1 hour')`;
   await page.goto("/tags");
   const release = await holdAction(page, "/tags", slowAnswer);
   await chooseHere(page, ELSEWHERE);
   await expect(main(page)).toHaveAttribute("inert", "");
-  // The server has switched; only its answer is still on the way.
-  await expect.poll(async () => (await db<{ id: string }[]>`select active_workspace_id as id from session where user_id = ${workspace.userId}`).map((s) => s.id)).toEqual([other]);
-  const refused = page.waitForResponse("**/tracker/stop");
-  await page.getByTestId("header-timer").getByRole("button", { name: "Stop timer" }).click();
-  expect((await refused).status()).toBe(409);
+  let stops = 0;
+  page.on("request", (r) => void (new URL(r.url()).pathname === "/tracker/stop" && (stops += 1)));
+  const stop = (await page.getByTestId("header-timer").getByRole("button", { name: "Stop timer" }).boundingBox())!;
+  await page.mouse.click(stop.x + stop.width / 2, stop.y + stop.height / 2);
   release();
   await arrived(page);
-  await expect(page.getByTestId("header-timer-notice")).toContainText(`Your timer is still running in ${workspace.name}.`);
+  expect(stops).toBe(0);
   expect(await db`select workspace_id from time_entries where user_id = ${workspace.userId} and ended_at is null`).toEqual([{ workspace_id: workspace.id }]);
 });
 

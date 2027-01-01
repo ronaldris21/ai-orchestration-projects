@@ -85,7 +85,7 @@ An action is told from a page render by two signals that must both say "render":
 | A tab left behind writes into the session's workspace | the check in `getContext()` | `tests/e2e/two-workspaces.spec.ts`, `tests/integration/workspace-guard.test.ts` |
 | A new action or route goes without it | it calls `getContext()` or is listed with its reason | `tests/unit/workspace-guard.test.ts` |
 | A form posts an action before the scripts load, without the header | no form is given a server action itself | `tests/unit/workspace-guard.test.ts` |
-| The page reads of a tab's own switch refuse it | page reads go unnamed until the shell is drawn again, the page inert, 10 s at most | `tests/e2e/workspace-switch.spec.ts`, `src/lib/shown-workspace.test.ts` |
+| The page reads of a tab's own switch refuse it | page reads go unnamed until the shell is drawn again, the page and the header's timer inert, 10 s at most | `tests/e2e/workspace-switch.spec.ts`, `src/lib/shown-workspace.test.ts` |
 
 Accepted: for up to 10 s of a tab's own switch a link can show the new workspace's page under the old name, inert. A tab whose switch was lost refuses writes until it is reloaded.
 

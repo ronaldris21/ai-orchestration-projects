@@ -161,7 +161,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
         <div ref={bar} className="ml-4 hidden min-w-0 items-center gap-2 border-l pl-4 text-sm text-muted-foreground sm:flex">
           <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} from="bar" watched={watched} />
         </div>
-        <div data-slot="header-status" className="order-last w-full min-w-0 empty:hidden md:order-none md:ml-4 md:w-auto md:flex-[1_0_auto]">
+        <div data-slot="header-status" inert={moving} className="order-last w-full min-w-0 empty:hidden md:order-none md:ml-4 md:w-auto md:flex-[1_0_auto]">
           {status}
         </div>
         <div className="ml-auto flex h-[calc(3.5rem-1px)] items-center gap-1">
@@ -184,7 +184,7 @@ export function AppShell({ children, logo, homeHref, homeLabel, nav, user, works
 
         <NavSheet open={mobileOpen} onOpenChange={onSheetOpenChange} logo={logo} nav={nav} workspace={workspace} workspaces={workspaces} watched={watched} onMissed={() => setMissed(true)} />
 
-        {/* Inert while this tab changes workspace: nothing typed or pressed that would vanish with the page. */}
+        {/* Inert, as the header's status is, while this tab changes workspace: nothing typed or pressed that would vanish. */}
         <main inert={moving} className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</main>
       </div>
     </div>
