@@ -45,10 +45,14 @@ describe("the rest of the app", () => {
     expect(outside.filter((f) => deepImports(read(f), f, SERVER).length > 0)).toEqual([]);
   });
 
-  // The workspace purge lists the tables it leaves to the database, each with its reason. It has no query on them.
-  it("never names the tables, except as a key in the purge's list", () => {
-    const purge = "src/server/workspace-purge.ts";
-    const withoutKeys = (f: string) => (f === purge ? read(f).replace(/^ {2}billing_(checkouts|open_checkouts|subscriptions): "[^"\n]+",$/gm, "") : read(f));
+  // Two lists name tables and have no query on them: what the workspace purge leaves to the database, each with its
+  // reason, and what the app's database role may do less than usual.
+  it("never names the tables, except as a key in the purge's list and in the role's grants", () => {
+    const keys: Record<string, RegExp> = {
+      "src/server/workspace-purge.ts": /^ {2}billing_(checkouts|open_checkouts|subscriptions): "[^"\n]+",$/gm,
+      "scripts/lib/app-role.ts": /^ {4}billing_open_checkouts: \[("(SELECT|INSERT|DELETE)"(, )?)+\],$/gm,
+    };
+    const withoutKeys = (f: string) => (keys[f] ? read(f).replace(keys[f], "") : read(f));
     expect(outside.filter((f) => !isTest(f) && !f.startsWith("src/db/schema/") && (TABLE.test(withoutKeys(f)) || OWN_TABLE.test(read(f))))).toEqual([]);
   });
 });

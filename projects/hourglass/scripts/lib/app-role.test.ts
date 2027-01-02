@@ -9,6 +9,7 @@ describe("appGrantStatements", () => {
       'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "hourglass_app"',
       'REVOKE UPDATE ON "time_entry_tombstones" FROM "hourglass_app"',
       'REVOKE UPDATE, DELETE ON "workspace_currency_changes" FROM "hourglass_app"',
+      'REVOKE UPDATE ON "billing_open_checkouts" FROM "hourglass_app"',
       'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "hourglass_app"',
       'ALTER DEFAULT PRIVILEGES FOR ROLE "owner" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "hourglass_app"',
       'ALTER DEFAULT PRIVILEGES FOR ROLE "owner" IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "hourglass_app"',
