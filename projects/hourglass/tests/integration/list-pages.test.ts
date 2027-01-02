@@ -12,7 +12,8 @@ process.env.DATABASE_URL = url;
 const { getDb } = await import("@/db/client");
 const { pageClients } = await import("@/server/clients");
 const { pageTags } = await import("@/server/tags");
-const { countTeam, pageInvites, pageMembers } = await import("@/server/members");
+const { pageInvites } = await import("@/server/invites");
+const { countTeam, pageMembers } = await import("@/server/members");
 const { pageProjects } = await import("@/server/project-page");
 
 const sql = postgres(url, { max: 2, onnotice: () => {} });

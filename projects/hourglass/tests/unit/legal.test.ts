@@ -8,7 +8,7 @@ import * as config from "@/config/legal";
 import { MAX_EXPORT_ENTRIES } from "@/lib/reports/csv";
 import { STOP_MAX_AGE_MS } from "@/lib/stop-intent";
 import { RETENTION_BOUND_MS } from "@/lib/tombstone-retention";
-import { INVITE_TTL_MS } from "@/server/members";
+import { INVITE_TTL_MS } from "@/server/invites";
 import { UNDO_WINDOW_SECONDS } from "@/server/time-entries";
 import { WORKSPACE_GRACE_DAYS } from "@/server/workspace-deletion";
 import { backupsToPrune } from "../../scripts/lib/deploy/history";

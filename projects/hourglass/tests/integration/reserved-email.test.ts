@@ -3,7 +3,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as schema from "@/db/schema";
-import { createInvite, type TeamContext } from "@/server/members";
+import { createInvite } from "@/server/invites";
+import type { TeamContext } from "@/server/members";
 import { createWorkspace } from "@/server/workspaces";
 
 // better-auth's nextCookies() imports next/headers itself and quietly does nothing outside a request, so nothing here

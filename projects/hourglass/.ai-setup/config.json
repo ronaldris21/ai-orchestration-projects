@@ -84,6 +84,7 @@
     "src/config/privacy.ts",
     "src/server/my-timer.ts",
     "src/server/members.ts",
+    "src/server/invites.ts",
     "src/server/roles.ts",
     "src/server/current-role.ts",
     "src/lib/money",

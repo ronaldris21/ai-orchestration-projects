@@ -5,7 +5,7 @@ import { isAPIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { getDb } from "@/db/client";
 import { getAuth } from "./auth";
-import { previewInvite, type InvitePreview } from "./members";
+import { previewInvite, type InvitePreview } from "./invites";
 import { createWorkspace } from "./workspaces";
 
 export type NewAccount = { name: string; email: string; password: string; timezone: string; workspaceName: string | null };

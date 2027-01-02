@@ -16,7 +16,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: as
 
 const { planAccountDeletion } = await import("@/server/account-deletion");
 const { createWorkspace, listMemberships } = await import("@/server/workspaces");
-const { previewInvite } = await import("@/server/members");
+const { previewInvite } = await import("@/server/invites");
 const { entryAmountMinor } = await import("@/server/entry-amounts");
 const { getDetailedExport, getDetailedReport, getSummaryReport } = await import("@/server/reports");
 const { getAuth } = await import("@/server/auth");
@@ -419,7 +419,7 @@ describe("the timer and the invites", () => {
     expect(diff!.came).toEqual([]);
     expect(await previewInvite(db, sent.token)).toBeNull();
     expect(await previewInvite(db, others.token)).not.toBeNull();
-    const { keepInvite } = await import("@/server/members");
+    const { keepInvite } = await import("@/server/invites");
     expect((await keepInvite(db, contextOf(olga, team, "owner"), sent.id)).ok).toBe(true);
     expect(await previewInvite(db, sent.token)).not.toBeNull();
   });

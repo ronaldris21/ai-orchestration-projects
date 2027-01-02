@@ -98,6 +98,7 @@ const BASE = [
   "src/server/expiring-store.ts",
   "src/server/export/send-file.ts",
   "src/server/health.ts",
+  "src/server/invites.ts",
   "src/server/last-workspace.ts",
   "src/server/mailer.ts",
   "src/server/members.ts",
