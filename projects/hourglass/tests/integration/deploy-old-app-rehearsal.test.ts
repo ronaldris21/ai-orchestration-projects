@@ -14,7 +14,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { registerCleanup } from "../../scripts/lib/cleanup";
 import { type ThrowawayDb, createMigratedThrowawayDb, runMigrations } from "../../scripts/lib/db";
-import { createRehearsalDb, testingDbUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
+import { createRehearsalDb, envUrl, testingDbUrl, testingDbUrlInNetwork } from "../../scripts/lib/deploy/database";
 import { rehearsalDbName } from "../../scripts/lib/deploy/history";
 import { type AppTarget, assertStandalone, buildImage, imageRef, runningImage, shaOfImage, smokeTest, startThrowawayApp, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { PROJECT_ROOT } from "../../scripts/lib/env";
@@ -133,10 +133,31 @@ it.skipIf(!ready)("a migration the running app can't write under: the rehearsal'
     ["--import", "tsx", join(tree, "tests/integration/fixtures/standin-deploy.ts"), db.name, join(work, "backups"), join(work, "deploys.tsv"), app.name, String(app.port), "production", lockName],
     { cwd: tree, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret } },
   );
+  // Who each app on this run's rehearsal copy is connected as, sampled while the deploy runs.
+  const logins = new Set<string>();
+  const sampler = postgres(envUrl("testing"), { max: 1, onnotice: () => {} });
+  const sample = async () => {
+    const rows = await sampler<{ login: string }[]>`
+      select distinct usename::text as login from pg_stat_activity
+      where datname like ${`rehearsal\\_${plantSha.slice(0, 12)}\\_%`} and application_name = 'hourglass-app' and usename is not null`;
+    for (const r of rows) logins.add(r.login);
+  };
+  const [{ owner }] = (await sampler`select current_user::text as owner`) as unknown as [{ owner: string }];
   let out = "";
   child.stdout.on("data", (c: Buffer) => (out += c.toString()));
   child.stderr.on("data", (c: Buffer) => (out += c.toString()));
-  const code = await new Promise<number | null>((r) => child.once("exit", (c) => r(c)));
+  const exit = new Promise<number | null>((r) => child.once("exit", (c) => r(c)));
+  let running = true;
+  void exit.then(() => (running = false));
+  try {
+    while (running) {
+      await sample();
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  } finally {
+    await sampler.end();
+  }
+  const code = await exit;
   expect(code, `private lock ${lockName} was held (a leak)\n${out}`).not.toBe(75);
   mkdirSync(join(PROJECT_ROOT, "test-results"), { recursive: true });
   writeFileSync(join(PROJECT_ROOT, "test-results", "deploy-old-app-rehearsal.log"), out); // evidence for the ticket
@@ -145,6 +166,12 @@ it.skipIf(!ready)("a migration the running app can't write under: the rehearsal'
   // The image "production" runs, although the planted commit's image, built by this deploy, is newer (CLK-235).
   expect(out).toContain(`old app ${imageRef(head)} up on the migrated copy`);
   expect(out).toContain("fails its smoke on the migrated schema");
+  // CLK-104: the new image ran with the copy's own login. The old one has no label that says it was tested with one, so it
+  // keeps the owner's, as in production.
+  const login = /connected as (rehearsal_\w+_app)$/m.exec(out)?.[1];
+  expect(login).toMatch(new RegExp(`^rehearsal_${plantSha.slice(0, 12)}_`));
+  expect([...logins].filter((l) => l !== login)).toEqual([owner]);
+  expect(out.match(/(?<!sha256:)\b[0-9a-f]{64}\b/g), "no login's password (64 hex) in the output").toBeNull();
   expect(out).toContain("the running app still signs up, tracks time");
   expect(out).not.toContain("▶ prod");
   expect(readFileSync(join(work, "deploys.tsv"), "utf8").trim().split("\n").at(-1)).toMatch(/\tfailed\t.*rehearsal/);

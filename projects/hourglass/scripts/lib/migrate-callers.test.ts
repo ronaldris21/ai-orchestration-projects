@@ -7,10 +7,10 @@ import { PROJECT_ROOT } from "./env";
 
 const ALLOWED: Record<string, string> = {
   "scripts/lib/db.ts": "defines it, and calls it in migrateDatabase and for throwaway databases, which get a run role",
-  "scripts/lib/deploy/database.ts": "the rehearsal copy: its servers connect as the owner until CLK-104",
-  "scripts/lib/deploy/regression.ts": "the release gate's throwaway database: the release image connects as the owner until CLK-104",
+  "scripts/lib/deploy/database.ts": "the rehearsal copy: the new image gets a run role after it, the old one connects as the owner",
+  "scripts/lib/deploy/regression.ts": "the release gate's throwaway database: the release image gets a run role after it",
   "scripts/measure-migration.ts": "times migrations on a restored copy that no app connects to",
-  "scripts/prove-error-log.ts": "its own rehearsal-named copy: the image connects as the owner until CLK-104",
+  "scripts/prove-error-log.ts": "its own rehearsal-named copy: the image gets a run role after it",
 };
 
 const usesIt = (text: string) => text.split("\n").some((line) => !/^\s*(\/\/|\/?\*)/.test(line) && /\brunMigrations\b/.test(line.replace(/\/\/.*$/, "")));

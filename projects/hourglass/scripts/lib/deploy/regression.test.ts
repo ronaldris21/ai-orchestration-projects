@@ -1,10 +1,12 @@
 // The deploy's regression step, with fakes for every side effect. The URLs in the guard cases only ever go to fakes: no
 // connection is made, so the production port in them is data for the parser, never a target (CLK-102 rev 4, F3).
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { inspect } from "node:util";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { REFUSED_URLS } from "../../../tests/unit/helpers/db-target-urls";
+import { registerSecret } from "../env";
 import { forbiddenEnvNames } from "../release-env";
 import type { RunResult } from "./exec";
 import {
@@ -24,6 +26,8 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 const CI = "ci_1733500000000_abc123";
 const TESTING_URL = "postgres://u:p@localhost:54322/hourglass_test";
 const DB_URL = `postgres://u:p@localhost:54322/${CI}`;
+const ROLE = `${CI}_app`;
+const PASSWORD = "canary".repeat(6);
 
 type Status = "expected" | "unexpected" | "skipped";
 const spec = (file: string, line: number, title: string, status: Status, message?: string, project = "desktop") => ({
@@ -159,6 +163,8 @@ describe("regressionTest", () => {
     waitHealthy?: () => Promise<never>;
     createDb?: () => Promise<never>;
     migrate?: () => Promise<never>;
+    createRole?: () => Promise<never>;
+    roleProblem?: string;
     run?: (cmd: string, args: string[]) => RunResult | Error;
     only?: string;
     broken?: boolean;
@@ -191,6 +197,12 @@ describe("regressionTest", () => {
           calls.push("createDb");
           return { name: CI, url: f.dbUrl ?? DB_URL, drop: async () => void calls.push(`drop@${depth}`) };
         })) as never,
+      createRole: (f.createRole ??
+        (async (url: string, name: string) => {
+          calls.push(`createRole ${url} ${name}`);
+          return { role: ROLE, url: url.replace("u:p@", `${ROLE}:${PASSWORD}@`) };
+        })) as never,
+      roleProblem: async (...a: unknown[]) => (calls.push(`roleProblem ${a.join(" ")}`), f.roleProblem ?? null),
       migrate: (f.migrate ?? (async () => (calls.push("migrate"), { applied: 1, migrations: [] }))) as never,
       startApp: (f.startApp ??
         (async (...a: unknown[]) => {
@@ -222,16 +234,18 @@ describe("regressionTest", () => {
     return { deps, o, calls, runCalls, artifactsRoot, ctl };
   }
 
-  it("runs user → testing guard → createDb → ci guard → migrate → startApp (release sha, regression kind) → waitHealthy → playwright, then cleans up", async () => {
+  it("runs user → testing guard → createDb → ci guard → migrate → createRole → startApp (release sha, regression kind) → waitHealthy → roleProblem → playwright, then cleans up", async () => {
     const { deps, o, calls, runCalls, artifactsRoot } = setup();
     const r = await regressionTest(SHA, "/work/src", o, deps);
     expect(r.summary.ok).toBe(true);
     expect(r.db).toBe(CI);
-    expect(calls.map((c) => c.split(" ")[0])).toEqual(["createDb", "migrate", "startApp", "waitHealthy", "playwright", "stop@1", "drop@1"]);
+    expect(calls.map((c) => c.split(" ")[0])).toEqual(["createDb", "migrate", "createRole", "startApp", "waitHealthy", "roleProblem", "playwright", "stop@1", "drop@1"]);
     const start = JSON.parse(calls.find((c) => c.startsWith("startApp"))!.slice("startApp ".length)) as unknown[];
     expect(start[0]).toBe(SHA);
     expect(start[1]).toBe(CI);
-    expect(String(start[2])).toMatch(/^postgres:\/\/u:p@db-test:5432\/ci_/);
+    expect(start[2], "the app gets the run's own login, never the owner's").toBe(`postgres://${ROLE}:${PASSWORD}@db-test:5432/${CI}`);
+    expect(calls).toContain(`createRole ${DB_URL} ${CI}`);
+    expect(calls).toContain(`roleProblem ${DB_URL} http://127.0.0.1:3333 ${ROLE}`);
     expect(start[3]).toBe("regression");
     const pw = runCalls.find((c) => c.cmd !== "docker")!;
     expect(pw.inheritEnv).toBe(false);
@@ -263,6 +277,32 @@ describe("regressionTest", () => {
   it("no report: names the exit code and the last stderr line", async () => {
     const { deps, o } = setup({ playwright: "none" });
     await expect(regressionTest(SHA, "/work/src", o, deps)).rejects.toThrow(/exited 1 with no report: last stderr line/);
+  });
+
+  it("an app connected as anyone but the run's login stops the gate before the suite, and cleans up", async () => {
+    const { deps, o, calls } = setup({ roleProblem: `an app server is connected as u, not as ${ROLE}` });
+    const err = await regressionTest(SHA, "/work/src", o, deps).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RegressionFailedError);
+    expect((err as Error).message).toBe(`an app server is connected as u, not as ${ROLE}`);
+    expect(calls).not.toContain("playwright");
+    expect(calls.slice(-2)).toEqual(["stop@1", "drop@1"]);
+  });
+
+  it.each(["green", "red", "none"] as const)("the login's password is in no argument, output, file or error of a %s run", async (playwright) => {
+    const { deps, o, runCalls, artifactsRoot } = setup({ playwright, run: (_c, a) => (a[0] === "rm" ? new Error(`planted: postgres://${ROLE}:${PASSWORD}@db-test:5432/${CI} ${PASSWORD}`) : { code: 0, out: "cid1\n", err: "" }) });
+    registerSecret(PASSWORD); // as createRunRole does
+    const printed = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    let text: string;
+    try {
+      const end = await regressionTest(SHA, "/work/src", o, deps).catch((e: unknown) => e);
+      text = inspect([end, printed.mock.calls, runCalls.map((c) => [c.cmd, c.args])], { depth: null, maxStringLength: null });
+    } finally {
+      printed.mockRestore();
+    }
+    const files = existsSync(artifactsRoot) ? readdirSync(artifactsRoot, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()) : [];
+    for (const e of files) text += readFileSync(join(e.parentPath, e.name), "utf8");
+    expect(text).toContain("planted: postgres://");
+    expect(text).not.toContain(PASSWORD);
   });
 
   it("cleans up when waitHealthy throws", async () => {
@@ -351,6 +391,7 @@ describe("regressionTest", () => {
     it.each([
       ["createDb", { createDb: async () => Promise.reject(Object.assign(new Error("remaining connection slots are reserved"), { code: "53300" })) as never }],
       ["migrate", { migrate: async () => Promise.reject(Object.assign(new Error("sorry, too many clients already"), { code: "53300" })) as never }],
+      ["createRole", { createRole: async () => Promise.reject(Object.assign(new Error("sorry, too many clients already"), { code: "53300" })) as never }],
     ])("a 53300 from %s is a RegressionFailedError naming it, not a product failure", async (_l, f) => {
       const { deps, o } = setup(f);
       const err = await regressionTest(SHA, "/work/src", o, deps).catch((e: unknown) => e);
