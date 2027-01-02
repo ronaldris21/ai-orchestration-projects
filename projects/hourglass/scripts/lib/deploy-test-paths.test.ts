@@ -25,6 +25,7 @@ const EXEMPT: Record<string, string> = {
   "tests/e2e/system-pages-errors.spec.ts": NOT_IN_GATE,
   "tests/e2e/session-isolation.spec.ts": NOT_IN_GATE,
   "tests/e2e/hg-network.spec.ts": NOT_IN_GATE,
+  "tests/e2e/self-request.spec.ts": NOT_IN_GATE,
   ".ai-setup/config.json": "the chain reads only ciSlots from it, which sets the worker count",
 };
 

@@ -2,7 +2,7 @@
 // unique index below lets each user have at most one, across all their workspaces. Timestamps are stored to the whole
 // second, so duration_seconds is always exactly ended_at - started_at. CLK-13 added project_id (expand only).
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth";
 import { projects } from "./clients-projects";
 import { workspaces } from "./workspaces";
@@ -36,11 +36,15 @@ export const timeEntries = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
+    // The project is in the entry's own workspace (CLK-135). The one-column key on project_id stays until a contract migration.
+    foreignKey({ name: "time_entries_project_fk", columns: [t.workspaceId, t.projectId], foreignColumns: [projects.workspaceId, projects.id] }).onDelete("restrict"),
     index("time_entries_workspace_user_started_idx").on(t.workspaceId, t.userId, t.startedAt.desc()),
     // Reports: workspace-wide started_at ranges (CLK-69). The migration adds INCLUDE (user_id, duration_seconds, billable), which Drizzle can't express.
     index("time_entries_workspace_started_idx").on(t.workspaceId, t.startedAt).concurrently(),
     // Report ranges by project (CLK-13). The migration adds INCLUDE (user_id, duration_seconds, billable), which Drizzle can't express.
     index("time_entries_workspace_project_started_idx").on(t.workspaceId, t.projectId, t.startedAt).concurrently(),
+    // Target of time_entry_tags' composite FK: a link can only point at an entry in its own workspace (CLK-135).
+    uniqueIndex("time_entries_workspace_id_id_key").on(t.workspaceId, t.id).concurrently(),
     // One running timer per user, enforced by the database (not just by startTimer's lock).
     uniqueIndex("time_entries_one_running_per_user").on(t.userId).where(sql`ended_at is null`),
     check(

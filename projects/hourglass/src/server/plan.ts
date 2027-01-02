@@ -3,11 +3,24 @@ import "server-only";
 // workspace is. The module itself is src/server/billing/.
 import { eq } from "drizzle-orm";
 import { CATALOG, type Gives } from "@/config/billing";
-import type { Tx } from "@/db/client";
+import { getDb, type Tx } from "@/db/client";
 import { workspaces } from "@/db/schema";
 import { planState, type PlanState } from "@/lib/billing/plan";
 import type { Catalog } from "@/lib/billing/types";
-import { readBillingSettings, subscriptionsOf, type BillingSettings } from "@/server/billing";
+import { billingLine } from "@/lib/error-log";
+import {
+  type BillingDeps,
+  type BillingSettings,
+  checkInbox,
+  failureCode,
+  handleDue,
+  inboxNumbers,
+  readBillingSettings,
+  startBillingWorker,
+  stripeProvider,
+  subscriptionsOf,
+  watchBilling,
+} from "@/server/billing";
 import type { Db } from "./workspaces";
 
 export type { Gives } from "@/config/billing";
@@ -22,13 +35,48 @@ const FAKE_STARTS_AT = "2100-01-01T00:00:00Z";
 
 /** Throws an error that names the wrong setting, never its value. `src/instrumentation.ts` stops the boot on it. */
 export function billingSettings(): BillingSettings {
-  const settings = readBillingSettings(process.env, {
+  return readBillingSettings(process.env, {
     fakeAllowed: FAKE_ENVS.includes(process.env.APP_ENV ?? ""),
     live: process.env.APP_ENV === "production",
     priceKeys: CATALOG.plans.flatMap((p) => p.prices.map((price) => price.key)),
   });
-  if (settings.provider === "stripe") throw new Error("BILLING_PROVIDER=stripe is not built yet (CLK-462).");
-  return settings;
+}
+
+const toStderr = (line: string) => void process.stderr.write(`${line}\n`);
+const logTo = (write: (line: string) => void): BillingDeps["log"] => (event) =>
+  write(billingLine({ event, now: new Date(), app: { version: process.env.APP_VERSION ?? "unknown", env: process.env.APP_ENV ?? "unknown" } }));
+
+/**
+ * What the billing module works with, for the configured provider. null: billing is off, or on the test provider, which
+ * only moves the date from which a plan is needed until CLK-458 builds it. Nobody can pay then, so nothing is received,
+ * asked or counted, and the webhook address answers 404.
+ */
+export function billing(write: (line: string) => void = toStderr): BillingDeps | null {
+  const settings = billingSettings();
+  if (settings.provider !== "stripe") return null;
+  return { db: getDb(), provider: stripeProvider(settings), now: () => new Date(), log: logTo(write) };
+}
+
+/** Starts the jobs of this process, if there is a provider. Never throws: a fault in billing may not stop the app. */
+export function startBilling(write: (line: string) => void): void {
+  try {
+    const d = billing(write);
+    if (!d) return;
+    watchBilling(true);
+    const inbox = async () => void (await handleDue(d, { max: 20 }));
+    const numbers = () => checkInbox(() => inboxNumbers(d), d.log);
+    startBillingWorker(
+      [
+        { name: "inbox", everyMs: 30_000, firstAfterMs: 5_000, run: inbox },
+        // After the inbox's first turn: what came due while the app was down is no reason for an alert.
+        { name: "numbers", everyMs: 60_000, firstAfterMs: 60_000, run: numbers },
+      ],
+      d.log,
+    );
+  } catch (err) {
+    watchBilling(false);
+    logTo(write)({ evt: "billing_failed", step: "start", code: failureCode(err) });
+  }
 }
 
 /** The catalog with the date that counts for this provider. */

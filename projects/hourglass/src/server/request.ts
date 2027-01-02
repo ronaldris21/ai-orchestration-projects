@@ -2,6 +2,7 @@ import "server-only";
 // Small helpers for server actions: client IP, safe redirect targets, form field reads.
 import { headers } from "next/headers";
 import { z } from "zod";
+import { HOME_HREF } from "@/config/home";
 import { line } from "@/lib/input";
 import { collapseName } from "@/lib/names";
 import { ownPath } from "@/lib/own-path";
@@ -27,7 +28,7 @@ export async function clientIp(): Promise<string | null> {
 }
 
 /** A same-origin path for `?next=`, or the fallback. */
-export function safeNext(value: unknown, fallback = "/tracker"): string {
+export function safeNext(value: unknown, fallback: string = HOME_HREF): string {
   return ownPath(value) ?? fallback;
 }
 

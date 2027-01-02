@@ -136,6 +136,11 @@ export function uncaughtLine(err: unknown, now: Date, app: AppInfo): string {
   return fit({ level: "error", evt: "uncaught", time: now.toISOString(), error: sanitizeError(err), app });
 }
 
+/** A part of signing in that the product has and this environment has no settings for (CLK-468). Names of settings, never a value. */
+export function signInOffLine({ part, missing, now, app }: { part: string; missing: readonly string[]; now: Date; app: AppInfo }): string {
+  return fit({ level: "warn", evt: "sign_in_off", time: now.toISOString(), part: matching(part, TOKEN), missing: missing.filter((name) => matching(name, TOKEN)), app });
+}
+
 export type PurgeLineInput = {
   outcome: { deleted: number; batches: number; more: boolean; skipped: "busy" | null } | null;
   err: unknown;
@@ -194,6 +199,21 @@ export function workspacePurgeLine({ purge, err, ms, now, app }: WorkspacePurgeL
   });
 }
 
+/** The owner deleted a workspace (CLK-445): its id, and nothing about who or what. */
+export function workspaceDeletedLine({ workspaceId, now, app }: { workspaceId: string; now: Date; app: AppInfo }): string {
+  return fit({ level: "info", evt: "workspace_deleted", time: now.toISOString(), workspaceId, app });
+}
+
+/** The owner restored it before its date (CLK-446). After a restore from a backup, this says not to delete it again. */
+export function workspaceRestoredLine({ workspaceId, now, app }: { workspaceId: string; now: Date; app: AppInfo }): string {
+  return fit({ level: "info", evt: "workspace_restored", time: now.toISOString(), workspaceId, app });
+}
+
+/** The alert that the purge keeps failing: how many workspaces are hours past their date, and the one that waits longest. */
+export function workspaceOverdueLine({ overdue, workspaceId, now, app }: { overdue: number; workspaceId: string; now: Date; app: AppInfo }): string {
+  return fit({ level: "error", evt: "workspace_purge_overdue", time: now.toISOString(), overdue, workspaceId, app });
+}
+
 const EMAIL_LEVEL = { email_sent: "info", email_retry: "warn", email_limited: "warn", email_failed: "error" } as const;
 export type EmailLineInput = {
   evt: keyof typeof EMAIL_LEVEL;
@@ -235,6 +255,65 @@ export function emailTickLine({ err, now, app }: { err: unknown; now: Date; app:
 /** A person deleted their account (CLK-447): their random id, never a name or an address. */
 export function accountDeletedLine({ userId, now, app }: { userId: string; now: Date; app: AppInfo }): string {
   return fit({ level: "info", evt: "account_deleted", time: now.toISOString(), userId, app });
+}
+
+const BILLING_LEVEL = {
+  billing_synced: "info",
+  billing_retry: "warn",
+  billing_unsigned: "warn",
+  billing_gave_up: "error",
+  billing_unknown_subscription: "error",
+  billing_unknown_price: "error",
+  billing_failed: "error",
+  billing_attention: "error",
+} as const;
+const BILLING_ID = /^[\w-]{1,255}$/;
+const OUR_WORD = /^[A-Za-z0-9_-]{1,40}$/;
+
+export type BillingLineInput = {
+  event: {
+    evt: keyof typeof BILLING_LEVEL;
+    provider?: string;
+    eventId?: string;
+    subscriptionId?: string;
+    workspaceId?: string | null;
+    status?: string;
+    attempts?: number;
+    code?: string;
+    step?: string;
+    count?: number;
+    ms?: number;
+    gaveUpLastDay?: number;
+    unassignedLastDay?: number;
+    oldestDueSeconds?: number | null;
+  };
+  now: Date;
+  app: AppInfo;
+};
+
+/** What happened in billing (CLK-457): ids, counts and our own words. Never an amount, a customer, an address or the provider's text. */
+export function billingLine({ event: e, now, app }: BillingLineInput): string {
+  return fit({
+    level: BILLING_LEVEL[e.evt],
+    evt: e.evt,
+    time: now.toISOString(),
+    provider: matching(e.provider, OUR_WORD),
+    eventId: matching(e.eventId, BILLING_ID),
+    subscriptionId: matching(e.subscriptionId, BILLING_ID),
+    workspaceId: matching(e.workspaceId, BILLING_ID),
+    status: matching(e.status, OUR_WORD),
+    attempts: e.attempts ?? null,
+    code: matching(e.code, OUR_WORD),
+    step: matching(e.step, OUR_WORD),
+    count: e.count ?? null,
+    ms: e.ms ?? null,
+    ...(e.evt === "billing_attention" && {
+      gaveUpLastDay: e.gaveUpLastDay ?? null,
+      unassignedLastDay: e.unassignedLastDay ?? null,
+      oldestDueSeconds: e.oldestDueSeconds ?? null,
+    }),
+    app,
+  });
 }
 
 export type BlockedClass = "inline" | "eval" | "self" | "other-origin" | "extension" | "data" | "blob" | "none" | "other";

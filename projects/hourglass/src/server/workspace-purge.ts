@@ -9,7 +9,7 @@ import { type SQL, notInArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { getDb } from "@/db/client";
 import { billableRates, clients, projects, tags, timeEntries, timeEntryTombstones, workspaceInvites, workspaceMembers, workspaces } from "@/db/schema";
-import { type AppInfo, workspacePurgeLine } from "@/lib/error-log";
+import { type AppInfo, workspaceOverdueLine, workspacePurgeLine } from "@/lib/error-log";
 import { type AppDb, PURGE_LOCK_TIMEOUT_MS } from "./tombstone-purge";
 
 /**
@@ -124,11 +124,42 @@ async function tryPurge(db: AppDb | undefined, opts: PurgeOptions): Promise<{ pu
   }
 }
 
+/** Past its date by more than this, a workspace should be long gone: a run each minute has failed, or got nowhere. */
+const OVERDUE = sql`interval '2 hours'`;
+
+// On globalThis, because /api/health is built as a separate bundle from the job (see tombstone-purge.ts).
+const STATUS = Symbol.for("hourglass.workspacePurge");
+const registry = globalThis as typeof globalThis & { [STATUS]?: number | null };
+
+/** `overdue`: how many workspaces are still there hours after their date, as of the last run. Null: not known. */
+export const workspacePurgeStatus = () => ({ overdue: registry[STATUS] ?? null });
+
+type JobDeps = { write: (line: string) => void; app: AppInfo; db?: AppDb };
+
 /**
- * One run of the job: one due workspace and, each time one fails, the next, within one budget. Writes a line for each
- * that lost rows or failed. Never throws: the tombstone purge shares its tick.
+ * Looks at what is left and not at how a run ended, so it also sees a purge that is cut off, held up by another or
+ * never run. Writes a line when the count changes, not every minute. Never throws.
  */
-export async function purgeDeleted({ write, app, db }: { write: (line: string) => void; app: AppInfo; db?: AppDb }): Promise<void> {
+async function checkOverdue({ write, app, db }: JobDeps): Promise<void> {
+  const before = registry[STATUS];
+  try {
+    const late = await (db ?? getDb()).execute<{ id: string }>(sql`select id from ${workspaces} where purge_at <= now() - ${OVERDUE} order by purge_at`);
+    registry[STATUS] = late.length;
+    const [first] = late;
+    if (first && late.length !== before) write(workspaceOverdueLine({ overdue: late.length, workspaceId: first.id, now: new Date(), app }));
+  } catch {
+    registry[STATUS] = null;
+  }
+}
+
+/** One run of the job: removes what is due, then checks that nothing is left behind. Never throws: the tombstone purge shares its tick. */
+export async function purgeDeleted(deps: JobDeps): Promise<void> {
+  await purgeDue(deps);
+  await checkOverdue(deps);
+}
+
+/** One due workspace and, each time one fails, the next, within one budget. Writes a line for each that lost rows or failed. */
+async function purgeDue({ write, app, db }: JobDeps): Promise<void> {
   const deadline = Date.now() + WORKSPACE_PURGE_BUDGET_MS;
   const failed: string[] = [];
   do {

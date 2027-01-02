@@ -6,6 +6,7 @@ export const NOT_IN_RELEASE_GATE: Record<string, string> = {
   "hg.spec.ts": "tests the `pnpm hg` tool, not the image; CI runs it on every commit",
   "system-pages-errors.spec.ts": "starts .next/standalone on its own throwaway database, which the release export does not have; CI runs it on every commit",
   "session-isolation.spec.ts": "starts .next/standalone servers, which the release export does not have; CI runs it on every commit",
+  "self-request.spec.ts": "starts a .next/standalone server behind another port, which the release export does not have; CI runs it, and the gate itself runs the image behind another port",
   "hg-network.spec.ts": "tests the `pnpm hg` tool, not the image; CI runs it on every commit",
 };
 

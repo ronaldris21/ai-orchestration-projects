@@ -11,6 +11,7 @@ const root = join(import.meta.dirname, "../..");
 /** What may be done from a page that shows another workspace than the session's, and why. */
 const NO_WORKSPACE: Record<string, string> = {
   "src/app/(app)/actions.ts:switchWorkspace": "how a person gets to the workspace they want, from any tab",
+  "src/app/(app)/actions.ts:restoreWorkspaceAction": "a deleted workspace is nobody's current one: the row names it, and its owner's membership is checked under lock",
   "src/app/(app)/actions.ts:createWorkspaceAction": "makes a new workspace: it writes in none that exists",
   "src/app/(app)/actions.ts:acceptInviteAction": "joins the workspace the invite names: its token says which, not the page",
   "src/app/(app)/actions.ts:updateProfile": "the person's own name, time zone and formats, in no workspace",
@@ -18,11 +19,13 @@ const NO_WORKSPACE: Record<string, string> = {
   "src/app/(app)/actions.ts:clearPasswordChangedFlash": "deletes only the caller's own display cookie (CLK-165)",
   "src/app/(app)/actions.ts:logOutOtherDevicesAction": "the person's own sessions",
   "src/app/(app)/tracker/actions.ts:findMyTimerAction": "reads only the caller's own timer, to say where it runs after a refused Stop",
+  "src/app/account/actions.ts:deleteAccountAction": "the person's own account, and it must work without any workspace",
   "src/app/(auth)/actions.ts:signUp": "there is no session yet",
   "src/app/(auth)/actions.ts:logIn": "there is no session yet",
   "src/app/(auth)/actions.ts:logOut": "ending the session must work from any tab",
   "src/app/(app)/profile/export/route.ts:HEAD": "only refuses",
   "src/app/(app)/reports/export/route.ts:HEAD": "only refuses",
+  "src/app/api/billing/webhook/[provider]/route.ts:POST": "called by the payment provider, which has no session; whose subscription it is comes from our own table",
   "src/app/api/csp-report/route.ts:POST": "browsers report by themselves; it stores nothing",
   "src/app/api/health/route.ts:GET": "no session and no workspace",
   "src/app/api/mailbox/route.ts:GET": "the test mailbox: messages belong to an address, and it is a 404 in production",

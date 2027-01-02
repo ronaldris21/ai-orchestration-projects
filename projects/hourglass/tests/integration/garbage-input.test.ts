@@ -31,6 +31,7 @@ const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
 const db = drizzle(sql, { schema });
 
 const account = await import("@/app/(app)/actions");
+const person = await import("@/app/account/actions");
 const auth = await import("@/app/(auth)/actions");
 const clients = await import("@/app/(app)/clients/actions");
 const projects = await import("@/app/(app)/projects/actions");
@@ -42,6 +43,7 @@ const rows = await import("@/app/(app)/tracker/entry-actions");
 const list = await import("@/app/(app)/tracker/entry-list-actions");
 const picker = await import("@/app/(app)/tracker/picker-actions");
 const settings = await import("@/app/(app)/settings/actions");
+const workspaceActions = await import("@/app/(app)/settings/workspace-actions");
 
 const ids = { user: crypto.randomUUID(), member: crypto.randomUUID(), client: "", project: "", tag: "", entry: "", running: "" };
 const NOT_FOUND = { answers: ["not_found"] };
@@ -247,15 +249,28 @@ describe("team, workspace, profile and auth actions", () => {
 
   it("rates", async () => {
     const rate = { rate: "50", currency: "USD", starts: "date", date: "2026-12-01" };
-    await expectNoServerError((g) => settings.setDefaultRateAction(g));
+    const workspace = null;
+    await expectNoServerError((g) => settings.setRateAction(workspace, g));
     // An empty rate means "no rate".
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rate: g })), { except: ["empty"] });
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, currency: g })), { answers: ["invalid", "conflict"] });
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, starts: g, date: "" })));
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, date: g })));
+    await expectNoServerError((g) => settings.setRateAction(workspace, form({ ...rate, rate: g })), { except: ["empty"] });
+    await expectNoServerError((g) => settings.setRateAction(workspace, form({ ...rate, currency: g })), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.setRateAction(workspace, form({ ...rate, starts: g, date: "" })));
+    await expectNoServerError((g) => settings.setRateAction(workspace, form({ ...rate, date: g })));
     // 42 is a well-formed id that names no rate here.
-    await expectNoServerError((g) => settings.setDefaultRateAction(form({ ...rate, rateId: g })), { answers: ["invalid", "conflict"] });
-    await expectNoServerError((g) => settings.removeDefaultRateAction(g), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.setRateAction(workspace, form({ ...rate, rateId: g })), { answers: ["invalid", "conflict"] });
+    await expectNoServerError((g) => settings.removeRateAction(workspace, g), { answers: ["invalid", "conflict"] });
+  });
+
+  it("the scope of a rate", async () => {
+    const good = () => form({ rate: "50", currency: "USD", starts: "date", date: "2026-12-01" });
+    const scopes = [(g: never) => g, (g: never) => ({ projectId: g }), (g: never) => ({ userId: g })];
+    // Text is a well-formed person id that names nobody here.
+    const answers = { answers: ["invalid", "not_found"] };
+    for (const scope of scopes) {
+      await expectNoServerError((g) => settings.readRatesAction(scope(g)), answers);
+      await expectNoServerError((g) => settings.setRateAction(scope(g), good()), answers);
+      await expectNoServerError((g) => settings.removeRateAction(scope(g), 1), answers);
+    }
   });
 
   it("currency", async () => {
@@ -265,6 +280,17 @@ describe("team, workspace, profile and auth actions", () => {
     await expectNoServerError((g) => settings.setCurrencyAction({ ...change, from: g }), { answers: ["invalid", "conflict"] });
     await expectNoServerError((g) => settings.setCurrencyAction({ ...change, workspaceId: g }), { answers: ["invalid", "conflict"] });
     await expectNoServerError((g) => settings.setCurrencyAction({ ...change, confirmed: g }), { answers: ["invalid"] });
+  });
+
+  it("deleting the workspace", async () => {
+    const { id: workspaceId, name } = current.ctx!.workspace;
+    await expectNoServerError((g) => workspaceActions.deleteWorkspaceAction(g), { answers: ["name"] });
+    await expectNoServerError((g) => workspaceActions.deleteWorkspaceAction({ workspaceId, name: g }), { answers: ["name"] });
+    await expectNoServerError((g) => workspaceActions.deleteWorkspaceAction({ workspaceId: g, name }), { answers: ["name", "conflict"] });
+  });
+
+  it("restoring a workspace", async () => {
+    await expectNoServerError((g) => account.restoreWorkspaceAction(form({ workspaceId: g })));
   });
 
   it("workspace and profile", async () => {
@@ -280,6 +306,15 @@ describe("team, workspace, profile and auth actions", () => {
       { answers: ["nothing"] },
     );
     await expectNoServerError((g) => account.changePasswordAction(undefined, form({ currentPassword: g, newPassword: "short", confirmPassword: "short" })));
+    const page = { account: ids.user };
+    // These requests carry no session cookie, so whatever could be a password is answered with the login page.
+    await expectNoServerError(
+      (g) => person.deleteAccountAction(undefined, form({ ...page, password: g })).catch((e: Error) => (e.message === "redirect /login?next=%2Faccount%2Fdelete" ? undefined : Promise.reject(e))),
+      { answers: ["invalid", "nothing"] },
+    );
+    for (const listed of ["account", "goes"]) {
+      await expectNoServerError((g) => person.deleteAccountAction(undefined, form({ ...page, password: "", [listed]: g })), { answers: ["invalid"] });
+    }
   });
 
   it("sign up and log in", async () => {

@@ -1,6 +1,7 @@
 import type { Browser, Locator, Page } from "@playwright/test";
+import type postgres from "postgres";
 import { ACCOUNT_NAME, expect, SIGNED_OUT, test } from "./fixtures/account";
-import { shownBox, signUp, submitted, uniqueEmail } from "./helpers";
+import { shownBox, signInNewPerson, submitted, uniqueEmail } from "./helpers";
 import { closeInvite, createInvite, inviteButton, inviteDialog, invitePerson, tab } from "./team-steps";
 
 /** Opens a person's role menu and picks a role, up to the question that asks before it changes. */
@@ -14,7 +15,7 @@ const confirmRole = (page: Page, button: "Make admin" | "Make member") => page.g
 
 test.describe("in Olga Agency", () => {
   test.use({ workspaceName: "Olga Agency" });
-  test("owner invites a member by link; the member joins, switches workspaces and can't manage the team", async ({ page, browser }) => {
+  test("owner invites a member by link; the member joins, switches workspaces and can't manage the team", async ({ page, browser, db }) => {
     await page.goto("/tracker");
     const memberEmail = uniqueEmail("max");
 
@@ -35,7 +36,7 @@ test.describe("in Olga Agency", () => {
     // Max already has his own workspace, then accepts Olga's invite.
     const maxContext = await browser.newContext(SIGNED_OUT);
     const max = await maxContext.newPage();
-    await signUp(max, { name: "Max Member", email: memberEmail, workspace: "Max Solo" });
+    await signInNewPerson(max, db, { name: "Max Member", email: memberEmail, workspace: "Max Solo" });
     await max.goto(link);
     await expect(max.getByRole("heading", { name: "Join Olga Agency" })).toBeVisible();
     await submitted(max, () => max.getByRole("button", { name: "Accept invite" }).click());
@@ -131,33 +132,33 @@ test("CLK-43: after a role change the role control and the badge agree, with and
   await expect(control).toHaveAccessibleName("Role for Sam Member: Admin");
 });
 
-/** The invited person signs up in their own browser and accepts the invite at `link`. */
-async function joinByLink(browser: Browser, link: string, name: string, email: string) {
+/** The invited person logs in in their own browser and accepts the invite at `link`. */
+async function joinByLink(browser: Browser, db: postgres.Sql, link: string, name: string, email: string) {
   const context = await browser.newContext(SIGNED_OUT);
   const page = await context.newPage();
-  await signUp(page, { name, email, workspace: `${name} Solo` });
+  await signInNewPerson(page, db, { name, email, workspace: `${name} Solo` });
   await page.goto(link);
   await page.getByRole("button", { name: "Accept invite" }).click();
   await expect(page).toHaveURL(/\/tracker$/);
   return { page, context };
 }
 
-/** The owner (on `owner`) invites a new person as an admin; they sign up, accept in their own browser and open the Team page. */
-async function joinAsAdmin(browser: Browser, owner: Page, name: string) {
+/** The owner (on `owner`) invites a new person as an admin; they log in, accept in their own browser and open the Team page. */
+async function joinAsAdmin(browser: Browser, db: postgres.Sql, owner: Page, name: string) {
   const email = uniqueEmail("adm");
   await owner.goto("/team");
   const link = await invitePerson(owner, email, "admin");
-  const joined = await joinByLink(browser, link, name, email);
+  const joined = await joinByLink(browser, db, link, name, email);
   await joined.page.goto("/team");
   return joined;
 }
 
 const RULE_NOTE = "Only the owner can change or remove admins.";
 
-test("CLK-190: an admin has no controls on a peer admin, keeps them on members, and the owner keeps all of them", async ({ page, browser, addMember }) => {
+test("CLK-190: an admin has no controls on a peer admin, keeps them on members, and the owner keeps all of them", async ({ page, browser, addMember, db }) => {
   await addMember("Peer Admin", "admin");
   await addMember("Plain Member");
-  const { page: admin, context } = await joinAsAdmin(browser, page, "Ada Admin");
+  const { page: admin, context } = await joinAsAdmin(browser, db, page, "Ada Admin");
 
   const peer = admin.getByTestId("member-row").filter({ hasText: "Peer Admin" });
   const member = admin.getByTestId("member-row").filter({ hasText: "Plain Member" });
@@ -176,8 +177,8 @@ test("CLK-190: an admin has no controls on a peer admin, keeps them on members, 
   await context.close();
 });
 
-test("CLK-190: an admin can step down to member and, promoted again, leave the workspace", async ({ page, browser }) => {
-  const { page: admin, context } = await joinAsAdmin(browser, page, "Stella Step");
+test("CLK-190: an admin can step down to member and, promoted again, leave the workspace", async ({ page, browser, db }) => {
+  const { page: admin, context } = await joinAsAdmin(browser, db, page, "Stella Step");
   const row = admin.getByTestId("member-row").filter({ hasText: "Stella Step" });
   await pickRole(row, "Stella Step", "Member");
   await admin.getByRole("dialog", { name: "Step down to member?" }).getByRole("button", { name: "Step down" }).click();
@@ -201,8 +202,8 @@ test("CLK-190: an admin can step down to member and, promoted again, leave the w
   await context.close();
 });
 
-test("CLK-357: a removed admin's invites are marked not valid, and a kept one works with the link already sent", async ({ page, browser }) => {
-  const { page: admin, context } = await joinAsAdmin(browser, page, "Ira Inviter");
+test("CLK-357: a removed admin's invites are marked not valid, and a kept one works with the link already sent", async ({ page, browser, db }) => {
+  const { page: admin, context } = await joinAsAdmin(browser, db, page, "Ira Inviter");
   const [first, second] = [uniqueEmail("kept"), uniqueEmail("left")];
   const link = await invitePerson(admin, first);
   await invitePerson(admin, second);
@@ -251,7 +252,7 @@ test("CLK-357: a removed admin's invites are marked not valid, and a kept one wo
   await expect(kept.getByRole("button", { name: "Copy link" })).toBeFocused();
   await expect(rows.filter({ hasText: second })).toContainText(mark);
 
-  await signUp(invitee, { name: "Nia Newcomer", email: first, workspace: "Nia Solo" });
+  await signInNewPerson(invitee, db, { name: "Nia Newcomer", email: first, workspace: "Nia Solo" });
   await invitee.goto(link);
   await invitee.getByRole("button", { name: "Accept invite" }).click();
   await expect(invitee).toHaveURL(/\/tracker$/);
@@ -362,7 +363,7 @@ test("B09: a revoke the server refuses says so, and the invite stays", async ({ 
   expect(await db`select 1 from workspace_invites where workspace_id = ${workspace.id}`).toHaveLength(1);
 });
 
-test("CLK-417: a revoke after the invite was accepted says that the person has joined, and the lists follow", async ({ page, browser }) => {
+test("CLK-417: a revoke after the invite was accepted says that the person has joined, and the lists follow", async ({ page, browser, db }) => {
   const email = uniqueEmail("late");
   await page.goto("/team");
   const link = await invitePerson(page, email);
@@ -371,7 +372,7 @@ test("CLK-417: a revoke after the invite was accepted says that the person has j
   await expect(tab(page, "Members")).toHaveText("Members 1");
 
   // The person joins while this page stays open.
-  await (await joinByLink(browser, link, "Lena Late", email)).context.close();
+  await (await joinByLink(browser, db, link, "Lena Late", email)).context.close();
 
   await page.getByRole("button", { name: `Revoke the invite for ${email}` }).click();
   const dialog = page.getByRole("dialog");

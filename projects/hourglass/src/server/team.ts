@@ -1,9 +1,10 @@
 import "server-only";
 // Team page operations for the caller's current workspace. Each takes the Context from getContext(); the rules and
-// workspace scoping live in ./members.
+// workspace scoping live in ./members and ./invites.
 import { getDb } from "@/db/client";
 import type { Context } from "./context";
-import { changeRole, countTeam, createInvite, keepInvite, listInvites, listMembers, pageInvites, pageMembers, removeMember, renameWorkspace, revokeInvite } from "./members";
+import { createInvite, keepInvite, listInvites, pageInvites, revokeInvite } from "./invites";
+import { changeRole, countTeam, listMembers, pageMembers, removeMember, renameWorkspace } from "./members";
 
 export async function getTeam(ctx: Context) {
   const db = getDb();

@@ -18,7 +18,7 @@ const src = join(import.meta.dirname, "../../src");
 
 /** Accepted hits, as "file: finding", each with the reason. An entry counts while its file is there, and must still hit. */
 const ALLOWED: Record<string, string> = {
-  "src/server/email/seal.ts: hand-written decoder": "AES-256-GCM: `final()` checks the tag before the text is parsed",
+  "src/server/email/seal.ts: hand-written decoder in open": "AES-256-GCM: `final()` checks the tag before the text is parsed",
 };
 
 /** Refused wherever the name appears: a call, an import (renamed or not), a property, or `x["name"]`. */
@@ -55,11 +55,12 @@ function moduleFinding({ from, byName }: { from: string; byName: boolean }): str
   return whole && !byName ? `all of ${whole[1]}` : undefined;
 }
 
-/** A name written as text: `x["name"]`, `{ "name": … }`, `{ ["name"]: … }`. The same word in a sentence is not one. */
+/** A name written as text: `x["name"]`, `{ "name": … }`, `{ ["name"]: … }`, `const { "name": x }`, `import { "name" as x }`. The same word in a sentence is not one. */
 function isNameAsText(node: ts.Node): node is ts.StringLiteralLike {
   if (!ts.isStringLiteralLike(node)) return false;
   const parent = node.parent;
   if (ts.isElementAccessExpression(parent)) return parent.argumentExpression === node;
+  if (ts.isBindingElement(parent) || ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent)) return parent.propertyName === node;
   return ts.isComputedPropertyName(parent) || (ts.isPropertyAssignment(parent) && parent.name === node);
 }
 
@@ -85,24 +86,43 @@ const decodesBase64 = (node: ts.CallExpression) => {
   return called === "Buffer.from" && /^base64(url)?$/i.test(textOf(node.arguments[1]) ?? "");
 };
 
+/** The nearest function around a node that has a name: `function name`, a method, or `name = () => …`. "" outside of one. */
+function functionAround(node: ts.Node): string {
+  for (let at = node.parent; at; at = at.parent) {
+    if ((ts.isFunctionDeclaration(at) || ts.isMethodDeclaration(at) || ts.isFunctionExpression(at)) && at.name) return at.name.getText();
+    const holder = ts.isArrowFunction(at) || ts.isFunctionExpression(at) ? at.parent : undefined;
+    if (holder && (ts.isVariableDeclaration(holder) || ts.isPropertyAssignment(holder))) return holder.name.getText();
+  }
+  return "";
+}
+
+type Pieces = { split: boolean; base64: boolean; json: boolean };
+const complete = (p: Pieces) => p.split && p.base64 && p.json;
+
+/** One finding for each function that holds a whole decoder, and one for the file when the rest of it adds up to one. */
+function decoders(pieces: Map<string, Pieces>): string[] {
+  const named = [...pieces].filter(([name, p]) => name !== "" && complete(p)).map(([name]) => name);
+  const rest = [...pieces].filter(([name]) => !named.includes(name)).map(([, p]) => p);
+  const spread = { split: rest.some((p) => p.split), base64: rest.some((p) => p.base64), json: rest.some((p) => p.json) };
+  return [...named.map((name) => `hand-written decoder in ${name}`), ...(complete(spread) ? ["hand-written decoder"] : [])];
+}
+
 /** What the file does that is refused. */
 function findings(code: string, file = "planted.ts"): string[] {
   const found = new Set<string>();
-  // A decoder written here: all three in one file.
-  const decoder = { split: false, base64: false, json: false };
+  const pieces = new Map<string, Pieces>();
   const visit = (node: ts.Node) => {
     const loaded = loads(node);
     for (const finding of [refusedName(node), loaded && moduleFinding(loaded), ...pluginsTaken(node)]) if (finding) found.add(finding);
     if (ts.isCallExpression(node)) {
-      decoder.split ||= splitsOnDot(node);
-      decoder.base64 ||= decodesBase64(node);
-      decoder.json ||= node.expression.getText() === "JSON.parse";
+      const name = functionAround(node);
+      const p = pieces.get(name) ?? { split: false, base64: false, json: false };
+      pieces.set(name, { split: p.split || splitsOnDot(node), base64: p.base64 || decodesBase64(node), json: p.json || node.expression.getText() === "JSON.parse" });
     }
     ts.forEachChild(node, visit);
   };
   visit(ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true));
-  if (decoder.split && decoder.base64 && decoder.json) found.add("hand-written decoder");
-  return [...found];
+  return [...found, ...decoders(pieces)];
 }
 
 describe("code that reads a token without verifying it", () => {
@@ -142,6 +162,20 @@ describe("code that reads a token without verifying it", () => {
     ],
     ["a pattern as the separator", 'const part = token.split(/\\./)[1];\nJSON.parse(window.atob(part));', "hand-written decoder"],
     ["a character class as the separator", 'const part = token.split(/[.]/)[1];\nJSON.parse(atob(part));', "hand-written decoder"],
+    ["a renamed import, quoted", 'import { "decodeJwt" as read } from "jose";\nread(token);', "decodeJwt"],
+    ["a quoted name, taken out", 'const { "decodeJwt": read } = lib;', "decodeJwt"],
+    ["a plugin, quoted", 'import { "magicLink" as links } from "better-auth/plugins";', "plugin magicLink"],
+    ["a decoder in a method", 'const k = { peek(t) { return JSON.parse(atob(t.split(".")[1])); } };', "hand-written decoder in peek"],
+    [
+      "a second decoder beside an accepted one",
+      'function open(t) { return JSON.parse(atob(t.split(".")[1])); }\nconst peek = (t) => t.split(".").map((p) => JSON.parse(atob(p)));',
+      "hand-written decoder in peek",
+    ],
+    [
+      "a decoder spread over functions",
+      'const middle = (t) => t.split(".")[1];\nconst bytes = (t) => atob(middle(t));\nconst claims = (t) => JSON.parse(bytes(t));',
+      "hand-written decoder",
+    ],
     ["a library's base64", 'const part = token.split(".")[1];\nJSON.parse(text(base64url.decode(part)));', "hand-written decoder"],
   ])("is refused: %s", (_what, code, finding) => {
     expect(findings(code)).toContain(finding);

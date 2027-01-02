@@ -3,6 +3,7 @@
 // src/db/product-columns.ts. KNOWN holds the links that are left, each with the part of CLK-471 that removes it: a new
 // link fails, and so does an entry that is no longer there, so the list only shrinks.
 import { describe, expect, it } from "vitest";
+import { HOME_HREF } from "@/config/home";
 import { clausesFrom, importsOf, isTest, read, resolveImport, under } from "./support/module-boundary";
 
 // A folder ends in "/".
@@ -17,6 +18,7 @@ const BASE = [
   "src/app/(app)/team/",
   "src/app/(auth)/",
   "src/app/(marketing)/",
+  "src/app/account/",
   "src/app/api/csp-report/",
   "src/app/api/health/",
   "src/app/api/mailbox/",
@@ -38,6 +40,7 @@ const BASE = [
   "src/components/team/",
   "src/components/theme-provider.tsx",
   "src/components/ui/",
+  "src/components/workspaces/",
   "src/db/client.ts",
   "src/db/schema/app-meta.ts",
   "src/db/schema/auth.ts",
@@ -69,8 +72,10 @@ const BASE = [
   "src/lib/password-changed.ts",
   "src/lib/rate-limit-profile.ts",
   "src/lib/save-file.ts",
+  "src/lib/self-request.ts",
   "src/lib/session-renewal.ts",
   "src/lib/shown-workspace.ts",
+  "src/lib/sign-in.ts",
   "src/lib/team-list.ts",
   "src/lib/text.ts",
   "src/lib/theme.ts",
@@ -80,6 +85,7 @@ const BASE = [
   "src/server/account-deletion.ts",
   "src/server/account.ts",
   "src/server/auth-password.ts",
+  "src/server/auth-routes.ts",
   "src/server/auth.ts",
   "src/server/billing/",
   "src/server/context.ts",
@@ -92,6 +98,7 @@ const BASE = [
   "src/server/expiring-store.ts",
   "src/server/export/send-file.ts",
   "src/server/health.ts",
+  "src/server/invites.ts",
   "src/server/last-workspace.ts",
   "src/server/mailer.ts",
   "src/server/members.ts",
@@ -103,9 +110,12 @@ const BASE = [
   "src/server/reserved-email.ts",
   "src/server/roles.ts",
   "src/server/search.ts",
+  "src/server/session-cookie.ts",
   "src/server/sessions.ts",
+  "src/server/sign-in-methods.ts",
   "src/server/signup.ts",
   "src/server/team.ts",
+  "src/server/workspace-deletion.ts",
   "src/server/workspace-purge.ts",
   "src/server/workspaces.ts",
 ];
@@ -116,12 +126,15 @@ const PRODUCT_IN_BASE = [
   "src/app/(app)/settings/actions.ts",
   "src/app/(app)/settings/billing-section.tsx",
   "src/app/(app)/settings/currency-form.tsx",
-  "src/app/(app)/settings/default-rate.tsx",
 ];
 /** What a product writes for the base to import. */
 const FILL_INS = ["src/config/", "src/db/product-columns.ts"];
 /** Every table under one name, the product's too: an import from it counts as one from the file that declares the name. */
 const SCHEMA = "src/db/schema/index.ts";
+/** Who may take all of it as one object (`import * as`), and why. Elsewhere that would reach every product table unseen. */
+const WHOLE_SCHEMA: Record<string, string> = {
+  "src/db/client.ts": "the database client is built from every table, the product's too, so that queries are typed",
+};
 
 const KNOWN: Record<string, string> = {
   "src/app/(app)/layout.tsx -> src/app/(app)/tracker/actions.ts": "part 3, HeaderSlot",
@@ -131,8 +144,6 @@ const KNOWN: Record<string, string> = {
   "src/app/(app)/settings/page.tsx -> src/app/(app)/settings/billing-section.tsx": "part 3, SettingsSlot",
   "src/app/api/health/route.ts -> src/server/tombstone-purge.ts": "part 3, jobs",
   "src/instrumentation-node.ts -> src/server/tombstone-purge.ts": "part 3, jobs",
-  "src/lib/format/formatter.ts -> src/lib/time/index.ts": "part 2, productFormatter",
-  "src/lib/format/preferences.ts -> src/lib/time/index.ts": "part 2, PRODUCT_PREFERENCES",
   "src/server/workspace-purge.ts -> src/db/schema/billable-rates.ts": "part 3, jobs: the product lists its tables to purge",
   "src/server/workspace-purge.ts -> src/db/schema/clients-projects.ts": "part 3, jobs: the product lists its tables to purge",
   "src/server/workspace-purge.ts -> src/db/schema/tags.ts": "part 3, jobs: the product lists its tables to purge",
@@ -154,9 +165,9 @@ const declaredIn = new Map(
     .flatMap((file) => [...read(file).matchAll(/^export (?:const|type|function|interface|enum|class) (\w+)/gm)].map((m): [string, string] => [m[1] ?? "", file])),
 );
 
-/** Where one `… from "@/db/schema"` leads. The whole schema (`* as schema`) is what the database client is built from. */
-function schemaTargets(clause: string): string[] {
-  if (/^(type\s+)?\*\s+as\s+\w+$/.test(clause)) return [];
+/** Where one `import … from "@/db/schema"` or `export … from` leads, in `file`. */
+function schemaTargets(file: string, { keyword, clause }: { keyword: string; clause: string }): string[] {
+  if (keyword === "import" && file in WHOLE_SCHEMA && /^\*\s+as\s+\w+$/.test(clause)) return [];
   const braces = /^(type\s+)?\{([^}]*)\}$/.exec(clause);
   if (!braces) return [SCHEMA];
   const names = (braces[2] ?? "").split(",").map((n) => n.trim().replace(/^type\s+/, "").split(/\s+/)[0] ?? "");
@@ -170,7 +181,7 @@ function linksOf(file: string, code: string, known: ReadonlySet<string> = files)
   const clauses = clausesFrom(code).filter((c) => leadsTo(c.spec) === SCHEMA);
   // A way into the whole schema that names nothing: `import()`, or an import for its effect.
   const unnamed = targets.filter((t) => t === SCHEMA).length > clauses.length;
-  const reached = [...targets.filter((t) => t !== SCHEMA), ...clauses.flatMap((c) => schemaTargets(c.clause)), ...(unnamed ? [SCHEMA] : [])];
+  const reached = [...targets.filter((t) => t !== SCHEMA), ...clauses.flatMap((c) => schemaTargets(file, c)), ...(unnamed ? [SCHEMA] : [])];
   return [...new Set(reached.filter((t) => !isBase(t) && !within(FILL_INS, t)).map((t) => `${file} -> ${t}`))];
 }
 
@@ -205,6 +216,9 @@ describe("the base knows nothing about the product (CLK-471)", () => {
     ["a product table", 'import { timeEntries, user } from "@/db/schema";', "src/db/schema/time-entries.ts"],
     ["a product table passed on", 'export { tags as labels } from "@/db/schema";', "src/db/schema/tags.ts"],
     ["the whole schema passed on", 'export * from "@/db/schema";', "src/db/schema/index.ts"],
+    ["the whole schema under a name", 'import * as schema from "@/db/schema";', "src/db/schema/index.ts"],
+    ["the whole schema under a name, as a type", 'import type * as schema from "@/db/schema";', "src/db/schema/index.ts"],
+    ["the whole schema passed on under a name", 'export * as schema from "@/db/schema";', "src/db/schema/index.ts"],
   ])("reports a planted %s", (_name, code, target) => {
     expect(linksOf("src/server/planted.ts", code)).toEqual([`src/server/planted.ts -> ${target}`]);
   });
@@ -212,13 +226,44 @@ describe("the base knows nothing about the product (CLK-471)", () => {
   it("allows base files, what a product writes for the base, and packages", () => {
     const code = [
       'import { user, workspaces } from "@/db/schema";',
-      'import * as schema from "@/db/schema";',
       'import { PRIMARY_NAV } from "@/config/navigation";',
       'import { userColumns } from "@/db/product-columns";',
       'import { nameContains } from "./search";',
       'import { eq } from "drizzle-orm";',
     ].join("\n");
     expect(linksOf("src/server/planted.ts", code, new Set([...files, "src/db/product-columns.ts"]))).toEqual([]);
+  });
+
+  it("lets the files it names take the whole schema, and none of them pass it on", () => {
+    for (const file of Object.keys(WHOLE_SCHEMA)) {
+      expect(clausesFrom(read(file)).some((c) => c.keyword === "import" && c.clause.startsWith("* as ") && resolveImport(c.spec, file, files) === SCHEMA), `${file} takes no whole schema: delete it from WHOLE_SCHEMA`).toBe(true);
+      expect(linksOf(file, 'export * as schema from "@/db/schema";')).toEqual([`${file} -> ${SCHEMA}`]);
+    }
+  });
+
+  it("writes the home page in no base file: it is HOME_HREF of src/config/home.ts", () => {
+    const written = new RegExp(`["'\`]${HOME_HREF}(?![\\w-])`);
+    expect(base.filter((file) => written.test(read(file)))).toEqual([]);
+  });
+
+  it("keeps src/config/home.ts free of imports, because the proxy loads it", () => {
+    expect(importsOf(read("src/config/home.ts"))).toEqual([]);
+  });
+
+  it("keeps zod out of src/config/preferences.ts and all it loads, because client bundles load it", () => {
+    const packages = new Set<string>();
+    const seen = new Set<string>();
+    const walk = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const spec of importsOf(read(file))) {
+        const target = resolveImport(spec, file, files);
+        if (target) walk(target);
+        else packages.add(spec);
+      }
+    };
+    walk("src/config/preferences.ts");
+    expect([...packages].filter((name) => name === "zod" || name.startsWith("zod/"))).toEqual([]);
   });
 
   it("fails on a KNOWN entry that is gone, and when there is no base file", () => {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   accountDeletedLine,
+  billingLine,
   consoleLine,
   createReportedSet,
   cspViolationKey,
@@ -19,7 +20,10 @@ import {
   secretValues,
   uncaughtLine,
   withIdsTimeout,
+  workspaceDeletedLine,
+  workspaceOverdueLine,
   workspacePurgeLine,
+  workspaceRestoredLine,
 } from "./error-log";
 
 const APP = { version: "abc123", env: "test" };
@@ -436,6 +440,22 @@ describe("purgeLine", () => {
   });
 });
 
+describe("the other lines about a deleted workspace", () => {
+  const workspaceId = "3f0c5f0e-5f0e-4f0e-8f0e-3f0c5f0e5f0e";
+
+  it("a deletion is the workspace's id and the time, nothing else", () => {
+    expect(JSON.parse(workspaceDeletedLine({ workspaceId, now: NOW, app: APP }))).toEqual({ level: "info", evt: "workspace_deleted", time: NOW.toISOString(), workspaceId, app: APP });
+  });
+
+  it("a restore is the same, under its own name", () => {
+    expect(JSON.parse(workspaceRestoredLine({ workspaceId, now: NOW, app: APP }))).toEqual({ level: "info", evt: "workspace_restored", time: NOW.toISOString(), workspaceId, app: APP });
+  });
+
+  it("the alert is an error with how many are late and the one that waits longest", () => {
+    expect(JSON.parse(workspaceOverdueLine({ overdue: 2, workspaceId, now: NOW, app: APP }))).toEqual({ level: "error", evt: "workspace_purge_overdue", time: NOW.toISOString(), overdue: 2, workspaceId, app: APP });
+  });
+});
+
 describe("workspacePurgeLine", () => {
   const purge = { workspaceId: "3f0c5f0e-5f0e-4f0e-8f0e-3f0c5f0e5f0e", deleted: 1200, done: true };
 
@@ -515,6 +535,41 @@ describe("accountDeletedLine", () => {
   it("is the person's id and the time, and nothing else about them", () => {
     const person = { userId: "u1", name: "CANARY", email: "canary@example.test" };
     expect(JSON.parse(accountDeletedLine({ ...person, now: NOW, app: APP }))).toEqual({ level: "info", evt: "account_deleted", time: NOW.toISOString(), userId: "u1", app: APP });
+  });
+});
+
+describe("billingLine", () => {
+  const event = { evt: "billing_synced" as const, provider: "test", eventId: "evt_1", subscriptionId: "sub_1", workspaceId: "3f0c5f0e-5f0e-4f0e-8f0e-3f0c5f0e5f0e", status: "past_due", attempts: 2, ms: 31 };
+
+  it("is ids, counts and our own words", () => {
+    expect(JSON.parse(billingLine({ event, now: NOW, app: APP }))).toEqual({ level: "info", time: NOW.toISOString(), ...event, code: null, step: null, count: null, app: APP });
+  });
+
+  it.each([
+    ["billing_retry", "warn"],
+    ["billing_unsigned", "warn"],
+    ["billing_gave_up", "error"],
+    ["billing_unknown_subscription", "error"],
+    ["billing_unknown_price", "error"],
+    ["billing_failed", "error"],
+  ] as const)("%s is %s", (evt, level) => {
+    expect(JSON.parse(billingLine({ event: { evt }, now: NOW, app: APP }))).toMatchObject({ evt, level, provider: null, eventId: null, workspaceId: null });
+  });
+
+  it("billing_attention has the counts and the age, and no other line has them", () => {
+    const counts = { gaveUpLastDay: 2, unassignedLastDay: 0, oldestDueSeconds: 1_200 };
+    const line = (evt: "billing_attention" | "billing_synced", more = {}) => JSON.parse(billingLine({ event: { evt, ...more }, now: NOW, app: APP }));
+    expect(line("billing_attention", counts)).toMatchObject({ level: "error", ...counts, eventId: null, subscriptionId: null, workspaceId: null });
+    expect(line("billing_attention", { code: "internal" })).toMatchObject({ code: "internal", gaveUpLastDay: null, unassignedLastDay: null, oldestDueSeconds: null });
+    expect(line("billing_synced", counts)).not.toHaveProperty("gaveUpLastDay");
+  });
+
+  it("S27: drops a field that isn't in the list, and a value that is no id or word", () => {
+    const text = "No such customer: x@canary.test";
+    const words = { provider: text, eventId: text, subscriptionId: text, workspaceId: text, status: text, code: text, step: text };
+    const more = { amount: 731_731, customerId: "cus_canary" };
+    const line = billingLine({ event: { evt: "billing_retry", ...words, ...more }, now: NOW, app: APP });
+    expect(line).not.toMatch(/canary|731731/);
   });
 });
 

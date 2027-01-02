@@ -34,6 +34,7 @@ import {
   productionDb,
   withSql,
   envUrl,
+  inNetworkUrl,
   migrationState,
   backfillRerunProblems,
   pendingMigrations,
@@ -43,6 +44,7 @@ import {
   tableCounts,
   testingDbUrlInNetwork,
 } from "./database";
+import { appLoginProblem, createRunRole, runRoleOf } from "../app-role";
 import { migrateDatabase } from "../db";
 import { applyLiveMemory } from "./db-container";
 import { assertDbTarget } from "../../../src/db/target-guard";
@@ -395,7 +397,7 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
             only: process.env.HOURGLASS_DEPLOY_REGRESSION_SPEC || undefined,
           });
           if (r.only) regressionNote = `regression (only ${r.only})`;
-          return regressionLine(r, imageRef(sha));
+          return `${regressionLine(r, imageRef(sha))}, app connected as ${runRoleOf(r.db)}`;
         },
         "irreversible",
       );
@@ -444,8 +446,13 @@ export async function runDeploy(lock: Lock, plan: DeployPlan): Promise<number> {
           if (state.recorded < state.inJournal) throw new Error(`only ${state.recorded} of ${state.inJournal} migrations recorded`);
           const problems = dataLossProblems(restored, await tableCounts(db.url));
           if (problems.length) throw new Error(`migration loses data: ${problems.join("; ")}`);
-          const health = await bootCheck(sha, db.name, testingDbUrlInNetwork(db.name));
+          const login = await createRunRole(db.url, db.name);
+          const health = await bootCheck(sha, db.name, inNetworkUrl(login.url), async () => {
+            const wrong = await appLoginProblem(db.url, login.role);
+            if (wrong) throw new Error(`new image on the copy: ${wrong}`);
+          });
           if (health.db !== "ok" || health.version !== tagOf(sha)) throw new Error(`new image unhealthy on the copy: ${JSON.stringify(health)}`);
+          log(`new image ${imageRef(sha)} healthy on the copy, connected as ${login.role}`);
           const notIdempotent = await backfillRerunProblems(db.url, pending);
           if (notIdempotent.length) throw new Error(notIdempotent.join("; "));
           const oldApp = await rehearseOldApp(prevProd, prod.firstDeploy, db.name, work, prefix, log);
@@ -525,6 +532,8 @@ export async function prepareSmokeTree(sha: string, work: string, name: string):
 /**
  * Expand → migrate → contract, proven: the image production runs now serves the migrated copy and passes its own
  * commit's smoke suite, writes included, before production is touched. Only a declared first deploy has no old app to prove.
+ * It connects as the owner: no image says yet that it was tested with the restricted role, and production serves it as the
+ * owner too, so a refusal here would name a fault production does not have (CLK-104 part b reads a label).
  */
 export async function rehearseOldApp(prevSha: string, firstDeploy: boolean, dbName: string, work: string, echo: string, log: (m: string) => void): Promise<string> {
   if (!prevSha && firstDeploy) return "declared first deploy, so no old app to rehearse";

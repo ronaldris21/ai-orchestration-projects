@@ -14,7 +14,8 @@ const { getDb } = await import("@/db/client");
 const { activeProjectCounts, listClients, pageClients } = await import("@/server/clients");
 const { listTags, pageTags } = await import("@/server/tags");
 const { listProjects } = await import("@/server/projects");
-const { listInvites, listMembers, pageInvites, pageMembers } = await import("@/server/members");
+const { listInvites, pageInvites } = await import("@/server/invites");
+const { listMembers, pageMembers } = await import("@/server/members");
 const { pageProjects, trackedPerProject } = await import("@/server/project-page");
 const { loadPickerCatalog } = await import("@/server/picker-catalog");
 

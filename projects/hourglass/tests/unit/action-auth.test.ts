@@ -18,6 +18,8 @@ const PUBLIC: Record<string, string> = {
 
 /** The checks a POST, PUT, PATCH or DELETE handler goes without: one entry for each. */
 const OPEN_ROUTES: Record<string, string> = {
+  "src/app/api/billing/webhook/[provider]/route.ts:POST:origin": "called by the payment provider, which sends no Origin; the signature is the check (CLK-457)",
+  "src/app/api/billing/webhook/[provider]/route.ts:POST:session": "called by the payment provider, which has no session; the signature is the check (CLK-457)",
   "src/app/api/csp-report/route.ts:POST:origin": "the browser sends CSP reports by itself, not a form or script of ours",
   "src/app/api/csp-report/route.ts:POST:session": "signed-out pages report too; it stores nothing and logs a bounded, rate-limited line (CLK-168)",
 };
@@ -98,7 +100,7 @@ describe("the server action and route walk", { timeout: 120_000 }, () => {
     "src/app/plant/actions.ts": `"use server";
       import { headers } from "next/headers";
       import { getContext as who, getSession } from "@/server/context";
-      import { listInvites } from "@/server/members";
+      import { listInvites } from "@/server/invites";
       import { restoreEntry } from "@/server/time-entries";
       const wrap = <T,>(fn: T) => fn;
       const getContext = async () => ({});

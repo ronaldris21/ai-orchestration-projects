@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import postgres from "postgres";
 import { expect, test } from "./fixtures/csp";
-import { signUp } from "./helpers";
+import { signInNewPerson } from "./helpers";
 import { createMigratedThrowawayDb, type MigratedThrowawayDb } from "../../scripts/lib/db";
 import { CI_E2E_SERVER } from "../../scripts/lib/e2e-server";
 import { type RunningServer, startStandalone } from "../../scripts/lib/server";
@@ -39,7 +39,9 @@ test.describe("errors", () => {
     test.setTimeout(120_000);
     const context = await browser.newContext({ baseURL: server.url, colorScheme: "light" });
     const page = await context.newPage();
-    await signUp(page, { name: "Error Pages", workspace: "Error Pages WS" });
+    const sql = postgres(db.url, { max: 1, onnotice: () => {} });
+    await signInNewPerson(page, sql, { name: "Error Pages", workspace: "Error Pages WS" });
+    await sql.end();
 
     await renameTable("time_entries", "time_entries_gone");
     await page.goto("/tracker");

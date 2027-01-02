@@ -1,4 +1,5 @@
 // One file per owning ticket (docs/schema-contract.md). Add your file and one export line here.
+export * from "../product-columns";
 export * from "./app-meta";
 export * from "./auth";
 export * from "./workspaces";

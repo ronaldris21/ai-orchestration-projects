@@ -105,12 +105,13 @@ const STILL_TO_DO = [
   // Not in a ticket's criteria yet.
   "app/(app)/profile/profile-form.tsx",
   "app/(app)/settings/workspace-name-form.tsx",
-  "app/(app)/settings/default-rate.tsx",
+  "components/rates/rate-editor.tsx",
 ];
 
 const NOTHING_TO_OVERWRITE: Record<string, string> = {
   "app/(auth)/login/login-form.tsx": "no saved value",
   "app/(auth)/signup/signup-form.tsx": "creates",
+  "app/account/delete/delete-account-form.tsx": "a password, never shown",
   "app/invite/[token]/accept-form.tsx": "creates",
   "app/welcome/create-workspace-form.tsx": "creates",
   "app/(app)/profile/password-form.tsx": "a new password, never shown",
@@ -134,6 +135,7 @@ const NOTHING_TO_OVERWRITE: Record<string, string> = {
   "components/dates/typed-dates.tsx": "picks dates to show, saves nothing",
   "components/shell/top-bar-menus.tsx": "buttons",
   "components/ui/search-field.tsx": "a search",
+  "components/ui/typed-confirm-dialog.tsx": "the typed name confirms, it is not saved",
 };
 
 describe("the editors that save on Save or on leaving (CLK-418)", () => {

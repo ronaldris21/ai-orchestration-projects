@@ -1,7 +1,7 @@
 // CLK-13: time entries carry an optional project and any number of tags. The exported functions are called as the app
 // calls them; only getContext() is replaced. @/db/client is replaced by the same Drizzle client with a statement
 // counter, so "one query, no N+1" is measured rather than assumed.
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql as dsql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -93,6 +93,8 @@ async function twoWorkspaces() {
 
 // confirmed: these tests add the same range repeatedly, which createEntry would otherwise ask about (CLK-184).
 const times = { startAt: "2026-12-01T09:00:00Z", endAt: "2026-12-01T10:00:00Z", confirmed: true };
+/** The refusal Postgres gave: its code and the constraint it names. */
+const refusalOf = async (write: PromiseLike<unknown>) => ((await Promise.resolve(write).catch((e: unknown) => e)) as { cause?: { code?: string; constraint_name?: string } } | undefined)?.cause;
 const linksOf = async (entryId: string) => (await db.select().from(timeEntryTags).where(eq(timeEntryTags.timeEntryId, entryId))).map((l) => l.tagId).sort();
 
 describe("workspace isolation of the project and tag references (IDOR)", () => {
@@ -136,8 +138,41 @@ describe("workspace isolation of the project and tag references (IDOR)", () => {
     const { alice, wsA, tagB } = await twoWorkspaces();
     await actAs(alice, wsA);
     const entry = unwrap(await te.createEntry(times));
-    const err = await db.insert(timeEntryTags).values({ timeEntryId: entry.id, tagId: tagB.id, workspaceId: wsA }).catch((e: unknown) => e);
-    expect((err as { cause?: { code?: string; constraint_name?: string } }).cause).toMatchObject({ code: "23503", constraint_name: "time_entry_tags_tag_fk" });
+    expect(await refusalOf(db.insert(timeEntryTags).values({ timeEntryId: entry.id, tagId: tagB.id, workspaceId: wsA }))).toMatchObject({ code: "23503", constraint_name: "time_entry_tags_tag_fk" });
+  });
+
+  // CLK-135: no server code in these. The writes go straight to the tables, as a path that forgot its check would.
+  describe("the database itself, without the server's check", () => {
+    const row = (workspaceId: string, userId: string, projectId: string | null) => ({ workspaceId, userId, projectId, startedAt: new Date(times.startAt), endedAt: new Date(times.endAt), durationSeconds: 3600 });
+    const projectFk = { code: "23503", constraint_name: "time_entries_project_fk" };
+    const entryFk = { code: "23503", constraint_name: "time_entry_tags_entry_fk" };
+
+    it("refuses an entry with another workspace's project, on insert and on update, and keeps the entry as it was", async () => {
+      const { alice, wsA, projA, projB } = await twoWorkspaces();
+      expect(await refusalOf(db.insert(timeEntries).values(row(wsA, alice, projB.id)))).toMatchObject(projectFk);
+      const [entry] = await db.insert(timeEntries).values(row(wsA, alice, projA.id)).returning();
+      expect(await refusalOf(db.update(timeEntries).set({ projectId: projB.id }).where(eq(timeEntries.id, entry!.id)))).toMatchObject(projectFk);
+      expect(await db.select({ workspaceId: timeEntries.workspaceId, projectId: timeEntries.projectId }).from(timeEntries).where(eq(timeEntries.userId, alice))).toEqual([{ workspaceId: wsA, projectId: projA.id }]);
+    });
+
+    it("refuses a tag link of one workspace on another's entry, on insert and on update", async () => {
+      const { alice, bob, wsA, wsB, tagA, tagB } = await twoWorkspaces();
+      const [entryA] = await db.insert(timeEntries).values(row(wsA, alice, null)).returning();
+      const [entryB] = await db.insert(timeEntries).values(row(wsB, bob, null)).returning();
+      // The link's tag and workspace agree, so the tag's own key has nothing to say.
+      expect(await refusalOf(db.insert(timeEntryTags).values({ timeEntryId: entryA!.id, tagId: tagB.id, workspaceId: wsB }))).toMatchObject(entryFk);
+      await db.insert(timeEntryTags).values({ timeEntryId: entryA!.id, tagId: tagA.id, workspaceId: wsA });
+      expect(await refusalOf(db.update(timeEntryTags).set({ timeEntryId: entryB!.id }).where(eq(timeEntryTags.timeEntryId, entryA!.id)))).toMatchObject(entryFk);
+      expect([await linksOf(entryA!.id), await linksOf(entryB!.id)]).toEqual([[tagA.id], []]);
+    });
+
+    it("takes an entry with no project, one with its own workspace's project, and a link inside one workspace", async () => {
+      const { alice, wsA, projA, tagA } = await twoWorkspaces();
+      const made = await db.insert(timeEntries).values([row(wsA, alice, null), row(wsA, alice, projA.id)]).returning();
+      await db.insert(timeEntryTags).values(made.map((e) => ({ timeEntryId: e.id, tagId: tagA.id, workspaceId: wsA })));
+      expect(made.map((e) => e.projectId)).toEqual([null, projA.id]);
+      for (const e of made) expect(await linksOf(e.id)).toEqual([tagA.id]);
+    });
   });
 
   it("an unknown id gets exactly the answer a foreign id gets", async () => {
@@ -330,9 +365,13 @@ describe("listEntries reads everything in one statement", () => {
     const { alice, wsA, projB } = await twoWorkspaces();
     await actAs(alice, wsA);
     const e = unwrap(await te.createEntry(times));
-    await db.update(timeEntries).set({ projectId: projB.id }).where(eq(timeEntries.id, e.id));
+    // The database refuses such a row (CLK-135), so it is written with the foreign keys off: the read checks the workspace itself.
+    await db.transaction(async (tx) => {
+      await tx.execute(dsql`set local session_replication_role = replica`);
+      await tx.update(timeEntries).set({ projectId: projB.id }).where(eq(timeEntries.id, e.id));
+    });
     const [listed] = unwrap(await te.listEntries({ from: "2026-12-01T00:00:00Z", to: "2026-12-02T00:00:00Z" }));
-    expect(listed!.project).toBeNull();
+    expect(listed).toMatchObject({ id: e.id, projectId: projB.id, project: null });
   });
 });
 
@@ -371,9 +410,8 @@ describe("delete, restore and the foreign keys", () => {
     const t = await makeTag(wsA, "inuse");
     await actAs(alice, wsA);
     const e = unwrap(await te.createEntry({ ...times, tagIds: [t.id] }));
-    const err = await db.delete(tags).where(eq(tags.id, t.id)).catch((x: unknown) => x);
     // ON DELETE RESTRICT raises restrict_violation (23001); the 23503 of a missing target is what an insert gets.
-    expect((err as { cause?: { code?: string; constraint_name?: string } }).cause).toMatchObject({ code: "23001", constraint_name: "time_entry_tags_tag_fk" });
+    expect(await refusalOf(db.delete(tags).where(eq(tags.id, t.id)))).toMatchObject({ code: "23001", constraint_name: "time_entry_tags_tag_fk" });
     expect(await linksOf(e.id)).toEqual([t.id]);
   });
 

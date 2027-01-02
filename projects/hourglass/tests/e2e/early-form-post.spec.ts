@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import type { Locator, Page, Request } from "@playwright/test";
 import { PASSWORD_CHANGED_MESSAGE } from "../../src/lib/password-changed";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
-import { logIn, PASSWORD, submitted, uniqueEmail } from "./helpers";
+import { logIn, PASSWORD, signInNewPerson, submitted, uniqueEmail } from "./helpers";
 import { createInvite, invitePerson } from "./team-steps";
 
 const SCRIPTS = /\/_next\/static\/.*\.js/;
@@ -61,6 +61,30 @@ test.describe("signed out, before the scripts load", () => {
     await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
     await expect(page).toHaveURL(/\/login\?next=%2Fteam$/);
     expect(await session(page)).toHaveLength(0);
+  });
+});
+
+test.describe("deleting an account, before the scripts load", () => {
+  test.use(SIGNED_OUT);
+
+  test("a wrong password keeps it and says so, and the right one on the page that answers deletes it", async ({ page, db }) => {
+    const { email } = await signInNewPerson(page, db, { email: uniqueEmail("early-leaving") });
+    const alive = () => db`select 1 from "user" where email = ${email}`;
+    const press = () => postedByTheBrowser(page, page.getByRole("button", { name: "Delete my account" }));
+
+    await openEarly(page, "/account/delete");
+    await page.getByLabel("Your password").fill("wrong-password-1");
+    expect(await press()).toBe(200);
+    await expect(page.getByTestId("form-error")).toHaveText("That password is not correct.");
+    await expect(page.getByText(`You are deleting the account of ${email}.`)).toBeVisible();
+    expect(await alive()).toHaveLength(1);
+
+    await page.getByLabel("Your password").fill(PASSWORD);
+    expect(await press()).toBe(303);
+    await expect(page).toHaveURL(/\/account\/deleted$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Your account is deleted" })).toBeVisible();
+    expect(await session(page)).toHaveLength(0);
+    expect(await alive()).toHaveLength(0);
   });
 });
 
@@ -283,6 +307,8 @@ const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('
 
 /** The hidden fields that name a server action in the form as the server rendered it, which anyone can copy. */
 async function actionFields(form: Locator) {
+  // The page's content can arrive after the page's own "loaded" event, and reading the fields waits for nothing.
+  await expect(form).toBeVisible();
   const fields = await form.locator('input[type="hidden"]').evaluateAll((inputs) => (inputs as HTMLInputElement[]).map((i) => [i.name, i.value] as const));
   expect(fields.some(([name]) => name.startsWith("$ACTION"))).toBe(true);
   return fields;

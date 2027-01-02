@@ -11,20 +11,20 @@ import { PROJECT_ROOT } from "./lib/env";
 import { lastFailedRefusal, runKeepingList } from "./lib/last-failed";
 import { startStandalone } from "./lib/server";
 import { CI_E2E_SERVER } from "./lib/e2e-server";
+import { signUpBudget } from "./lib/signup-budget";
 
 /**
- * Every password account in the throwaway database came from a sign-up in this run (fixtures may seed people; the
- * seed writer's accounts (ids ending in :credential) aren't sign-ups and aren't counted). Specs share accounts through
- * tests/e2e/fixtures/account.ts, so a full run should stay within SIGNUP_BUDGET even against the standard limit.
+ * Every password account in the throwaway database came from a sign-up in this run (fixtures seed people; the accounts the
+ * seed writer or addPerson made (ids ending in :credential) aren't sign-ups and aren't counted). Over the budget fails
+ * the run (lib/signup-budget.ts).
  */
-const SIGNUP_BUDGET = 8;
-async function reportSignUps(url: string) {
+async function withinSignUpBudget(url: string): Promise<boolean> {
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
     const [row] = await sql<{ n: number }[]>`select count(*)::int as n from account where provider_id = 'credential' and id not like ${"%" + CREDENTIAL_ID_SUFFIX}`;
-    const n = row?.n ?? 0;
-    const note = n > SIGNUP_BUDGET ? ` (over the budget of ${SIGNUP_BUDGET}: use the shared account fixture)` : "";
-    console.log(`e2e: ${n} sign-up${n === 1 ? "" : "s"} this run, budget ${SIGNUP_BUDGET}${note}`);
+    const { over, line } = signUpBudget(row?.n ?? 0);
+    (over ? console.error : console.log)(line);
+    return !over;
   } finally {
     await sql.end();
   }
@@ -56,7 +56,7 @@ try {
       });
       return run.status ?? 1;
     });
-    await reportSignUps(db.url);
+    if (!(await withinSignUpBudget(db.url))) code ||= 1;
     const wrongRole = await serverRoleProblem(db.url, server.url, db.appRole);
     if (wrongRole) {
       console.error(`e2e: ${wrongRole}`);

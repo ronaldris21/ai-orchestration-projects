@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import * as schema from "@/db/schema";
 import { startPurger } from "@/instrumentation-node";
 import { PURGE_LOCK_KEY, purgeStatus, startTombstonePurger } from "@/server/tombstone-purge";
-import { LEFT_TO_CASCADE, PURGE_ORDER, WORKSPACE_PURGE_LOCK_KEY, purgeDeleted, purgeOneWorkspace } from "@/server/workspace-purge";
+import { LEFT_TO_CASCADE, PURGE_ORDER, WORKSPACE_PURGE_LOCK_KEY, purgeDeleted, purgeOneWorkspace, workspacePurgeStatus } from "@/server/workspace-purge";
 import { createWorkspace } from "@/server/workspaces";
 import { MIGRATION_LOCK_KEY, type MigratedThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
 
@@ -358,8 +358,13 @@ describe("the job", () => {
   it("goes on with the next due workspace when one fails, and tries the failed one again in the next run", async () => {
     const third = await fullWorkspace("Third Co", await person("Carol"), await person("Dave"));
     const [project] = await db.select().from(projects).where(eq(projects.workspaceId, doomed));
-    // The app refuses such an entry. The database allows it, and it restricts the delete of the project.
-    const [blocker] = await db.insert(timeEntries).values({ workspaceId: third, userId: await person("Erin"), projectId: project!.id, startedAt: START }).returning();
+    // The app and the database refuse such an entry, so it is written with the foreign keys off. The key on project_id alone
+    // restricts the delete of the project. When that key is dropped (CLK-135, contract), this needs another way to fail.
+    const erin = await person("Erin");
+    const [blocker] = await db.transaction(async (tx) => {
+      await tx.execute(dsql`set local session_replication_role = replica`);
+      return tx.insert(timeEntries).values({ workspaceId: third, userId: erin, projectId: project!.id, startedAt: START }).returning();
+    });
     await setDate(doomed, "-1 hour");
     await setDate(other, "-1 minute");
     const before = await digests(doomed, other);
@@ -376,6 +381,40 @@ describe("the job", () => {
     await db.delete(timeEntries).where(eq(timeEntries.id, blocker!.id));
     expect(await run()).toMatchObject([{ level: "info", workspaceId: doomed, done: true }]);
     expect(await rowsOf(doomed)).toEqual(allZero());
+  });
+
+  it("alerts once about a workspace that is hours past its date, also when its rows are cut off by the statement limit", async () => {
+    expect(await run()).toEqual([]);
+    expect(workspacePurgeStatus()).toEqual({ overdue: 0 });
+    // The app's own limit is 15 s. The same cut, sooner.
+    const hurried = postgres(own.url, { max: 2, onnotice: () => {}, connection: { statement_timeout: 200 } });
+    const cut = () => run(drizzle(hurried, { schema }));
+    await sql`create function stall() returns trigger language plpgsql as 'begin perform pg_sleep(30); return old; end'`;
+    await sql`create trigger stall before delete on workspace_members for each row execute function stall()`;
+    try {
+      await setDate(doomed, "-1 hour");
+      expect(await cut()).toMatchObject([{ level: "error", evt: "workspace_purge", workspaceId: doomed, deleted: 0, done: false, error: { pgCode: "57014" } }]);
+      expect(workspacePurgeStatus()).toEqual({ overdue: 0 });
+
+      await setDate(doomed, "-3 hours");
+      const lines = await cut();
+      expect(lines.map((l) => l.evt)).toEqual(["workspace_purge", "workspace_purge_overdue"]);
+      expect(lines[1]).toMatchObject({ level: "error", overdue: 1, workspaceId: doomed });
+      expect(JSON.stringify(lines)).not.toContain("Doomed");
+      expect(workspacePurgeStatus()).toEqual({ overdue: 1 });
+      // Still late a minute later: the failure is logged again, the alert is not.
+      expect((await cut()).map((l) => l.evt)).toEqual(["workspace_purge"]);
+    } finally {
+      await sql`drop function stall() cascade`;
+      await hurried.end();
+    }
+    expect((await run()).map((l) => l.evt)).toEqual(["workspace_purge"]);
+    expect(workspacePurgeStatus()).toEqual({ overdue: 0 });
+  });
+
+  it("says it can't tell when the check itself fails", async () => {
+    await expect(purgeDeleted({ write: () => {}, app, db: {} as typeof db })).resolves.toBeUndefined();
+    expect(workspacePurgeStatus()).toEqual({ overdue: null });
   });
 
   it("never throws, not even when the line can't be written", async () => {

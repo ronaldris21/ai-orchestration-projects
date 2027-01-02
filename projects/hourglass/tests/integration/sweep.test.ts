@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 import { type DbOwner, type ThrowawayDb, createThrowawayDb, sweepOrphanDbs } from "../../scripts/lib/db";
+import { sweepRehearsalDbs } from "../../scripts/lib/deploy/database";
+import { rehearsalDbName } from "../../scripts/lib/deploy/history";
 import { readEnvFile } from "../../scripts/lib/env";
 import { HOST } from "../../scripts/lib/proc";
 
@@ -94,15 +96,45 @@ describe("orphan sweep and run roles (CLK-85)", () => {
     const hex = randomBytes(3).toString("hex");
     const gone = `ci_${Date.now() - 3 * 3600_000}_${hex}`;
     const young = `ci_${Date.now()}_${hex}`;
-    const names = [live.name, gone, young];
+    const sha = "012345678901"; // all digits, so a sweep that reads its age from the commit gets it wrong
+    const goneCopy = rehearsalDbName(sha, Date.now() - 3 * 3600_000);
+    const youngCopy = rehearsalDbName(sha);
+    const names = [live.name, gone, young, goneCopy, youngCopy];
     for (const name of names) await admin.unsafe(`create role "${name}_app" login`);
     try {
       const result = await sweepOrphanDbs({ only: names });
-      expect(result).toMatchObject({ dropped: [], droppedRoles: [`${gone}_app`] });
+      expect(result.dropped).toEqual([]);
+      expect(result.droppedRoles.sort()).toEqual([`${gone}_app`, `${goneCopy}_app`]);
       const kept = await admin<{ rolname: string }[]>`select rolname::text from pg_roles where rolname in ${admin(names.map((n) => `${n}_app`))}`;
-      expect(kept.map((r) => r.rolname).sort()).toEqual([`${live.name}_app`, `${young}_app`].sort());
+      expect(kept.map((r) => r.rolname).sort()).toEqual([`${live.name}_app`, `${young}_app`, `${youngCopy}_app`].sort());
     } finally {
       for (const name of names) await admin.unsafe(`drop role if exists "${name}_app"`);
     }
   });
+});
+
+describe("rehearsal sweep and the copy's login (CLK-104)", () => {
+  it("takes the login of a killed run's copy with it, and no login of a live copy or of anything else", async () => {
+    const [dead, live] = [rehearsalDbName("0123456789ab"), rehearsalDbName("0123456789ab")];
+    const hex = randomBytes(3).toString("hex");
+    // Named nearly like a copy's login: a served app's, and one of a database this code did not make.
+    const others = [`hourglass_app_0123456789ab_${hex}`, `rehearsal_${hex}_app`];
+    const roles = [`${dead}_app`, `${live}_app`, ...others];
+    const record = (pid: number) => JSON.stringify({ owner: "hourglass-throwaway", pid, host: HOST, createdAt: "" } satisfies DbOwner);
+    try {
+      for (const [name, pid] of [[dead, deadPid()], [live, process.pid]] as const) {
+        await admin.unsafe(`create database "${name}"`);
+        await admin.unsafe(`comment on database "${name}" is '${record(pid)}'`);
+      }
+      for (const role of roles) await admin.unsafe(`create role "${role}" login`);
+      const swept = await sweepRehearsalDbs();
+      expect(swept.dropped).toContain(dead);
+      expect(swept.live).toContain(live);
+      const left = await admin<{ rolname: string }[]>`select rolname::text from pg_roles where rolname in ${admin(roles)}`;
+      expect(left.map((r) => r.rolname).sort()).toEqual([`${live}_app`, ...others].sort());
+    } finally {
+      for (const name of [dead, live]) await admin.unsafe(`drop database if exists "${name}" with (force)`);
+      for (const role of roles) await admin.unsafe(`drop role if exists "${role}"`);
+    }
+  }, 225_000);
 });

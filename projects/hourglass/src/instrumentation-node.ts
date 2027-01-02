@@ -1,4 +1,4 @@
-import { createReportedSet, installConsoleWrapper, loggerFailureLine, requestErrorLine, secretValues, uncaughtLine } from "@/lib/error-log";
+import { createReportedSet, installConsoleWrapper, loggerFailureLine, requestErrorLine, secretValues, signInOffLine, uncaughtLine } from "@/lib/error-log";
 import { refusedDigest, WORKSPACE_CHANGED, WORKSPACE_MISSING } from "@/lib/shown-workspace";
 
 // Node runtime only (loaded by instrumentation.ts): process.stderr, process.on and the database lookup don't exist in edge.
@@ -37,8 +37,22 @@ export async function checkMail() {
   (await import("@/server/mailer")).mailer();
 }
 
+/** Throws when nobody could sign in, or a method has half of its settings (CLK-468). One line for each part that is off for want of them. */
+export async function checkSignIn() {
+  const { missingOf, signIn } = await import("@/server/sign-in-methods");
+  for (const [part, state] of Object.entries(signIn())) {
+    const missing = missingOf(state);
+    if (missing.length > 0) write(signInOffLine({ part, missing, now: new Date(), app: app() }));
+  }
+}
+
 export async function startMail() {
   (await import("@/server/mailer")).startMailWorker(write, app());
+}
+
+/** The jobs that handle what the payment provider sent (CLK-457). Nothing starts while billing is off. */
+export async function startBilling() {
+  (await import("@/server/plan")).startBilling(write);
 }
 
 export function exitBoot(): never {
