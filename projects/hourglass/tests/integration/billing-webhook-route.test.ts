@@ -43,6 +43,7 @@ const provider: Provider = {
   priceId: unused,
   priceKey: unused,
   startCheckout: unused,
+  closeCheckout: unused,
   openPortal: unused,
   listSubscriptions: unused,
   setSeats: unused,
