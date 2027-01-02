@@ -39,6 +39,7 @@ const BASE = [
   "src/components/team/",
   "src/components/theme-provider.tsx",
   "src/components/ui/",
+  "src/components/workspaces/",
   "src/db/client.ts",
   "src/db/schema/app-meta.ts",
   "src/db/schema/auth.ts",

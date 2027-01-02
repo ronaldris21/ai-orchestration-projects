@@ -30,6 +30,7 @@ import {
   revokeWorkspaceInvite,
   setMemberRole,
 } from "@/server/team";
+import { restoreWorkspace, type RestoreWorkspaceResult } from "@/server/workspace-deletion";
 
 export type ActionState = { error?: string; ok?: string; inviteToken?: string; joined?: true } | undefined;
 
@@ -39,6 +40,13 @@ export async function switchWorkspace(form: FormData): Promise<void> {
   await switchActiveWorkspace(s, field(form, "workspaceId"));
   revalidatePath("/", "layout");
   redirect(HOME_HREF);
+}
+
+/** The page leaves with a full load after this, as after deleting one. */
+export async function restoreWorkspaceAction(form: FormData): Promise<RestoreWorkspaceResult> {
+  const s = await getSession();
+  if (!s) redirect("/login");
+  return restoreWorkspace(s, field(form, "workspaceId"));
 }
 
 export async function createWorkspaceAction(_prev: ActionState, form: FormData): Promise<ActionState> {

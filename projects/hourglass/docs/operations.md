@@ -514,10 +514,12 @@ deleted people and every workspace with its date; ids only, no names:
     SQL
 
 After it, and before `app-prod` starts: delete each saved person again whose `deleted_at` is null, and give a date again to
-each workspace that had one in the list or is missing from it. There is no script for it yet, so write the statements down
+each workspace that had one in the list or is missing from it. A workspace with a date in the backup and none in the list was
+restored since (CLK-446): take its date away, or the purge removes a workspace that people use. There is no script for it yet, so write the statements down
 and have them reviewed first. A missing workspace can also be one that the accident took: give it a date only
 when you know it was deleted. If the running database can't be read, the `account_deleted`, `workspace_deleted` and
-`workspace_purge` log lines are all there is, and they reach back only to the last release.
+`workspace_purge` log lines are all there is, and they reach back only to the last release. A later `workspace_restored` line
+of the same id means that it stays.
 
 The dump carries the app role's grants, so on a server that has no `hourglass_app` add `--no-privileges`; the next deploy
 grants them again.
@@ -545,6 +547,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"warn","evt":"sign_in_off","time":"…","part":"confirmEmail","missing":["EMAIL_TRANSPORT"],"app":{…}}
 {"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
 {"level":"info","evt":"workspace_deleted","time":"…","workspaceId":"<id>","app":{…}}
+{"level":"info","evt":"workspace_restored","time":"…","workspaceId":"<id>","app":{…}}
 {"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
 {"level":"error","evt":"workspace_purge_overdue","time":"…","overdue":1,"workspaceId":"<id>","app":{…}}
 {"level":"info","evt":"email_sent","time":"…","id":"<id|null>","kind":"reset-password","attempts":1,"code":null,"ms":182,"app":{…}}
@@ -570,6 +573,7 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
   `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
 - `workspace_deleted` (CLK-445): the owner deleted a workspace. Its id and the time, not who or its name. Its data goes 14
   days after this line. After a restore from a backup these lines say what to delete again (see "Restore").
+- `workspace_restored` (CLK-446): the owner restored it before its date. The id and the time, as above.
 - `workspace_purge_overdue` (CLK-445): **the alert**. `overdue` workspaces are still there more than 2 hours after their
   date; `workspaceId` is the one that waits longest. Written when the count changes. See "Workspace purge" below.
 - `email_sent` (info), `email_retry` and `email_limited` (warn), `email_failed` (error) (CLK-452): one line per thing that happened
@@ -672,7 +676,9 @@ Deleting an account sets it too, a minute ahead, for the workspaces that person 
   because somebody is charged until the provider has stopped.
 - **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
   own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.
-- **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
+- **To stop it** for one workspace, its owner restores it on the profile, or on the page to create a workspace (CLK-446).
+  Without an owner (the account was deleted) nobody can, and it goes on its date. By hand: take its date away
+  (`purge_at = null`) before the date passes. What was removed stays
   removed, and its members are the first to go.
 - **If it fails**: the line is an `error` with the workspace's id, the SQLSTATE and the table or constraint, and the next tick
   tries the same workspace again. Workspaces due after it are not held up, unless the failure itself takes the whole 10 s,

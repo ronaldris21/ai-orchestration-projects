@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { DeletedWorkspaces } from "@/components/workspaces/deleted-workspaces";
 import { PASSWORD_CHANGED_COOKIE } from "@/lib/password-changed";
 import { getContext } from "@/server/context";
 import { signIn } from "@/server/sign-in-methods";
+import { listDeletedWorkspaces } from "@/server/workspace-deletion";
 import { DownloadEntries } from "./download-entries";
 import { OtherDevicesForm } from "./other-devices-form";
 import { PasswordForm } from "./password-form";
@@ -22,6 +24,7 @@ export default async function ProfilePage() {
       {signIn().password.on && <PasswordForm changed={changed} />}
       <OtherDevicesForm />
       <DownloadEntries workspace={workspace} />
+      <DeletedWorkspaces workspaces={await listDeletedWorkspaces({ user })} />
     </div>
   );
 }

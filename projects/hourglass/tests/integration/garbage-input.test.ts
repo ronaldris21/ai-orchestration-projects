@@ -288,6 +288,10 @@ describe("team, workspace, profile and auth actions", () => {
     await expectNoServerError((g) => workspaceActions.deleteWorkspaceAction({ workspaceId: g, name }), { answers: ["name", "conflict"] });
   });
 
+  it("restoring a workspace", async () => {
+    await expectNoServerError((g) => account.restoreWorkspaceAction(form({ workspaceId: g })));
+  });
+
   it("workspace and profile", async () => {
     await expectNoServerError((g) => account.createWorkspaceAction(undefined, form({ name: g })), TEXT);
     const profile = { name: "n", timezone: "UTC", ...PREFS };
