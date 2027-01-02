@@ -1,0 +1,2 @@
+ALTER TABLE "time_entries" ADD CONSTRAINT "time_entries_project_fk" FOREIGN KEY ("workspace_id","project_id") REFERENCES "public"."projects"("workspace_id","id") ON DELETE restrict ON UPDATE no action NOT VALID;--> statement-breakpoint
+ALTER TABLE "time_entry_tags" ADD CONSTRAINT "time_entry_tags_entry_fk" FOREIGN KEY ("workspace_id","time_entry_id") REFERENCES "public"."time_entries"("workspace_id","id") ON DELETE cascade ON UPDATE no action NOT VALID;

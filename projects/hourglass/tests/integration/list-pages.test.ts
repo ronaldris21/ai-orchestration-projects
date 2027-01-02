@@ -69,9 +69,9 @@ async function invite(ws: string, email: string, o: Invite): Promise<string> {
 }
 
 /** One entry of `seconds`, or a running timer when null. */
-async function entry(ws: string, userId: string, projectId: string, seconds: number | null) {
+async function entry(ws: string, userId: string, projectId: string, seconds: number | null, on: postgres.Sql | postgres.TransactionSql = sql) {
   const start = new Date("2026-03-01T00:00:00Z");
-  await sql`
+  await on`
     insert into time_entries (workspace_id, user_id, project_id, started_at, ended_at, duration_seconds)
     values (${ws}, ${userId}, ${projectId}, ${start}, ${seconds === null ? null : new Date(start.getTime() + seconds * 1000)}, ${seconds})`;
 }
@@ -356,11 +356,11 @@ describe("workspace isolation", () => {
     await entry(mine, sam, alpha, 100);
     await entry(mine, sam, beta, 50);
     await entry(theirs, stranger, theirAlpha, 999);
-    // Rows the app never writes, to prove that each query checks the workspace itself: their time on my project...
-    await entry(theirs, stranger, beta, 7_000);
-    // ...and, with the foreign keys off, projects that point at the other side's client.
+    // Rows the database refuses, written with the foreign keys off, to prove that each query checks the workspace itself:
+    // their time on my project, and projects that point at the other side's client.
     await sql.begin(async (tx) => {
       await tx`set local session_replication_role = replica`;
+      await entry(theirs, stranger, beta, 7_000, tx);
       await tx`insert into projects (workspace_id, client_id, name, color) values (${theirs}, ${acme}, 'Their stray', '#2563eb')`;
       await tx`insert into projects (workspace_id, client_id, name, color) values (${mine}, ${theirAcme}, 'My stray', '#2563eb')`;
     });

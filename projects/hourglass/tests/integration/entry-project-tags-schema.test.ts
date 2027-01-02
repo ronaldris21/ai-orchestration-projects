@@ -1,5 +1,6 @@
 // CLK-13: the shape migrations 0006-0008 leave behind. Names and options are what the plan's lock analysis relies on:
 // the project FK was added inline (validated without a scan), the tag FK is composite, the report index has INCLUDE.
+// CLK-135 (0020-0023) adds composite keys beside the two one-column ones, which stay until a contract migration.
 import postgres from "postgres";
 import { afterAll, describe, expect, inject, it } from "vitest";
 
@@ -16,8 +17,8 @@ const foreignKey = async (name: string) => {
   return row;
 };
 const index = async (name: string) => {
-  const [row] = await sql<{ def: string; valid: boolean }[]>`
-    select i.indexdef as def, x.indisvalid as valid
+  const [row] = await sql<{ def: string; valid: boolean; unique: boolean }[]>`
+    select i.indexdef as def, x.indisvalid as valid, x.indisunique as unique
     from pg_indexes i join pg_index x on x.indexrelid = to_regclass(format('%I.%I', i.schemaname, i.indexname))
     where i.schemaname = 'public' and i.indexname = ${name}`;
   return row;
@@ -79,5 +80,32 @@ describe("time_entry_tags", () => {
     const idx = await index("time_entry_tags_workspace_tag_idx");
     expect(idx?.def).toBe("CREATE INDEX time_entry_tags_workspace_tag_idx ON public.time_entry_tags USING btree (workspace_id, tag_id)");
     expect(idx?.valid).toBe(true);
+  });
+});
+
+describe("the composite workspace keys (CLK-135)", () => {
+  it.each(["projects", "time_entries"])("%s has a valid unique index on (workspace_id, id), the target of a key", async (table) => {
+    const name = `${table}_workspace_id_id_key`;
+    expect(await index(name)).toEqual({ def: `CREATE UNIQUE INDEX ${name} ON public.${table} USING btree (workspace_id, id)`, valid: true, unique: true });
+  });
+
+  it("an entry's project is in the entry's workspace: RESTRICT like the old key, and validated", async () => {
+    expect(await foreignKey("time_entries_project_fk")).toEqual({
+      name: "time_entries_project_fk",
+      table: "time_entries",
+      type: "r",
+      validated: true,
+      def: "FOREIGN KEY (workspace_id, project_id) REFERENCES projects(workspace_id, id) ON DELETE RESTRICT",
+    });
+  });
+
+  it("a tag link is in its entry's workspace: CASCADE like the old key, and validated", async () => {
+    expect(await foreignKey("time_entry_tags_entry_fk")).toEqual({
+      name: "time_entry_tags_entry_fk",
+      table: "time_entry_tags",
+      type: "c",
+      validated: true,
+      def: "FOREIGN KEY (workspace_id, time_entry_id) REFERENCES time_entries(workspace_id, id) ON DELETE CASCADE",
+    });
   });
 });

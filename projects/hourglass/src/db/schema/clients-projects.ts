@@ -58,6 +58,8 @@ export const projects = pgTable(
       sql`lower(${t.name})`,
     ),
     index("projects_client_idx").on(t.clientId),
+    // Target of time_entries' composite FK: an entry can only point at a project in its own workspace (CLK-135).
+    uniqueIndex("projects_workspace_id_id_key").on(t.workspaceId, t.id).concurrently(),
     check("projects_color_hex", sql`${t.color} ~ '^#[0-9a-f]{6}$'`),
   ],
 );
