@@ -1,7 +1,7 @@
 // CLK-13: time entries carry an optional project and any number of tags. The exported functions are called as the app
 // calls them; only getContext() is replaced. @/db/client is replaced by the same Drizzle client with a statement
 // counter, so "one query, no N+1" is measured rather than assumed.
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql as dsql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -359,6 +359,19 @@ describe("listEntries reads everything in one statement", () => {
     statements.n = 0;
     expect((await te.getRunning())?.tags).toHaveLength(3);
     expect(statements.n).toBe(1);
+  });
+
+  it("an entry whose project is in another workspace (a bad row) never shows that project", async () => {
+    const { alice, wsA, projB } = await twoWorkspaces();
+    await actAs(alice, wsA);
+    const e = unwrap(await te.createEntry(times));
+    // The database refuses such a row (CLK-135), so it is written with the foreign keys off: the read checks the workspace itself.
+    await db.transaction(async (tx) => {
+      await tx.execute(dsql`set local session_replication_role = replica`);
+      await tx.update(timeEntries).set({ projectId: projB.id }).where(eq(timeEntries.id, e.id));
+    });
+    const [listed] = unwrap(await te.listEntries({ from: "2026-12-01T00:00:00Z", to: "2026-12-02T00:00:00Z" }));
+    expect(listed).toMatchObject({ id: e.id, projectId: projB.id, project: null });
   });
 });
 

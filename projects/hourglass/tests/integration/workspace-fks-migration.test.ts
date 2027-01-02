@@ -1,18 +1,20 @@
 // CLK-135: what the composite workspace keys do to a database that already holds a row that breaks the rule. The tests
-// run the committed drizzle/ in three steps, on a database of their own: up to the indexes, the keys, the validation.
+// run the committed drizzle/ in three steps, on a database of their own: up to the indexes, the keys, the validation. The
+// last step ends at 0023, so a later migration changes nothing here.
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, type ThrowawayDb, createThrowawayDb, runMigrations } from "../../scripts/lib/db";
-import { type MigrationFolder, beforeMigration } from "./helpers/migration-fixture";
+import { type MigrationFolder, beforeMigration, throughTag } from "./helpers/migration-fixture";
 
 let own: ThrowawayDb;
 let sql: postgres.Sql;
 const folders: MigrationFolder[] = [];
-const migrateUntil = async (next: RegExp) => {
-  const folder = beforeMigration(MIGRATIONS_DIR, next);
+const migrateWith = (folder: MigrationFolder) => {
   folders.push(folder);
   return runMigrations(own.url, { migrationsFolder: folder.dir });
 };
+const migrateUntil = (next: RegExp) => migrateWith(beforeMigration(MIGRATIONS_DIR, next));
+const validate = () => migrateWith(throughTag(MIGRATIONS_DIR, "0023_validate_workspace_fks"));
 
 const ids = { user: crypto.randomUUID(), wsA: crypto.randomUUID(), wsB: crypto.randomUUID(), projectB: crypto.randomUUID(), tagA: crypto.randomUUID(), tagB: crypto.randomUUID() };
 const addEntry = async (projectId: string | null) =>
@@ -63,16 +65,16 @@ describe("a database that holds a bad entry and a bad link", () => {
     await addLink(good, ids.tagA, ids.wsA);
 
     const held = await rows();
-    await expect(runMigrations(own.url)).rejects.toMatchObject({ code: "23503", constraint_name: "time_entries_project_fk" });
+    await expect(validate()).rejects.toMatchObject({ code: "23503", constraint_name: "time_entries_project_fk" });
     // The entry put right, the link alone stops it too, and the first key's validation is rolled back with it.
     await sql`update time_entries set project_id = null where id = ${badEntry}`;
-    await expect(runMigrations(own.url)).rejects.toMatchObject({ code: "23503", constraint_name: "time_entry_tags_entry_fk" });
+    await expect(validate()).rejects.toMatchObject({ code: "23503", constraint_name: "time_entry_tags_entry_fk" });
     expect(await keys()).toEqual({ time_entries_project_fk: false, time_entry_tags_entry_fk: false });
     expect((await rows()).links).toEqual(held.links);
     expect((await rows()).entries).toEqual(held.entries.map((e) => (e.id === badEntry ? { ...e, project_id: null } : e)));
 
     await sql`delete from time_entry_tags where time_entry_id = ${badEntry}`;
-    expect((await runMigrations(own.url)).applied).toBe(1);
+    expect((await validate()).applied).toBe(1);
     expect(await keys()).toEqual({ time_entries_project_fk: true, time_entry_tags_entry_fk: true });
   });
 });
