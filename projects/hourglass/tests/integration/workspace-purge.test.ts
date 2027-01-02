@@ -357,8 +357,13 @@ describe("the job", () => {
   it("goes on with the next due workspace when one fails, and tries the failed one again in the next run", async () => {
     const third = await fullWorkspace("Third Co", await person("Carol"), await person("Dave"));
     const [project] = await db.select().from(projects).where(eq(projects.workspaceId, doomed));
-    // The app refuses such an entry. The database allows it, and it restricts the delete of the project.
-    const [blocker] = await db.insert(timeEntries).values({ workspaceId: third, userId: await person("Erin"), projectId: project!.id, startedAt: START }).returning();
+    // The app and the database refuse such an entry, so it is written with the foreign keys off. The key on project_id alone
+    // restricts the delete of the project. When that key is dropped (CLK-135, contract), this needs another way to fail.
+    const erin = await person("Erin");
+    const [blocker] = await db.transaction(async (tx) => {
+      await tx.execute(dsql`set local session_replication_role = replica`);
+      return tx.insert(timeEntries).values({ workspaceId: third, userId: erin, projectId: project!.id, startedAt: START }).returning();
+    });
     await setDate(doomed, "-1 hour");
     await setDate(other, "-1 minute");
     const before = await digests(doomed, other);
