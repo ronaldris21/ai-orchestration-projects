@@ -2,7 +2,7 @@
 import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
-import { shownBox, signUp, submitted } from "./helpers";
+import { shownBox, signInNewPerson, submitted } from "./helpers";
 import { ELSEWHERE, secondWorkspace, showsAnother, switchInAnotherTab } from "./workspace-tabs";
 
 const opener = (page: Page) => page.locator("main").getByRole("button", { name: "Delete workspace" });
@@ -16,10 +16,9 @@ test("the owner deletes a workspace by typing its name and lands in their other 
   await db`insert into clients (workspace_id, name) values (${workspace.id}, 'Acme')`;
   const context = await browser.newContext(SIGNED_OUT);
   const member = await context.newPage();
-  const { email } = await signUp(member, { workspace: "Member Solo" });
-  const [person] = await db<{ id: string }[]>`select id from "user" where email = ${email}`;
-  await db`insert into workspace_members (workspace_id, user_id) values (${workspace.id}, ${person!.id})`;
-  await db`update session set active_workspace_id = ${workspace.id} where user_id = ${person!.id}`;
+  const { userId } = await signInNewPerson(member, db, { workspace: "Member Solo" });
+  await db`insert into workspace_members (workspace_id, user_id) values (${workspace.id}, ${userId})`;
+  await db`update session set active_workspace_id = ${workspace.id} where user_id = ${userId}`;
   await member.goto("/tags");
   await expect(member.getByTestId("workspace-name")).toHaveText(workspace.name);
 
