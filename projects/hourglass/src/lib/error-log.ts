@@ -204,6 +204,11 @@ export function workspaceDeletedLine({ workspaceId, now, app }: { workspaceId: s
   return fit({ level: "info", evt: "workspace_deleted", time: now.toISOString(), workspaceId, app });
 }
 
+/** The owner restored it before its date (CLK-446). After a restore from a backup, this says not to delete it again. */
+export function workspaceRestoredLine({ workspaceId, now, app }: { workspaceId: string; now: Date; app: AppInfo }): string {
+  return fit({ level: "info", evt: "workspace_restored", time: now.toISOString(), workspaceId, app });
+}
+
 /** The alert that the purge keeps failing: how many workspaces are hours past their date, and the one that waits longest. */
 export function workspaceOverdueLine({ overdue, workspaceId, now, app }: { overdue: number; workspaceId: string; now: Date; app: AppInfo }): string {
   return fit({ level: "error", evt: "workspace_purge_overdue", time: now.toISOString(), overdue, workspaceId, app });

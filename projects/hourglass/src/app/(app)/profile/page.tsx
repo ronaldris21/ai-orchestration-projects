@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
+import { DeletedWorkspaces } from "@/components/workspaces/deleted-workspaces";
 import { PASSWORD_CHANGED_COOKIE } from "@/lib/password-changed";
 import { cn } from "@/lib/utils";
 import { getContext } from "@/server/context";
 import { signIn } from "@/server/sign-in-methods";
+import { listDeletedWorkspaces } from "@/server/workspace-deletion";
 import { DownloadEntries } from "./download-entries";
 import { OtherDevicesForm } from "./other-devices-form";
 import { PasswordForm } from "./password-form";
@@ -25,6 +27,7 @@ export default async function ProfilePage() {
       {signIn().password.on && <PasswordForm changed={changed} />}
       <OtherDevicesForm />
       <DownloadEntries workspace={workspace} />
+      <DeletedWorkspaces workspaces={await listDeletedWorkspaces({ user })} />
       <section aria-labelledby="delete-account" className="flex flex-col items-start gap-4 rounded-lg border bg-background p-6">
         <h2 id="delete-account" className="text-lg font-semibold">
           Delete your account

@@ -9,6 +9,7 @@ import { HOME_HREF } from "@/config/home";
 import { appBaseUrl, sessionCookiePrefix } from "@/lib/app-origin";
 import { CSP_HEADER, cspMode, newNonce, scriptCsp } from "@/lib/csp";
 import { decideHost } from "@/lib/host-gate";
+import { isSelfRequest, markForSelf, SELF_HEADER } from "@/lib/self-request";
 
 const PUBLIC = [/^\/$/, /^\/login$/, /^\/signup$/, /^\/(privacy|terms)$/, /^\/invite\/[^/]+$/, /^\/account\/deleted$/, /^\/api\/health$/, /^\/api\/mailbox$/, /^\/api\/billing\/webhook\/[a-z]+$/];
 
@@ -19,6 +20,7 @@ function withNonce(request: NextRequest): NextResponse {
   const headers = new Headers(request.headers);
   headers.set("content-security-policy", policy);
   headers.set("x-nonce", nonce);
+  markForSelf(headers, request.method);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set(CSP_HEADER[mode], policy);
   return response;
@@ -26,7 +28,10 @@ function withNonce(request: NextRequest): NextResponse {
 
 function hostResponse(request: NextRequest): NextResponse | null {
   const { pathname, search } = request.nextUrl;
-  const decision = decideHost({ host: request.headers.get("host"), method: request.method, pathname, search }, appBaseUrl(process.env));
+  const { method } = request;
+  const host = request.headers.get("host");
+  const self = isSelfRequest({ host, method, key: request.headers.get(SELF_HEADER) }, process.env.PORT);
+  const decision = decideHost({ host, method, pathname, search, self }, appBaseUrl(process.env));
   if (decision.kind === "pass") return null;
   if (decision.kind === "refuse") {
     return new NextResponse("Misdirected Request", { status: 421, headers: { "content-type": "text/plain", "cache-control": "no-store" } });

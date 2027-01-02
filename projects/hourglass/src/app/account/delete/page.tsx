@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { myDeletionPlan, type OwnedWorkspace } from "@/server/account-deletion";
 import { getSession } from "@/server/context";
+import { listDeletedWorkspaces } from "@/server/workspace-deletion";
 import { DeleteAccountForm } from "./delete-account-form";
 
 export const metadata: Metadata = { title: "Delete your account" };
@@ -54,7 +55,7 @@ function Blocked({ rows }: { rows: OwnedWorkspace[] }) {
 export default async function DeleteAccountPage() {
   const session = await getSession();
   if (!session) redirect(`/login?next=${encodeURIComponent("/account/delete")}`);
-  const { blocking, goes, stays } = await myDeletionPlan(session);
+  const [{ blocking, goes, stays }, deleted] = await Promise.all([myDeletionPlan(session), listDeletedWorkspaces(session)]);
   return (
     <>
       <h1 className="text-xl font-semibold">Delete your account</h1>
@@ -66,6 +67,7 @@ export default async function DeleteAccountPage() {
           <strong>This can’t be undone.</strong> Your name, email, password and settings are deleted at once, and you are signed out everywhere.
         </p>
         <Workspaces id="goes" title="Deleted with everything in them" rows={goes} />
+        <Workspaces id="deleted" title="Already deleted, and can then no longer be restored" rows={deleted} />
         <Workspaces id="stays" title="Your time entries stay with the team in" rows={stays}>
           <p>They are shown as from a deleted person. What you wrote in the descriptions stays too: change it first if you need to.</p>
         </Workspaces>

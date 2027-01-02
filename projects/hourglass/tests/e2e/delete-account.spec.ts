@@ -3,7 +3,7 @@
 import type { Browser, Locator, Page } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
-import { logIn, PASSWORD, signUp, uniqueEmail } from "./helpers";
+import { logIn, PASSWORD, signInNewPerson, uniqueEmail } from "./helpers";
 import { checkContained, checkItems } from "./ui-check/ui-check";
 
 const TITLE = "Delete your account";
@@ -43,11 +43,10 @@ const onlyIn = (db: postgres.Sql, userId: string, workspaceId: string | null) =>
 async function newPerson(browser: Browser, db: postgres.Sql) {
   const context = await browser.newContext(SIGNED_OUT);
   const page = await context.newPage();
-  const { email } = await signUp(page, { email: uniqueEmail("leaving"), workspace: "Solo Studio" });
-  const [me] = await db<{ id: string }[]>`select id from "user" where email = ${email}`;
-  const team = await teamOf(db, me!.id, "Harbor Team");
-  await teamOf(db, me!.id, "Linden Team");
-  return { page, context, email, userId: me!.id, team };
+  const { email, userId } = await signInNewPerson(page, db, { email: uniqueEmail("leaving"), workspace: "Solo Studio" });
+  const team = await teamOf(db, userId, "Harbor Team");
+  await teamOf(db, userId, "Linden Team");
+  return { page, context, email, userId, team };
 }
 
 /** Holds the page's own POSTs until the returned function is called, and counts them. */
@@ -181,7 +180,7 @@ test("a page opened for one account deletes nothing once another is signed in, t
   // The second tab: this browser is now somebody else's.
   await context.clearCookies();
   const tab = await context.newPage();
-  const other = await signUp(tab, { email: uniqueEmail("second"), workspace: "Second Studio" });
+  const other = await signInNewPerson(tab, db, { email: uniqueEmail("second"), workspace: "Second Studio" });
 
   await send(page, PASSWORD);
   await expect(page.getByTestId("form-error")).toHaveText(OUTDATED);
@@ -209,6 +208,16 @@ test("a workspace made after the page opened is listed first, and goes only with
   await send(page, PASSWORD);
   await expect(page).toHaveURL(/\/account\/deleted$/);
   expect(await db`select 1 from workspaces where id = ${late!.id} and purge_at is not null`).toHaveLength(1);
+  await context.close();
+});
+
+test("a workspace they deleted before is named as one that nobody can restore then", async ({ browser, db }) => {
+  const { page, context, userId } = await newPerson(browser, db);
+  const [gone] = await db<{ id: string }[]>`insert into workspaces (name, purge_at) values ('Old Studio', now() + interval '10 days') returning id`;
+  await db`insert into workspace_members (workspace_id, user_id, role) values (${gone!.id}, ${userId}, 'owner')`;
+  await open(page);
+  await expect(page.getByRole("region", { name: "Already deleted, and can then no longer be restored" }).getByRole("listitem")).toHaveText(["Old Studio"]);
+  await expect(goes(page)).toHaveText(["Solo Studio"]);
   await context.close();
 });
 

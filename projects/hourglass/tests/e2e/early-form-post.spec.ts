@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import type { Locator, Page, Request } from "@playwright/test";
 import { PASSWORD_CHANGED_MESSAGE } from "../../src/lib/password-changed";
 import { expect, SIGNED_OUT, test } from "./fixtures/account";
-import { logIn, PASSWORD, signUp, submitted, uniqueEmail } from "./helpers";
+import { logIn, PASSWORD, signInNewPerson, submitted, uniqueEmail } from "./helpers";
 import { createInvite, invitePerson } from "./team-steps";
 
 const SCRIPTS = /\/_next\/static\/.*\.js/;
@@ -68,7 +68,7 @@ test.describe("deleting an account, before the scripts load", () => {
   test.use(SIGNED_OUT);
 
   test("a wrong password keeps it and says so, and the right one on the page that answers deletes it", async ({ page, db }) => {
-    const { email } = await signUp(page, { email: uniqueEmail("early-leaving") });
+    const { email } = await signInNewPerson(page, db, { email: uniqueEmail("early-leaving") });
     const alive = () => db`select 1 from "user" where email = ${email}`;
     const press = () => postedByTheBrowser(page, page.getByRole("button", { name: "Delete my account" }));
 

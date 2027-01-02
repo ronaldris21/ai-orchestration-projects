@@ -67,7 +67,7 @@ const KEPT: LegalRow[] = [
     // Workspaces: src/server/workspace-deletion.ts, src/server/account-deletion.ts, src/server/workspace-purge.ts.
     what: "What you record: workspace names, time entries and their descriptions, projects, clients, tags, billing rates and currency",
     why: "This is the service",
-    kept: "Until someone deletes it. Tags, clients with projects, and projects with time on them can be archived but not deleted. A rate that is replaced or removed, and each change of currency, stays as history. The owner of a workspace can delete it: nobody can open it from then on, and everything in it is removed 14 days later. Deleting your account deletes the workspaces that only you are in, without that wait. In other people's workspaces your time entries and their descriptions stay.",
+    kept: "Until someone deletes it. Tags, clients with projects, and projects with time on them can be archived but not deleted. A rate that is replaced or removed, and each change of currency, stays as history. The owner of a workspace can delete it. Nobody can open it then, and everything in it is removed 14 days later, unless the owner restores it before that. Deleting your account deletes the workspaces that only you are in, without that wait, and one you deleted before can no longer be restored. In other people's workspaces your time entries and their descriptions stay.",
   },
   {
     // UNDO_TOAST_MS: src/components/tracker/entry-toasts.tsx; UNDO_WINDOW_SECONDS: src/server/time-entries.ts;

@@ -3,7 +3,7 @@ import { decideHost, type HostDecision } from "./host-gate";
 
 const NAMED = new URL("http://hourglass.localhost:3200");
 const LOOP = new URL("http://localhost:3100");
-const req = (host: string | null, over: Partial<{ method: string; pathname: string; search: string }> = {}) => ({ host, method: "GET", pathname: "/tracker", search: "", ...over });
+const req = (host: string | null, over: Partial<{ method: string; pathname: string; search: string; self: boolean }> = {}) => ({ host, method: "GET", pathname: "/tracker", search: "", self: false, ...over });
 const LEGACY = ["hourglass.session_token", "hourglass.session_data", "hourglass.dont_remember"];
 
 describe("decideHost with a named base (production)", () => {
@@ -86,5 +86,19 @@ describe("decideHost without a configured base", () => {
   it("refuses everything except health", () => {
     expect(decideHost(req("localhost:3000"), null)).toEqual({ kind: "refuse" });
     expect(decideHost(req("evil.example", { pathname: "/api/health" }), null)).toEqual({ kind: "pass" });
+  });
+});
+
+describe("decideHost and the server's own request", () => {
+  it.each([
+    ["a named base", NAMED],
+    ["a loopback base on another port", LOOP],
+  ])("passes it with %s, where the same request from outside does not", (_name, base) => {
+    for (const method of ["GET", "HEAD", "POST"]) {
+      for (const host of ["localhost:3000", "127.0.0.1:3000", "[::1]:3000"]) {
+        expect(decideHost(req(host, { method, self: true }), base)).toEqual({ kind: "pass" });
+        expect(decideHost(req(host, { method }), base)).not.toEqual({ kind: "pass" });
+      }
+    }
   });
 });

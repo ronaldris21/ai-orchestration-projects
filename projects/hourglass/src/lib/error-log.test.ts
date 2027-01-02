@@ -23,6 +23,7 @@ import {
   workspaceDeletedLine,
   workspaceOverdueLine,
   workspacePurgeLine,
+  workspaceRestoredLine,
 } from "./error-log";
 
 const APP = { version: "abc123", env: "test" };
@@ -444,6 +445,10 @@ describe("the other lines about a deleted workspace", () => {
 
   it("a deletion is the workspace's id and the time, nothing else", () => {
     expect(JSON.parse(workspaceDeletedLine({ workspaceId, now: NOW, app: APP }))).toEqual({ level: "info", evt: "workspace_deleted", time: NOW.toISOString(), workspaceId, app: APP });
+  });
+
+  it("a restore is the same, under its own name", () => {
+    expect(JSON.parse(workspaceRestoredLine({ workspaceId, now: NOW, app: APP }))).toEqual({ level: "info", evt: "workspace_restored", time: NOW.toISOString(), workspaceId, app: APP });
   });
 
   it("the alert is an error with how many are late and the one that waits longest", () => {
