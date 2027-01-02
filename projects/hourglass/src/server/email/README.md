@@ -10,7 +10,7 @@ Builds a message, keeps it encrypted in the database until it is sent, and sends
 | `seal.ts` | `emailKeys`: encrypts a waiting message, and turns an address into a key for counting |
 | `sender.ts` | `Sender`: what a transport has to be |
 | `mailbox.ts` | `mailboxSender` and `readMailbox`: keeps messages in memory instead of sending them, for development and tests |
-| `outbox.ts` | `queueEmail`: writes a message into the caller's transaction, within the limits. The only file that touches the table |
+| `outbox.ts` | `queueEmail`: writes a message into the caller's transaction, within the limits. `dropWaiting`: deletes what waits for an address. The only file that touches the table |
 | `worker.ts` | `startEmailWorker`: sends what is due, tries again, gives up at the expiry date. `emailStatus` says how it goes |
 | `index.ts` | what the app may import |
 

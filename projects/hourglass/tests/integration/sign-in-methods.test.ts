@@ -1,6 +1,6 @@
 // A method that is off is refused by the server, whichever way it is asked for (CLK-468). Each refusal is compared with
 // every table as it was: no session, no account, no message. On a database of its own, because it reads all of them.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SignInConfig } from "@/config/sign-in";
@@ -24,6 +24,8 @@ vi.mock("next/headers", () => ({
 
 const OFF = { body: { code: "SIGN_IN_METHOD_OFF" } };
 const RESET_TOKEN = "a-reset-token-that-is-still-good";
+/** As src/server/links.ts writes one. */
+const LINK_TOKEN = "k".repeat(43);
 const NEXT = "a brand new password";
 
 let db: AccountDb;
@@ -48,6 +50,8 @@ beforeAll(async () => {
   ada = await signUp(db, "Ada Long");
   device = await signIn(ada);
   // What better-auth's own reset would accept.
+  const link = `link:reset-password:${createHash("sha256").update(LINK_TOKEN).digest("hex")}`;
+  await db.sql`insert into verification (id, identifier, value, expires_at) values (${randomUUID()}, ${link}, ${ada.id}, now() + interval '1 hour')`;
   await db.sql`insert into verification (id, identifier, value, expires_at) values (${randomUUID()}, ${`reset-password:${RESET_TOKEN}`}, ${ada.id}, now() + interval '1 hour')`;
 });
 
@@ -85,6 +89,7 @@ const passwordCalls: [name: string, input: () => object][] = [
   ["setPassword", () => ({ body: { newPassword: NEXT } })],
   ["requestPasswordReset", () => ({ body: { email: ada.email } })],
   ["requestPasswordResetCallback", () => ({ params: { token: RESET_TOKEN }, query: { callbackURL: "/login" } })],
+  ["replaceForgottenPassword", () => ({ body: { token: LINK_TOKEN, newPassword: NEXT } })],
   ["resetPassword", () => ({ body: { token: RESET_TOKEN, newPassword: NEXT } })],
 ];
 
@@ -132,6 +137,17 @@ describe("a product without the password", () => {
     expect(counted).not.toHaveBeenCalled();
   });
 
+  it("no password is reset, with email switched on too", async () => {
+    vi.stubEnv("EMAIL_TRANSPORT", "mailbox");
+    try {
+      const { requestPasswordReset, resetPasswordWithLink } = await import("@/server/password-reset");
+      expect(await unchanged(() => requestPasswordReset(ada.email, null))).toEqual({ ok: false, reason: "off" });
+      expect(await unchanged(() => resetPasswordWithLink(LINK_TOKEN, NEXT))).toBe("not-available");
+    } finally {
+      vi.stubEnv("EMAIL_TRANSPORT", "");
+    }
+  });
+
   it("the pages show no password field", async () => {
     for (const load of [() => import("@/app/(auth)/login/page"), () => import("@/app/(auth)/signup/page")]) {
       const Page = (await load()).default;
@@ -174,6 +190,12 @@ describe("this product: the password alone", () => {
     const Page = (await import("@/app/(auth)/login/page")).default;
     expect(renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }))).toContain('type="password"');
     expect(await app.api.signInEmail!({ body: { email: ada.email, password: PASSWORD } })).toMatchObject({ user: { id: ada.id } });
+  });
+
+  it("a forgotten password is reset with a link", async () => {
+    const { resetPasswordWithLink } = await import("@/server/password-reset");
+    expect(await resetPasswordWithLink(LINK_TOKEN, NEXT)).toBe("changed");
+    expect(await app.api.signInEmail!({ body: { email: ada.email, password: NEXT } })).toMatchObject({ user: { id: ada.id } });
   });
 
   it("a flag never makes an address count as confirmed", async () => {
