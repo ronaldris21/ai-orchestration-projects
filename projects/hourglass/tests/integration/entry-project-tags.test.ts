@@ -397,9 +397,8 @@ describe("delete, restore and the foreign keys", () => {
     const t = await makeTag(wsA, "inuse");
     await actAs(alice, wsA);
     const e = unwrap(await te.createEntry({ ...times, tagIds: [t.id] }));
-    const err = await db.delete(tags).where(eq(tags.id, t.id)).catch((x: unknown) => x);
     // ON DELETE RESTRICT raises restrict_violation (23001); the 23503 of a missing target is what an insert gets.
-    expect((err as { cause?: { code?: string; constraint_name?: string } }).cause).toMatchObject({ code: "23001", constraint_name: "time_entry_tags_tag_fk" });
+    expect(await refusalOf(db.delete(tags).where(eq(tags.id, t.id)))).toMatchObject({ code: "23001", constraint_name: "time_entry_tags_tag_fk" });
     expect(await linksOf(e.id)).toEqual([t.id]);
   });
 
