@@ -106,9 +106,17 @@ describe("asking for a link", () => {
     expect([link.origin, link.pathname, [...link.searchParams.keys()]]).toEqual(["http://localhost:3397", "/reset-password", ["token"]]);
     expect(link.searchParams.get("token")).toMatch(/^[\w-]{43}$/);
     expect(`${mail!.subject} ${mail!.text}`).not.toContain(ada.name);
-    const [row] = await db.select().from(verification).where(eq(verification.value, ada.id));
-    expect(row!.expiresAt).toEqual(mail!.expiresAt);
-    expect(Math.abs(row!.expiresAt.getTime() - Date.now() - 30 * 60_000)).toBeLessThan(60_000);
+    const [{ seconds }] = await sql<[{ seconds: number }]>`select extract(epoch from expires_at - created_at)::float as seconds from verification where value = ${ada.id}`;
+    expect(seconds).toBe(30 * 60);
+  });
+
+  it("works while the database's clock is behind the app's, as after the host slept", async () => {
+    const ada = await signUp(own, "Ada Asleep");
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => real() + 60 * 60_000);
+    expect(await requestPasswordReset(ada.email, null)).toEqual(SENT);
+    vi.restoreAllMocks();
+    expect(await mailTo(ada.email)).toHaveLength(1);
   });
 
   it("no row holds the token", async () => {

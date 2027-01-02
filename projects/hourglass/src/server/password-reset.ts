@@ -9,7 +9,7 @@ import { PASSWORD_MAX } from "@/lib/login-input";
 import { resetPasswordEmail } from "./account-emails";
 import { getAuth } from "./auth";
 import { NEW_PASSWORD_MIN } from "./auth-password";
-import { isLinkToken, issueLink } from "./links";
+import { isLinkToken, issueLink, LINK_TTL_MS } from "./links";
 import { mailer } from "./mailer";
 import { checkLinkRequest } from "./rate-limit";
 import { isReservedTestEmail } from "./reserved-email";
@@ -31,9 +31,10 @@ async function sendLink(email: string): Promise<void> {
   if (!person) return;
   await getDb().transaction(async (tx) => {
     if (!(await holdAccount(tx, person.id))) return;
-    const { token, expiresAt } = await issueLink(tx, "reset-password", person.id);
+    const { token } = await issueLink(tx, "reset-password", person.id);
     const url = new URL(PAGE, appBaseUrl(process.env)!);
     url.searchParams.set("token", token);
+    const expiresAt = new Date(Date.now() + LINK_TTL_MS["reset-password"]);
     await mail.queue(tx, { kind: "reset-password", to: email, content: resetPasswordEmail(url.href), expiresAt });
   });
 }

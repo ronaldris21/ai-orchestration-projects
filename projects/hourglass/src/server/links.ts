@@ -33,17 +33,15 @@ async function clearExpired(tx: Executor): Promise<void> {
 
 /**
  * Makes a link for a person whose account the caller holds (`holdAccount`), and leaves their other links as they are:
- * otherwise a stranger who keeps asking could keep ending the owner's.
+ * otherwise a stranger who keeps asking could keep ending the owner's. Only the database's clock decides when a link
+ * ends. An email about it takes its own date from LINK_TTL_MS: the outbox checks that one against the app's clock.
  */
-export async function issueLink(tx: Executor, purpose: LinkPurpose, userId: string): Promise<{ token: string; expiresAt: Date }> {
+export async function issueLink(tx: Executor, purpose: LinkPurpose, userId: string): Promise<{ token: string }> {
   await clearExpired(tx);
   const token = randomBytes(TOKEN_BYTES).toString("base64url");
   const expiresAt = sql`now() + ${`${LINK_TTL_MS[purpose]} milliseconds`}::interval`;
-  const [row] = await tx
-    .insert(verification)
-    .values({ id: randomUUID(), identifier: identifierOf(purpose, token), value: userId, expiresAt })
-    .returning({ expiresAt: verification.expiresAt });
-  return { token, expiresAt: row!.expiresAt };
+  await tx.insert(verification).values({ id: randomUUID(), identifier: identifierOf(purpose, token), value: userId, expiresAt });
+  return { token };
 }
 
 /** Looks, and spends nothing: mail scanners open links too. Null for a token that is malformed, unknown, used or expired. */
