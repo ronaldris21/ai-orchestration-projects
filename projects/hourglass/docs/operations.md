@@ -227,6 +227,11 @@ previews, other projects) and any of them could overwrite it. Production now has
   `GET`/`HEAD /api/health` passes under any `Host`: it is cookie-less and read-only, and container health checks and
   probes reach the app as `127.0.0.1:3000` or `<container>:3000`. A reverse proxy in front must pass the browser's `Host`
   (`proxy_set_header Host $http_host;`) and the app URL must stay the name.
+- **The server's own requests** (`src/lib/self-request.ts`). When a server action redirects, Next fetches the target page
+  from the address it listens on and sends it with the answer, so the browser keeps its document and the keyboard focus.
+  In a container that address is not the configured host, so the server recognises its own request and the host gate lets
+  it pass; the login check and the page's own checks still run. It needs no setting, and works within one process: with
+  several behind one port a redirect can load the page anew. `tests/e2e/self-request.spec.ts` runs the app that way in CI.
 - **Cookie names.** Each environment's session cookie is `hourglass-<APP_ENV>.session_token` (`sessionCookiePrefix` in
   `src/lib/app-origin.ts`, shared by the proxy and better-auth), so a login on dev or testing never replaces another
   environment's cookie.

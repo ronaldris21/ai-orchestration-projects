@@ -71,6 +71,7 @@ const BASE = [
   "src/lib/password-changed.ts",
   "src/lib/rate-limit-profile.ts",
   "src/lib/save-file.ts",
+  "src/lib/self-request.ts",
   "src/lib/session-renewal.ts",
   "src/lib/shown-workspace.ts",
   "src/lib/sign-in.ts",
