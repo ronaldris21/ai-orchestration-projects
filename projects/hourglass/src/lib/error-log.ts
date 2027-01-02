@@ -136,6 +136,11 @@ export function uncaughtLine(err: unknown, now: Date, app: AppInfo): string {
   return fit({ level: "error", evt: "uncaught", time: now.toISOString(), error: sanitizeError(err), app });
 }
 
+/** A part of signing in that the product has and this environment has no settings for (CLK-468). Names of settings, never a value. */
+export function signInOffLine({ part, missing, now, app }: { part: string; missing: readonly string[]; now: Date; app: AppInfo }): string {
+  return fit({ level: "warn", evt: "sign_in_off", time: now.toISOString(), part: matching(part, TOKEN), missing: missing.filter((name) => matching(name, TOKEN)), app });
+}
+
 export type PurgeLineInput = {
   outcome: { deleted: number; batches: number; more: boolean; skipped: "busy" | null } | null;
   err: unknown;
@@ -192,6 +197,21 @@ export function workspacePurgeLine({ purge, err, ms, now, app }: WorkspacePurgeL
     error: err === null ? null : sanitizeError(err),
     app,
   });
+}
+
+/** The owner deleted a workspace (CLK-445): its id, and nothing about who or what. */
+export function workspaceDeletedLine({ workspaceId, now, app }: { workspaceId: string; now: Date; app: AppInfo }): string {
+  return fit({ level: "info", evt: "workspace_deleted", time: now.toISOString(), workspaceId, app });
+}
+
+/** The owner restored it before its date (CLK-446). After a restore from a backup, this says not to delete it again. */
+export function workspaceRestoredLine({ workspaceId, now, app }: { workspaceId: string; now: Date; app: AppInfo }): string {
+  return fit({ level: "info", evt: "workspace_restored", time: now.toISOString(), workspaceId, app });
+}
+
+/** The alert that the purge keeps failing: how many workspaces are hours past their date, and the one that waits longest. */
+export function workspaceOverdueLine({ overdue, workspaceId, now, app }: { overdue: number; workspaceId: string; now: Date; app: AppInfo }): string {
+  return fit({ level: "error", evt: "workspace_purge_overdue", time: now.toISOString(), overdue, workspaceId, app });
 }
 
 const EMAIL_LEVEL = { email_sent: "info", email_retry: "warn", email_limited: "warn", email_failed: "error" } as const;

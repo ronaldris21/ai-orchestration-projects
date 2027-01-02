@@ -7,7 +7,7 @@ import type { LegalRow, LegalSection, SiteLink } from "@/components/marketing/ty
 /** What only the owner can decide. Null shows "Not set yet": never fill one in with a guess. */
 export const LEGAL: { draft: boolean; updated: string; operator: string | null; contact: string | null; country: string | null; hosting: string | null; law: string | null } = {
   draft: true,
-  updated: "December 31, 2026",
+  updated: "January 1, 2027",
   operator: null,
   contact: null,
   country: null,
@@ -63,9 +63,10 @@ const KEPT: LegalRow[] = [
   {
     // src/db/schema/time-entries.ts, clients-projects.ts, tags.ts, billable-rates.ts, currency-changes.ts.
     // Only archived: src/server/tags.ts, src/server/clients.ts, src/server/projects.ts. History: src/server/rates.ts.
+    // A deleted workspace: src/server/workspace-deletion.ts, src/server/workspace-purge.ts.
     what: "What you record: workspace names, time entries and their descriptions, projects, clients, tags, billing rates and currency",
     why: "This is the service",
-    kept: "Until someone deletes it. Tags, clients with projects, and projects with time on them can be archived but not deleted. A rate that is replaced or removed, and each change of currency, stays as history. A workspace can't be deleted in the app yet.",
+    kept: "Until someone deletes it. Tags, clients with projects, and projects with time on them can be archived but not deleted. A rate that is replaced or removed, and each change of currency, stays as history. The owner of a workspace can delete it. Nobody can open it then, and everything in it is removed 14 days later, unless the owner restores it before that.",
   },
   {
     // UNDO_TOAST_MS: src/components/tracker/entry-toasts.tsx; UNDO_WINDOW_SECONDS: src/server/time-entries.ts;

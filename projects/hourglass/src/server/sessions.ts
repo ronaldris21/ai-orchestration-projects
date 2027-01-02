@@ -6,9 +6,10 @@ import { getAuth } from "./auth";
 import { NEW_PASSWORD_MIN, type ReplaceOutcome } from "./auth-password";
 import type { Session } from "./context";
 import { checkLogin, type LoginGuard } from "./rate-limit";
+import { signIn } from "./sign-in-methods";
 
 export type PasswordChangeInput = { currentPassword: string; newPassword: string; confirmPassword: string };
-export type PasswordChangeError = "invalid-current" | "invalid-new" | "mismatch" | "same" | "wrong-current";
+export type PasswordChangeError = "invalid-current" | "invalid-new" | "mismatch" | "same" | "wrong-current" | "not-available";
 export type PasswordChangeResult = { ok: true } | { ok: false; error: PasswordChangeError | "session-ended" } | { ok: false; retryAfter: number };
 export type PasswordChangeDeps = { headers: Headers; ip: string | null; guard?: LoginGuard; now?: number };
 
@@ -36,6 +37,7 @@ async function replacePassword({ currentPassword, newPassword }: PasswordChangeI
  * "session-ended": the password or the caller's session changed meanwhile. Nothing was written, and only a wrong current password counts as a failed attempt.
  */
 export async function changeMyPassword(s: Session, input: PasswordChangeInput, deps: PasswordChangeDeps): Promise<PasswordChangeResult> {
+  if (!signIn().password.on) return { ok: false, error: "not-available" };
   const error = shapeError(input);
   if (error) return { ok: false, error };
   let superseded = false;

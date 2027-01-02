@@ -10,6 +10,7 @@ import { STOP_MAX_AGE_MS } from "@/lib/stop-intent";
 import { RETENTION_BOUND_MS } from "@/lib/tombstone-retention";
 import { INVITE_TTL_MS } from "@/server/members";
 import { UNDO_WINDOW_SECONDS } from "@/server/time-entries";
+import { WORKSPACE_GRACE_DAYS } from "@/server/workspace-deletion";
 import { backupsToPrune } from "../../scripts/lib/deploy/history";
 import { MAIN_COMPOSE, loadInfra, servicesOf } from "./helpers/compose-yaml";
 
@@ -80,6 +81,8 @@ describe("the numbers in the text are the numbers in the code", () => {
     ["deleted entry kept", `kept for ${UNDO_WINDOW_SECONDS} seconds`],
     ["purge of a deleted entry", `within ${RETENTION_BOUND_MS / 60_000} minutes`],
     ["invite life", `${INVITE_TTL_MS / 86_400_000} days`],
+    ["deleted workspace kept", `is removed ${WORKSPACE_GRACE_DAYS} days later`],
+    ["deleted workspace restored", "days later, unless the owner restores it before that"],
     ["stop cookie", `At most ${STOP_MAX_AGE_MS / 60_000} minutes`],
     ["last-workspace cookie life", "400 days after it was last set"],
     ["last-workspace cookie holds", "your user id and that workspace's id, for up to five people who use this browser"],

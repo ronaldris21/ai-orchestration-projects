@@ -24,9 +24,16 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
     <SummaryUpdatingProvider>
       <WeeklyNav served={params}>
         <div className="flex flex-col gap-3">
-          <WeeklyControls options={options} today={localDate(new Date(), fmt.timeZone)} action={<ExportLink report="weekly" query={serializeWeeklyParams(params)} workspaceId={ctx.workspace.id} />} />
+          <WeeklyControls options={options} today={localDate(new Date(), fmt.timeZone)} />
           <SummaryResults>
-            <WeeklyGrid report={report} group={params.group} filtered={isFiltered(params.filters)} fmt={fmt} grouping={<WeeklyGrouping canListTeam={options.team !== null} />} />
+            <WeeklyGrid
+              report={report}
+              group={params.group}
+              filtered={isFiltered(params.filters)}
+              fmt={fmt}
+              grouping={<WeeklyGrouping canListTeam={options.team !== null} />}
+              action={<ExportLink report="weekly" query={serializeWeeklyParams(params)} workspaceId={ctx.workspace.id} count={report.rows.length} />}
+            />
           </SummaryResults>
           <p className="text-xs text-muted-foreground">A running timer isn&apos;t included until you stop it.</p>
         </div>

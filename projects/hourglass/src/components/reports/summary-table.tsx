@@ -20,6 +20,8 @@ type Props = {
   filtered: boolean;
   /** The grouping selects, which stay when there is nothing to group. */
   grouping: React.ReactNode;
+  /** The export, in the table's header. With nothing to group there is no table and nothing to export. */
+  action: React.ReactNode;
 };
 
 /** In a narrower table, a phone's or beside the donut on a small laptop, these numbers stand under the duration. */
@@ -27,7 +29,7 @@ const WIDE_ONLY = "hidden @[44rem]:table-cell";
 const NARROW_ONLY = "block text-xs font-normal text-muted-foreground @[44rem]:hidden";
 const NUMBER_HEAD = "px-3 text-right whitespace-nowrap sm:px-4";
 
-export function SummaryTable({ report, groupLabel, subLabel, filtered, grouping }: Props) {
+export function SummaryTable({ report, groupLabel, subLabel, filtered, grouping, action }: Props) {
   const currency = report.amounts?.currency;
   if (report.groups.length === 0) {
     return (
@@ -49,7 +51,10 @@ export function SummaryTable({ report, groupLabel, subLabel, filtered, grouping 
   }
   return (
     <div data-testid="summary-table" className="@container overflow-hidden rounded-lg border bg-card shadow-xs">
-      <div className="border-b px-3 py-2 sm:px-4">{grouping}</div>
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b px-3 py-2 sm:px-4">
+        <div className="min-w-0 flex-1">{grouping}</div>
+        {action}
+      </div>
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -113,7 +118,7 @@ function GroupRows({ group, totalSeconds, currency }: { group: SummaryGroup; tot
               <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
                 <Name child={child} />
               </span>
-              {child.folded !== undefined && <span className="block text-xs whitespace-normal text-muted-foreground">Export CSV lists every description.</span>}
+              {child.folded !== undefined && <span className="block text-xs whitespace-normal text-muted-foreground">The export lists every description.</span>}
             </TableCell>
             <Numbers row={child} totalSeconds={totalSeconds} currency={currency} className="text-muted-foreground" />
           </TableRow>

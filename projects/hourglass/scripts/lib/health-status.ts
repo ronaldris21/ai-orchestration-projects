@@ -11,6 +11,9 @@ export function purgeLabel(lastDrainedAt: string | null | undefined, now: Date):
   return ageMs > RETENTION_BOUND_MS ? `purge=STALE ${seconds}s` : `purge=${seconds}s ago`;
 }
 
+/** The same for deleted workspaces that should be gone (CLK-445). Nothing when there are none or the image does not say. */
+export const overdueLabel = (overdue: number | null | undefined): string => (overdue ? ` workspace-purge=OVERDUE ${overdue}` : "");
+
 export type EmailCounts = { transport: string; failedLastDay: number; waitingSeconds: number };
 
 /** The newest `email_status` line in a container's log. The app writes one at least every hour. Null when there is none. */
@@ -57,8 +60,8 @@ export function billingLogHint(healthLine: string, container: string | undefined
 export async function appHealth(port: number, host = "127.0.0.1", emailCounts: EmailCounts | null = null): Promise<string> {
   try {
     const res = await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; email?: unknown; billing?: unknown };
-    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())} ${emailLabel(body.email, emailCounts)} ${billingLabel(body.billing)}`.trimEnd();
+    const body = (await res.json()) as { status?: string; version?: string; db?: string; tombstonePurge?: { lastDrainedAt?: string | null }; workspacePurge?: { overdue?: number | null }; email?: unknown; billing?: unknown };
+    return `${res.status} ${body.status ?? "?"} db=${body.db ?? "?"} version=${body.version ?? "?"} ${purgeLabel(body.tombstonePurge?.lastDrainedAt, new Date())}${overdueLabel(body.workspacePurge?.overdue)} ${emailLabel(body.email, emailCounts)} ${billingLabel(body.billing)}`.trimEnd();
   } catch {
     return "down";
   }

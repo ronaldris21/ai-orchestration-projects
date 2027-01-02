@@ -27,16 +27,18 @@ export default async function Page({ searchParams }: { searchParams: ReportSearc
   const query = serializeSummaryParams(params);
 
   const totals = <ReportTotals totalSeconds={report.totalSeconds} billableSeconds={report.billableSeconds} amounts={report.amounts} stacked fmt={fmt} />;
+  // The count of every entry the filters match, not of this page: the file holds them all.
+  const exportLink = <ExportLink report="detailed" query={query} workspaceId={ctx.workspace.id} count={report.count} />;
 
   return (
     <SummaryUpdatingProvider>
       <PickerCatalogProvider {...catalog}>
         <SummaryNav served={params}>
           <div className="flex flex-col gap-3">
-            <SummaryFilters options={options} presets={summaryPresets(zone)} today={localDate(zone.now, fmt.timeZone)} action={<ExportLink report="detailed" query={query} workspaceId={ctx.workspace.id} />} />
+            <SummaryFilters options={options} presets={summaryPresets(zone)} today={localDate(zone.now, fmt.timeZone)} />
             <SummaryResults>
               <div className="flex flex-col gap-3">
-                <DetailedTable entries={report.entries} now={zone.now} timeZone={fmt.timeZone} showUser={options.team !== null} {...(report.amounts && { currency: report.amounts.currency })} filtered={isFiltered(params.filters)} totals={totals} />
+                <DetailedTable entries={report.entries} now={zone.now} timeZone={fmt.timeZone} showUser={options.team !== null} {...(report.amounts && { currency: report.amounts.currency })} filtered={isFiltered(params.filters)} totals={totals} action={exportLink} />
                 <DetailedPager page={report.page} pageCount={report.pageCount} pageSize={report.pageSize} count={report.count} query={query} />
               </div>
             </SummaryResults>

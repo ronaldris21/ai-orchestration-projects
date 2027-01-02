@@ -89,7 +89,7 @@ test("an owner sets an hourly rate, starts a new one later, corrects it and remo
 
   await page.getByRole("button", { name: "Remove 60.00" }).click();
   const dialog = page.getByRole("dialog", { name: "Remove this rate?" });
-  await expect(dialog).toContainText("60.00 USD per hour, from Jun 1, 2026. Time in this period will then use 55.00 USD per hour. Your other rates stay the same.");
+  await expect(dialog).toContainText("60.00 USD per hour, from Jun 1, 2026. Time in this period will then use 55.00 USD per hour. Your other rates stay the same. A past date changes amounts for time already tracked, so they may differ from reports you have sent.");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(rates).toHaveCount(2);
   await page.getByRole("button", { name: "Remove 60.00" }).click();
