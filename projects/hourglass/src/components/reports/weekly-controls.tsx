@@ -11,9 +11,9 @@ import { WEEKLY_GROUP_LABELS, WEEKLY_GROUPS } from "@/lib/reports/weekly-url";
 import { addDays } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
-type Props = { options: ReportFilterOptions; today: string; action: React.ReactNode };
+type Props = { options: ReportFilterOptions; today: string };
 
-export function WeeklyControls({ options, today, action }: Props) {
+export function WeeklyControls({ options, today }: Props) {
   const { params, go } = useWeeklyNav();
   const fmt = useFormat();
   const { from, to } = params;
@@ -21,7 +21,7 @@ export function WeeklyControls({ options, today, action }: Props) {
   return (
     <form aria-label="Report options" onSubmit={(e) => e.preventDefault()} className="relative flex flex-wrap items-center gap-2">
       <WeekField from={from} today={today} label={week} nav={{ go: (first) => go({ ...params, from: first, to: addDays(first, 6) }) }} />
-      <ReportFilters filters={params.filters} options={options} onChange={(filters) => go({ ...params, filters })} action={action} />
+      <ReportFilters filters={params.filters} options={options} onChange={(filters) => go({ ...params, filters })} />
       <UpdatingIndicator />
     </form>
   );

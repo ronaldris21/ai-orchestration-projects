@@ -102,6 +102,18 @@ describe("user preferences", () => {
     expect((await sessionOf(a.headers)).user.email).toBe(a.email);
   });
 
+  it("the profile action stores none of the fields outside the lists, under a column's name or a form's", async () => {
+    const { updateProfile } = await import("@/app/(app)/actions");
+    const a = await signedIn();
+    request.headers = a.headers;
+    const row = () => db.select().from(schema.user).where(eq(schema.user.id, a.id)).then(([r]) => r!);
+    const before = await row();
+    const unlisted = { durationFormat: "decimal", weekStart: "sunday", mustConfirmEmail: "true", must_confirm_email: "true", emailVerified: "true", image: "x", currency: "EUR" };
+    expect(await updateProfile(undefined, form({ ...profileForm, ...unlisted }))).toEqual({ ok: "Profile saved." });
+    const after = await row();
+    expect({ ...after, updatedAt: before.updatedAt }).toEqual({ ...before, weekStart: "saturday", dateFormat: "YYYY-MM-DD", timeFormat: "24h", durationFormat: "compact" });
+  });
+
   it.each([
     ["week_start", "friday"],
     ["date_format", "DD.MM.YYYY"],

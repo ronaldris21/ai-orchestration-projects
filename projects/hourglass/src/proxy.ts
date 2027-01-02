@@ -5,6 +5,7 @@
 // It also sets the per-request script CSP (CLK-97, src/lib/csp.ts): Next reads the nonce from the forwarded request header.
 import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
+import { HOME_HREF } from "@/config/home";
 import { appBaseUrl, sessionCookiePrefix } from "@/lib/app-origin";
 import { CSP_HEADER, cspMode, newNonce, scriptCsp } from "@/lib/csp";
 import { decideHost } from "@/lib/host-gate";
@@ -41,7 +42,7 @@ export function proxy(request: NextRequest) {
   if (misdirected) return misdirected;
   const { pathname, search } = request.nextUrl;
   const hasSession = Boolean(getSessionCookie(request, { cookiePrefix: sessionCookiePrefix(process.env.APP_ENV) }));
-  if (hasSession && pathname === "/") return NextResponse.redirect(new URL("/tracker", request.url));
+  if (hasSession && pathname === "/") return NextResponse.redirect(new URL(HOME_HREF, request.url));
   if (hasSession || PUBLIC.some((re) => re.test(pathname))) return withNonce(request);
   const login = new URL("/login", request.url);
   login.searchParams.set("next", pathname + search);

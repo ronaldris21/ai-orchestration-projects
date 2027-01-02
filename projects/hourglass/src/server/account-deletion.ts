@@ -15,6 +15,7 @@ import type { CheckedPassword } from "./auth-password";
 import type { Session } from "./context";
 import { checkLogin } from "./rate-limit";
 import type { PasswordChangeDeps } from "./sessions";
+import { signIn } from "./sign-in-methods";
 import { liveWorkspace } from "./workspaces";
 
 /** `others`: how many people besides the owner. */
@@ -45,7 +46,7 @@ export async function planAccountDeletion(ex: Executor, userId: string): Promise
 /** "session-ended": the session or the password changed meanwhile. "busy": something else held the same rows; try again. */
 export type DeleteAccountResult =
   | { ok: true }
-  | { ok: false; code: "wrong-password" | "session-ended" | "busy" }
+  | { ok: false; code: "wrong-password" | "session-ended" | "busy" | "not-available" }
   | { ok: false; code: "owns-shared"; workspaces: OwnedWorkspace[] }
   | { ok: false; retryAfter: number };
 
@@ -162,6 +163,8 @@ async function checkPassword(password: string, headers: Headers): Promise<Checke
  * Anything but `ok: true` changed nothing. There is no parameter for whose account: it is the session's.
  */
 export async function deleteMyAccount(s: Session, password: string, deps: PasswordChangeDeps): Promise<DeleteAccountResult> {
+  // Nothing else proves who is asking yet: CLK-468 part c.
+  if (!signIn().password.on) return { ok: false, code: "not-available" };
   // Never anybody's password, so it is not hashed and the limiter doesn't count it.
   if (password.length === 0 || password.length > PASSWORD_MAX) return { ok: false, code: "wrong-password" };
   let checked: Checked = { outcome: "wrong" };

@@ -5,7 +5,7 @@ import { createFormatter, DEFAULT_PREFERENCES } from "../../src/lib/format";
 import { DATE_FORMATS } from "../../src/lib/format/preferences";
 import { addDays, localDate, startOfLocalDay } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { dateField, pickPreset, shownBox } from "./helpers";
+import { dateField, holdRsc, pickPreset, shownBox } from "./helpers";
 
 const timeZone = "UTC";
 test.use({ timezoneId: timeZone });
@@ -38,22 +38,6 @@ async function seedReport(db: postgres.Sql, workspace: Workspace, day = localDat
     };
   };
   await db`insert into time_entries ${db([entry(0, 7200, project!.id), entry(0, 1800, null), entry(-7, 3600, project!.id)])}`;
-}
-
-/** Holds every non-prefetch RSC request for `path` until `release()`. */
-async function holdRsc(page: Page, matches: (pathname: string) => boolean) {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  await page.route(
-    (url) => matches(url.pathname),
-    async (route) => {
-      const headers = route.request().headers();
-      if (headers["rsc"] !== "1" || headers["next-router-prefetch"]) return route.continue();
-      await gate;
-      await route.continue().catch(() => {});
-    },
-  );
-  return release;
 }
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -168,7 +152,7 @@ test("reports: nothing is drawn while a filter change answers within 200ms", asy
   expect(await page.evaluate(() => (window as unknown as { __sawUpdating: boolean }).__sawUpdating)).toBe(false);
 });
 
-const CONTROLS = (page: Page) => [dateField(page), page.getByTestId("filter-client"), page.getByLabel("Billable", { exact: true }), page.getByLabel("Description contains"), page.getByRole("link", { name: "Export CSV" })];
+const CONTROLS = (page: Page) => [dateField(page), page.getByTestId("filter-client"), page.getByLabel("Billable", { exact: true }), page.getByLabel("Description contains")];
 
 test("reports: at 375 the filters fold behind one button and open as a two-column grid that fills the width", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
@@ -177,11 +161,10 @@ test("reports: at 375 the filters fold behind one button and open as a two-colum
   const form = await shownBox(page.getByRole("form", { name: "Report options" }));
   const trigger = page.getByRole("button", { name: "Filters", exact: true });
   await expect(page.getByTestId("filter-client")).toBeHidden();
-  // The date field has its own line, so the whole range can be read; the filters button and the export share the next.
-  const [date, filters, exportLink] = await Promise.all([dateField(page), trigger, page.getByRole("link", { name: "Export CSV" })].map(shownBox));
+  // The date field has its own line, so the whole range can be read; the filters button takes the next.
+  const [date, filters] = await Promise.all([dateField(page), trigger].map(shownBox));
   expect(date!.width).toBeCloseTo(form.width, 0);
   expect(filters!.y).toBeGreaterThan(date!.y + date!.height);
-  expect(exportLink!.y).toBeCloseTo(filters!.y, 0);
 
   await trigger.click();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");

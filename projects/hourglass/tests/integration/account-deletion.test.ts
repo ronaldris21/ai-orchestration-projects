@@ -69,7 +69,8 @@ const KEEPS_THE_ID = [
 ];
 
 /** The app's own settings: nothing of a person. */
-const NOT_FILLED = ["app_meta"];
+// `billing_fake_records` stands for what a payment provider keeps on its side: it is never used in production.
+const NOT_FILLED = ["app_meta", "billing_fake_records"];
 
 /** Zelda owns Solo alone and is an admin of Olga's Team, with something of hers in every table that can hold it. */
 async function world() {

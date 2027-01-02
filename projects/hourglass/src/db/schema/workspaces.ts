@@ -1,6 +1,7 @@
 // Workspaces, memberships and invites (owner: CLK-3). A workspace is the tenant: every customer-data table carries
 // workspace_id, and server code gets the caller's workspace only from src/server/context.ts.
 import { index, pgEnum, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { workspaceColumns } from "../product-columns";
 import { user } from "./auth";
 
 const tz = { withTimezone: true } as const;
@@ -11,7 +12,7 @@ export type WorkspaceRole = (typeof workspaceRole.enumValues)[number];
 export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
-  currency: text("currency").notNull().default("USD"),
+  ...workspaceColumns,
   createdAt: timestamp("created_at", tz).notNull().defaultNow(),
   /** Set: deleted, hidden from everyone at once. Once it has passed, src/server/workspace-purge.ts removes the workspace and its rows. */
   purgeAt: timestamp("purge_at", tz),

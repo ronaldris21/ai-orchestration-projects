@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import type postgres from "postgres";
 import { addDays, localDate, startOfLocalDay, startOfWeekDate } from "../../src/lib/time";
 import { expect, test, type Workspace } from "./fixtures/account";
-import { comeBack, logIn, submitted } from "./helpers";
+import { comeBack, logIn, submitted, exportButton } from "./helpers";
 import { inviteButton, inviteDialog } from "./team-steps";
 import { ELSEWHERE, MOVED, NOT_TOLD, secondWorkspace, showsAnother, switchHere, switchInAnotherTab, takeHeaderAway } from "./workspace-tabs";
 
@@ -315,8 +315,8 @@ test("export in the old tab says why beside the button and saves no file", async
   await switchInAnotherTab(page, ELSEWHERE);
   let saved = 0;
   page.on("download", () => saved++);
-  const href = await page.getByRole("link", { name: "Export CSV" }).getAttribute("href");
-  await page.getByRole("link", { name: "Export CSV" }).click();
+  const href = await exportButton(page).getAttribute("href");
+  await exportButton(page).click();
   await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveText("This link is for a workspace you are not in now. Open the report again and export it there.");
   expect(saved).toBe(0);
   expect((await page.request.get(href!)).status()).toBe(409);
