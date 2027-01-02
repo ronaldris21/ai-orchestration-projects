@@ -23,7 +23,7 @@ const PRODUCT_WORD = /hourglass|clockify|timer|tracker|billable|timesheet|time[ 
 const PROVIDER_WORD = /stripe|paddle/i;
 // The index passes the adapters on to the product's `plan.ts`, which picks one.
 const mayNameProvider = (file: string) => file === `${SERVER}settings.ts` || file === `${SERVER}index.ts` || PROVIDER_WORD.test(file.split("/").at(-1) ?? "");
-const TABLE = /\bbilling(Checkouts|Subscriptions|Events)\b|\bbilling_(checkouts|subscriptions|events|sync_seq)\b/;
+const TABLE = /\bbilling(Checkouts|OpenCheckouts|Subscriptions|Events)\b|\bbilling_(checkouts|open_checkouts|subscriptions|events|sync_seq)\b/;
 
 describe("the billing folders know nothing about the product", () => {
   it("finds the files it guards", () => {
@@ -45,10 +45,14 @@ describe("the rest of the app", () => {
     expect(outside.filter((f) => deepImports(read(f), f, SERVER).length > 0)).toEqual([]);
   });
 
-  // The workspace purge lists the tables it leaves to the database, each with its reason. It has no query on them.
-  it("never names the tables, except as a key in the purge's list", () => {
-    const purge = "src/server/workspace-purge.ts";
-    const withoutKeys = (f: string) => (f === purge ? read(f).replace(/^ {2}billing_(checkouts|subscriptions): "[^"\n]+",$/gm, "") : read(f));
+  // Two lists name tables and have no query on them: what the workspace purge leaves to the database, each with its
+  // reason, and what the app's database role may do less than usual.
+  it("never names the tables, except as a key in the purge's list and in the role's grants", () => {
+    const keys: Record<string, RegExp> = {
+      "src/server/workspace-purge.ts": /^ {2}billing_(checkouts|open_checkouts|subscriptions): "[^"\n]+",$/gm,
+      "scripts/lib/app-role.ts": /^ {4}billing_open_checkouts: \[("(SELECT|INSERT|DELETE)"(, )?)+\],$/gm,
+    };
+    const withoutKeys = (f: string) => (keys[f] ? read(f).replace(keys[f], "") : read(f));
     expect(outside.filter((f) => !isTest(f) && !f.startsWith("src/db/schema/") && (TABLE.test(withoutKeys(f)) || OWN_TABLE.test(read(f))))).toEqual([]);
   });
 });
@@ -158,7 +162,7 @@ describe("the scans see what they should", () => {
     expect(code).toMatch(OWN_TABLE);
   });
 
-  it.each(["db.select().from(billingSubscriptions)", "sql`delete from billing_events`", "nextval('billing_sync_seq')"])("a table: %s", (code) => {
+  it.each(["db.select().from(billingSubscriptions)", "sql`delete from billing_events`", "tx.delete(billingOpenCheckouts)", "from billing_open_checkouts", "nextval('billing_sync_seq')"])("a table: %s", (code) => {
     expect(code).toMatch(TABLE);
   });
 });

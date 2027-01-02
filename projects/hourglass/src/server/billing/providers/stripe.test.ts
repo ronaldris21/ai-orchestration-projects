@@ -158,6 +158,66 @@ describe("startCheckout", () => {
   });
 });
 
+describe("closeCheckout", () => {
+  const EXPIRE = ["POST", "/v1/checkout/sessions/cs_test_1a/expire", {}];
+  const READ = ["GET", "/v1/checkout/sessions/cs_test_1a", {}];
+  const session = (o: object) => ({ id: "cs_test_1a", object: "checkout.session", livemode: false, status: "expired", subscription: null, url: null, ...o });
+  const REFUSED = { status: 400, body: { error: { type: "invalid_request_error", message: CANARY } } };
+  const close = (answers: Answer[], live = false) => {
+    const { stripe, sent, headers } = setup(answers, live);
+    return { result: stripe.closeCheckout("cs_test_1a"), sent, headers };
+  };
+
+  it("expires an open page", async () => {
+    const { result, sent, headers } = close([{ body: session({}) }]);
+    await expect(result).resolves.toEqual({ state: "closed" });
+    expect(sent).toEqual([EXPIRE]);
+    expect(headers[0]).not.toHaveProperty("Idempotency-Key");
+  });
+
+  it.each([
+    ["expired before", { status: "expired" }, { state: "closed" }],
+    ["complete", { status: "complete", subscription: "sub_1a" }, { state: "paid", subscriptionId: "sub_1a" }],
+    ["complete, without a subscription yet", { status: "complete" }, { state: "paid", subscriptionId: null }],
+  ])("reads what became of a page it can't expire: %s", async (_, o, expected) => {
+    const { result, sent } = close([REFUSED, { body: session(o) }]);
+    await expect(result).resolves.toEqual(expected);
+    expect(sent).toEqual([EXPIRE, READ]);
+  });
+
+  it("fails when the page is still open after the refusal: it can be paid", async () => {
+    expect(await code(close([REFUSED, { body: session({ status: "open" }) }]).result)).toBe("http-400");
+  });
+
+  it.each<[string, Answer[], string]>([
+    ["doesn't exist", [{ status: 404, body: { error: { code: "resource_missing" } } }], "http-404"],
+    ["is being changed", [{ status: 409, body: {} }], "http-409"],
+    ["gets no permission", [{ status: 403, body: {} }], "http-403"],
+    ["has the other mode", [{ body: session({ livemode: true }) }], "wrong-mode"],
+    ["has the other mode when read", [REFUSED, { body: session({ livemode: true, status: "complete" }) }], "wrong-mode"],
+    ["can't be read", [REFUSED, { status: 500, body: {} }], "http-500"],
+    ["has a status we don't know", [REFUSED, { body: session({ status: "paused" }) }], "bad-answer"],
+    ["is another object", [{ body: session({ object: "payment_link" }) }], "bad-answer"],
+  ])("fails for a page that %s, and asks nothing more", async (_, answers, expected) => {
+    const { result, sent } = close([...answers]);
+    expect(await code(result)).toBe(expected);
+    expect(sent).toHaveLength(answers.length);
+  });
+
+  it("takes ids of both modes", async () => {
+    const live = ["cs", "live", "1a"].join("_");
+    const { stripe, sent } = setup([{ body: session({ livemode: true }) }], true);
+    await expect(stripe.closeCheckout(live)).resolves.toEqual({ state: "closed" });
+    expect(sent[0]![1]).toBe(`/v1/checkout/sessions/${live}/expire`);
+  });
+
+  it.each(["", "cs_", "cs_test_", "cs_test_1a/../x", "cs_other_1a", "cs_test_1a?x=1", "cs_test_test_1a"])("asks nothing for an id like %j", async (id) => {
+    const { stripe, sent } = setup([]);
+    expect(await code(stripe.closeCheckout(id))).toBe("bad-id");
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("openPortal", () => {
   const input = { customerId: "cus_1a", subscriptionId: "sub_1a", returnUrl: "https://app.example.test/plan" };
 
@@ -390,6 +450,7 @@ describe("stopRenewal", () => {
 describe("S27: nothing of ours, of a customer or of Stripe's gets out", () => {
   const calls: [string, (p: Provider) => Promise<unknown>][] = [
     ["startCheckout", (p) => p.startCheckout(CHECKOUT)],
+    ["closeCheckout", (p) => p.closeCheckout(`cs_test_${CANARY}`)],
     ["openPortal", (p) => p.openPortal({ customerId: `cus_${CANARY}`, subscriptionId: "sub_1a", returnUrl: `https://${CANARY}.example.test` })],
     ["getSubscription", (p) => p.getSubscription(`sub_${CANARY}`)],
     ["listSubscriptions", (p) => p.listSubscriptions(`sub_${CANARY}`)],

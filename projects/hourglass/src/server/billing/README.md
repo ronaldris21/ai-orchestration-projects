@@ -13,7 +13,7 @@ Here so far: the rules, the settings, the interface of a provider, our copy of t
 | `providers/stripe.ts` | `stripeProvider(settings)`: the calls, and Stripe's answers in our words |
 | `providers/stripe-http.ts` | One request to Stripe: host, version, time limit, error codes |
 | `providers/stripe-webhook.ts` | Whether an event is signed by Stripe, and which subscription it is about |
-| `checkout.ts` | `beginCheckout` and `beginPortal`: one purchase at a time for a workspace, and only an address over https or on the app's own origin is answered |
+| `checkout.ts` | `beginCheckout` and `beginPortal`: one page that can be paid at a time for a workspace, and only an address over https or on the app's own origin is answered |
 | `providers/fake.ts` | `fakeProvider`: the test provider. Its own records, no money, and events signed with a secret of the process |
 | `store.ts` | `takeTicket`, `saveSubscription`, `subscriptionsOf`: our copy. Take a ticket **before** asking the provider, and keep no transaction open while it answers |
 | `sync.ts` | `syncSubscription`: asks about one subscription and keeps the answer. The only way our copy changes |
@@ -27,7 +27,8 @@ Here so far: the rules, the settings, the interface of a provider, our copy of t
 - A missing answer, "it doesn't exist" or a purchase we don't know never ends a plan. It is logged, and the provider can send that event again.
 - A workspace from before the catalog's `legacyBefore` keeps everything for good. While it is `null`, that is every workspace. If it also has a subscription that can be charged, `planState` still says so.
 - A plan limits what can be added. It never removes anything or anybody.
-- A checkout whose request to the provider failed is closed, never deleted: the request may have arrived, and what is paid there has to find its workspace.
+- A workspace has one open checkout, a row in `billing_open_checkouts`. Closing it deletes that row, after the provider has closed a page somebody has. `confirming` and `replaced` are answers the page needs words for.
+- A checkout whose request to the provider failed is closed, and its own row never deleted: the request may have arrived, and what is paid there has to find its workspace.
 - No column, log line or error holds a card, an address, a name, or the provider's own text.
 - The folders import only what `boundary.test.ts` lists, and never read the environment: the app passes it in.
 

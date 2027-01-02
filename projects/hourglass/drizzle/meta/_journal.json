@@ -141,6 +141,41 @@
       "when": 1798796626613,
       "tag": "0019_billing_fake",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798875978518,
+      "tag": "0020_projects_workspace_id_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798875979000,
+      "tag": "0021_time_entries_workspace_id_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798875979480,
+      "tag": "0022_composite_workspace_fks",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798875979911,
+      "tag": "0023_validate_workspace_fks",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798877374638,
+      "tag": "0024_billing_open_checkouts",
+      "breakpoints": true
     }
   ]
 }

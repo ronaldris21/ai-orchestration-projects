@@ -13,7 +13,7 @@ import { LEFT_TO_CASCADE, PURGE_ORDER, WORKSPACE_PURGE_LOCK_KEY, purgeDeleted, p
 import { createWorkspace } from "@/server/workspaces";
 import { MIGRATION_LOCK_KEY, type MigratedThrowawayDb, createMigratedThrowawayDb } from "../../scripts/lib/db";
 
-const { billableRates, billingCheckouts, billingSubscriptions, clients, projects, tags, timeEntries, timeEntryTags, timeEntryTombstones, user, workspaceCurrencyChanges, workspaceInvites, workspaceMembers, workspaces } = schema;
+const { billableRates, billingCheckouts, billingOpenCheckouts, billingSubscriptions, clients, projects, tags, timeEntries, timeEntryTags, timeEntryTombstones, user, workspaceCurrencyChanges, workspaceInvites, workspaceMembers, workspaces } = schema;
 
 let own: MigratedThrowawayDb;
 let sql: postgres.Sql;
@@ -99,7 +99,8 @@ async function fullWorkspace(name: string, owner: string, guest: string) {
   await db.insert(billableRates).values([{}, { projectId: p[1]!.id }, { userId: guest }].map((scope) => ({ workspaceId, currency: "USD", rateMinor: 5000, effectiveFrom: START, ...scope })));
   await db.insert(workspaceInvites).values({ workspaceId, email: "guest@example.test", token: crypto.randomUUID(), invitedBy: owner, expiresAt: new Date(Date.now() + 3_600_000) });
   await db.insert(workspaceCurrencyChanges).values({ workspaceId, fromCurrency: "USD", toCurrency: "EUR", changedBy: owner });
-  await db.insert(billingCheckouts).values({ workspaceId, provider: "test", priceKey: "team_monthly", seats: 2, trialDays: 0, expiresAt: END });
+  const [checkout] = await db.insert(billingCheckouts).values({ workspaceId, provider: "test", priceKey: "team_monthly", seats: 2, trialDays: 0, expiresAt: END }).returning();
+  await db.insert(billingOpenCheckouts).values({ workspaceId, checkoutId: checkout!.id });
   await db.insert(billingSubscriptions).values(subscriptionOf(workspaceId));
   return workspaceId;
 }
@@ -357,8 +358,13 @@ describe("the job", () => {
   it("goes on with the next due workspace when one fails, and tries the failed one again in the next run", async () => {
     const third = await fullWorkspace("Third Co", await person("Carol"), await person("Dave"));
     const [project] = await db.select().from(projects).where(eq(projects.workspaceId, doomed));
-    // The app refuses such an entry. The database allows it, and it restricts the delete of the project.
-    const [blocker] = await db.insert(timeEntries).values({ workspaceId: third, userId: await person("Erin"), projectId: project!.id, startedAt: START }).returning();
+    // The app and the database refuse such an entry, so it is written with the foreign keys off. The key on project_id alone
+    // restricts the delete of the project. When that key is dropped (CLK-135, contract), this needs another way to fail.
+    const erin = await person("Erin");
+    const [blocker] = await db.transaction(async (tx) => {
+      await tx.execute(dsql`set local session_replication_role = replica`);
+      return tx.insert(timeEntries).values({ workspaceId: third, userId: erin, projectId: project!.id, startedAt: START }).returning();
+    });
     await setDate(doomed, "-1 hour");
     await setDate(other, "-1 minute");
     const before = await digests(doomed, other);

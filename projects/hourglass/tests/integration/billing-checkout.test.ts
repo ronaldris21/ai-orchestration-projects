@@ -12,7 +12,7 @@ import {
 import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
 import { untilBlockedBy } from "./helpers/barrier";
 
-const { billingCheckouts, billingSubscriptions, workspaces } = schema;
+const { billingCheckouts, billingOpenCheckouts, billingSubscriptions, workspaces } = schema;
 const ORIGIN = "https://app.example";
 const EMAIL = "owner-canary7f3a@example.test";
 const MINUTE = 60_000;
@@ -35,13 +35,14 @@ type Portal = Parameters<Provider["openPortal"]>[0];
 const pageOf = (i: CheckoutInput): Page => ({ checkoutId: `cs_${i.reference}`, url: `https://pay.example/${i.reference}` });
 let asked: CheckoutInput[];
 let portals: Portal[];
+let closed: string[];
 let checkoutAnswer: (i: CheckoutInput) => Promise<Page>;
 let portalAnswer: () => Promise<{ url: string }>;
 let subscriptionAnswer: ProviderSubscription | null;
 let log: BillingEvent[];
 let clock: Date;
 beforeEach(() => {
-  [asked, portals, log, subscriptionAnswer] = [[], [], [], null];
+  [asked, portals, closed, log, subscriptionAnswer] = [[], [], [], [], null];
   clock = new Date("2031-05-01T12:00:00Z");
   checkoutAnswer = async (i) => pageOf(i);
   portalAnswer = async () => ({ url: "https://pay.example/portal" });
@@ -58,6 +59,10 @@ const provider: Provider = {
   startCheckout(i) {
     asked.push(i);
     return checkoutAnswer(i);
+  },
+  async closeCheckout(id) {
+    closed.push(id);
+    return { state: "closed" };
   },
   openPortal(i) {
     portals.push(i);
@@ -78,6 +83,9 @@ async function makeWorkspace(): Promise<string> {
 const purchase = (workspaceId: string, over: Partial<Parameters<typeof beginCheckout>[1]> = {}) =>
   beginCheckout(deps(), { workspaceId, email: EMAIL, priceKey: "team_monthly", seats: 5, trialDays: 14, origin: ORIGIN, returnPath: "/settings/plan", ...over });
 const rowsOf = (workspaceId: string) => db.select().from(billingCheckouts).where(eq(billingCheckouts.workspaceId, workspaceId)).orderBy(billingCheckouts.createdAt);
+/** The checkouts of the workspace that can still be paid: their ids. */
+const openOf = async (workspaceId: string) =>
+  (await db.select().from(billingOpenCheckouts).where(eq(billingOpenCheckouts.workspaceId, workspaceId))).map((r) => r.checkoutId);
 const later = (ms: number) => (clock = new Date(clock.getTime() + ms));
 const failing = (code: ConstructorParameters<typeof ProviderError>[0]) => async () => {
   throw new ProviderError(code);
@@ -229,7 +237,8 @@ describe("when the provider fails", () => {
     const ws = await makeWorkspace();
     checkoutAnswer = failing("http-503");
     expect(await purchase(ws)).toEqual({ ok: false, code: "provider_failed" });
-    expect(await rowsOf(ws)).toEqual([expect.objectContaining({ id: asked[0]!.reference, expiresAt: clock, externalId: null })]);
+    expect(await rowsOf(ws)).toEqual([expect.objectContaining({ id: asked[0]!.reference, expiresAt: new Date(clock.getTime() + 60 * MINUTE), externalId: null })]);
+    expect(await openOf(ws)).toEqual([]);
     expect(log).toEqual([{ evt: "billing_failed", step: "checkout", provider: "test", workspaceId: ws, code: "http-503" }]);
     checkoutAnswer = async (i) => pageOf(i);
     expect(await purchase(ws)).toMatchObject({ ok: true });
@@ -237,32 +246,39 @@ describe("when the provider fails", () => {
     expect(await rowsOf(ws)).toHaveLength(2);
   });
 
-  it("closes only the checkout whose request failed: another open one stays as it is", async () => {
-    const ws = await makeWorkspace();
-    await purchase(ws);
-    const [kept] = await rowsOf(ws);
-    later(MINUTE);
+  it("closes only the checkout whose request failed: another workspace's stays open", async () => {
+    const [ws, other] = [await makeWorkspace(), await makeWorkspace()];
+    await purchase(other);
     checkoutAnswer = failing("http-503");
-    await purchase(ws, { priceKey: "team_yearly" });
-    const [first, second] = await rowsOf(ws);
-    expect(first).toEqual(kept);
-    expect(second!.expiresAt).toEqual(clock);
-    checkoutAnswer = async (i) => pageOf(i);
-    expect(await purchase(ws)).toEqual({ ok: true, url: `https://pay.example/${kept!.id}` });
+    await purchase(ws);
+    expect(await openOf(ws)).toEqual([]);
+    expect(await openOf(other)).toEqual([asked[0]!.reference]);
   });
 
-  // Part 1. Part 3 (one payment page at a time) changes this for http-409 on purpose.
-  it.each(["http-409", "http-429", "timeout", "network"] as const)("closes the checkout after %s too: the next press has a new reference", async (code) => {
+  it.each(["http-429", "timeout", "network"] as const)("closes the checkout after %s too: the next press has a new reference", async (code) => {
     const ws = await makeWorkspace();
     checkoutAnswer = failing(code);
     await purchase(ws);
-    expect((await rowsOf(ws))[0]!.expiresAt).toEqual(clock);
+    expect(await openOf(ws)).toEqual([]);
     checkoutAnswer = async (i) => pageOf(i);
     await purchase(ws);
     expect(asked[1]!.reference).not.toBe(asked[0]!.reference);
   });
 
-  it.each(["http-409", "timeout"] as const)("S11: the second of two calls fails (%s) while the first succeeds: the reference still resolves", async (code) => {
+  it("keeps the checkout after http-409: another press is being answered with that reference right now", async () => {
+    const ws = await makeWorkspace();
+    checkoutAnswer = failing("http-409");
+    await purchase(ws);
+    expect(await openOf(ws)).toEqual([asked[0]!.reference]);
+    checkoutAnswer = async (i) => pageOf(i);
+    expect(await purchase(ws)).toMatchObject({ ok: true });
+    expect(asked[1]!.reference).toBe(asked[0]!.reference);
+  });
+
+  it.each([
+    ["http-409", { ok: true }],
+    ["timeout", { ok: false, code: "replaced" }],
+  ] as const)("S11: the second of two calls fails (%s) while the first succeeds: the reference still resolves", async (code, answer) => {
     const ws = await makeWorkspace();
     const first = Promise.withResolvers<Page>();
     const arrived = Promise.withResolvers<CheckoutInput>();
@@ -275,10 +291,10 @@ describe("when the provider fails", () => {
     checkoutAnswer = failing(code);
     expect(await purchase(ws)).toEqual({ ok: false, code: "provider_failed" });
     first.resolve(pageOf(asked[0]!));
-    expect(await winner).toMatchObject({ ok: true });
+    expect(await winner).toMatchObject(answer);
     expect(asked.map((a) => a.reference)).toEqual([reference, reference]);
 
-    // Somebody pays on that page: the money has a workspace.
+    // Should somebody pay on that page after all, the money has a workspace.
     subscriptionAnswer = subscription({ reference });
     expect(await syncSubscription(deps(), subscriptionAnswer.externalId)).toBe("applied");
     const [copy] = await db.select().from(billingSubscriptions).where(eq(billingSubscriptions.externalId, subscriptionAnswer.externalId));
@@ -294,7 +310,8 @@ describe("when the provider fails", () => {
     const [old, fresh] = await rowsOf(ws);
     expect(result).toEqual({ ok: true, url: `https://pay.example/${fresh!.id}` });
     expect(asked.map((a) => a.reference)).toEqual([old!.id, old!.id, fresh!.id]);
-    expect(old!.expiresAt).toEqual(clock);
+    expect(closed).toEqual([`cs_${old!.id}`]);
+    expect(await openOf(ws)).toEqual([fresh!.id]);
     expect(fresh!.expiresAt).toEqual(new Date(clock.getTime() + 60 * MINUTE));
   });
 
@@ -305,7 +322,8 @@ describe("when the provider fails", () => {
     checkoutAnswer = failing("http-400");
     expect(await purchase(ws)).toEqual({ ok: false, code: "provider_failed" });
     expect(asked).toHaveLength(2);
-    expect((await rowsOf(ws)).map((r) => r.expiresAt)).toEqual([clock, clock]);
+    expect(await rowsOf(ws)).toHaveLength(2);
+    expect(await openOf(ws)).toEqual([]);
   });
 
   it("a new checkout that is refused is not tried again", async () => {
@@ -322,7 +340,8 @@ describe("when the provider fails", () => {
     checkoutAnswer = failing(code);
     expect(await purchase(ws)).toEqual({ ok: false, code: "provider_failed" });
     expect(asked).toHaveLength(1);
-    expect(await rowsOf(ws)).toHaveLength(1);
+    expect(await openOf(ws)).toEqual([asked[0]!.reference]); // its page was handed out, and still works
+    expect(closed).toEqual([]);
   });
 
   it("an error that is not the provider's is passed on", async () => {
@@ -353,7 +372,8 @@ describe("the address somebody is sent to", () => {
     const ws = await makeWorkspace();
     checkoutAnswer = async () => ({ checkoutId: "cs_1", url });
     expect(await purchase(ws)).toEqual({ ok: false, code: "provider_failed" });
-    expect(await rowsOf(ws)).toEqual([expect.objectContaining({ expiresAt: clock, externalId: null })]);
+    expect(await rowsOf(ws)).toEqual([expect.objectContaining({ externalId: null })]);
+    expect(await openOf(ws)).toEqual([]);
     expect(log).toEqual([expect.objectContaining({ code: "bad-answer" })]);
   });
 

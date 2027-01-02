@@ -49,16 +49,18 @@ Coming back from the payment page proves nothing: it only changes the words to "
 
 ## What is stored, and where
 
-Three tables in our Postgres. None has a column for a card, a name, an email address or the content of an event.
+Four tables in our Postgres. None has a column for a card, a name, an email address or the content of an event.
 
 | table | holds | why |
 |---|---|---|
 | `billing_checkouts` | workspace, price, seats, trial days, when it was opened and closes, the provider's own id for it | its random id is the reference the provider gives back; that is how we know whose payment it is |
+| `billing_open_checkouts` | workspace, checkout | the one checkout of a workspace that can still be paid, or was paid and isn't in our copy yet. The workspace is the key, so the database refuses a second one |
 | `billing_subscriptions` | the provider's subscription and customer ids, status, price, seats, amount per seat, currency, month or year, dates | the copy the app reads |
 | `billing_events` | event id, type, the id of its subscription, dates, tries, outcome | handle each event once, and try again what failed |
 
 The ids tie a row to a customer at the provider, so a privacy page has to name them. How long rows stay (CLK-464): finished
-events 90 days, checkouts 30 days, ended subscriptions without a workspace 90 days; the others stay with their workspace. The
+events 90 days, checkouts 30 days, ended subscriptions without a workspace 90 days; the others stay with their workspace. A checkout
+that is still open stays, and a live subscription whose workspace is gone stays until it has ended, plus the 90 days. The
 test provider (CLK-458) has a table of its own, which is always empty in production.
 
 Keys and the webhook secret are settings of each environment, never in the database or the repository. When a workspace is
@@ -87,14 +89,25 @@ Invoices, card changes and cancelling are in the provider's portal.
 | request | what makes a repeat harmless |
 |---|---|
 | open a checkout | the reference is the `Idempotency-Key`: the same key gives the same page |
-| two presses at once, same price and seats | an advisory lock per workspace: the second finds the first one's checkout |
+| two presses at once, same price, seats and trial | an advisory lock per workspace: the second finds the first one's checkout |
+| a press for something else, or with under 10 minutes left | the earlier page is closed at the provider first. Only then is there a new one |
 | a live subscription exists when a checkout is opened | refused |
 | change seats | the total is sent, not "+1"; no key, because a key would repeat a stored failure for a day. A seat bought in the middle of a paid year counts once it is paid: a declined card leaves the year as it was |
 | don't renew | a fixed value |
 
-One case is **not** prevented: a monthly page in one tab and a yearly one in another are two checkouts, and both can be paid
-within their hour. Then the customer is charged twice. Both are recorded, the better plan counts, the daily check reports it,
-and a person ends and refunds one in the provider's dashboard.
+A workspace has **one page at a time that can be paid**. A monthly page in one tab and a yearly one in another can't both be
+paid: opening the second closes the first. What can happen on the way:
+
+| closing the earlier page | answer |
+|---|---|
+| it is closed | the new page |
+| it was paid already | no new page. We ask for the subscription at once: `already_subscribed`, or `confirming` while we don't have it |
+| the provider fails | `provider_failed`, no new page, and the earlier one still works. Not being able to buy for a moment is better than paying twice |
+| the provider says it doesn't exist | the same until 24 hours after the page's hour, then it is given up with an error line: a wrong key says this too |
+| another press closed ours while we were asking for it | `replaced`: our page is closed and its address is never shown |
+
+An address is shown only after its checkout is stored as open. What is left: a subscription made by hand in the provider's
+dashboard. The daily check reports a workspace with two.
 
 A checkout whose request failed is **closed, not deleted**. Two presses share one key, and the second can be refused while the
 first is still opening a page that will be paid. Without the row that payment would belong to nobody.
@@ -144,7 +157,8 @@ In doubt the customer keeps the plan. Keeping one too long is the smaller mistak
 | an event is lost for good | the daily check finds the difference and asks |
 | a wrong key answers "doesn't exist" for everything | no plan changes; it is counted and logged |
 | somebody joins or leaves | the provider has the new total in about 10 minutes, or is asked again after 1 hour (24 hours when the card was declined); joining never waits for it |
-| a monthly and a yearly page are both paid | both are charged; the daily check reports it, and a person refunds one |
+| a monthly page is open and the yearly one is asked for | the monthly page is closed first, so only one can be paid |
+| a workspace has two live subscriptions, one made by hand | both are charged; the daily check reports it, and a person refunds one |
 | a workspace is deleted | in about 5 minutes the subscription is set not to renew, tried until it works |
 | a payment with a reference we don't know | nothing changes; an error line every day until a person has looked |
 
@@ -168,6 +182,7 @@ does either must end or refund those subscriptions in the provider's dashboard.
 | `tests/integration/billing-webhook-route.test.ts` | the public address and `/api/health`: what they answer, and that an unsigned request makes no query |
 | `tests/integration/billing-stripe.test.ts` | the same address with Stripe's signature, from the event to the plan, with made-up answers |
 | `tests/integration/billing-checkout.test.ts` | starting a purchase and opening the portal: two presses, a failing provider, only a safe address |
+| `tests/integration/billing-one-page.test.ts` | one page that can be paid: the other price, the same moment, paid meanwhile, the provider down |
 | `tests/integration/billing-fake.test.ts` | the test provider: every step, and our copy after each |
 | `src/server/billing/providers/stripe*.test.ts` | the exact requests we would send, the answers, the signature |
 | `src/server/billing/boundary.test.ts` | no other part of the app reads the provider or its tables |
@@ -177,7 +192,7 @@ browser. The Stripe adapter is tested with hand-signed events and the answers in
 (CLK-478) goes through Stripe's test mode with its test card and test clock. It signs its own events, because Stripe can't reach
 a private address: an event sent and signed by Stripe itself is first seen in the test purchase on a hosted address (CLK-466).
 
-The last column has the test files that exist. Where it is empty, or a browser part is missing, the file comes with the ticket.
+The last column has the test files that exist (`plan` is `src/lib/billing/plan.test.ts`). Where it is empty, or a browser part is missing, the file comes with the ticket.
 
 | # | scenario | ends with | ticket | test file |
 |---|---|---|---|---|
@@ -196,15 +211,18 @@ The last column has the test files that exist. Where it is empty, or a browser p
 | S17 | cancel, resume, cancel, end | the plan until its date, all data after it | 459 | |
 | S18, S19 | people join and leave, also with the provider down | seats equal the team | 463 | |
 | S20 | a workspace is deleted and purged | not renewed; the neighbour unchanged | 465 | |
-| S21, S22 | a lost event; an empty list and only 404 | repaired; no plan changes | 464 | |
+| S21, S22 | a lost event; an empty list and only 404 | repaired; no plan changes | 464 | S22: `stripe`, `billing-inbox` |
 | S23 | a made-up, missing or foreign reference | nothing changes | 457 | `billing-inbox` |
 | S24 | member, admin, other workspace, signed out | refused | 458, 459 | |
 | S25 | two people take the last place | one joins | 460 | |
 | S26 | a customer from before the date | no limit, nothing to pay | 456, 459, 460 | `plan`, `billing-store` |
 | S27 | marked values in every key, secret and error | in no log line or answer | 457, 462 | `billing-inbox`, `billing-stripe`, `stripe` |
-| S28 | the test provider or a test key in production, a live key elsewhere | the boot stops and names the setting | 456, 462 | `settings`, `stripe`, `stripe-webhook` |
+| S28 | the test provider or a test key in production, a live key elsewhere | the boot stops and names the setting | 456, 462 | `settings`, `src/instrumentation.test.ts`, `src/server/plan.test.ts`; the mode of an answer or event: `stripe`, `stripe-webhook` |
 | S29 | Stripe's test mode, by hand | the same copy as with the local provider | 478 | |
 | S30 | the plan ended and the team is over the limit | every change is refused and writes nothing; reading, exporting, deleting and stopping a timer work | 461 | |
+| S31, S32 | a monthly page, then the yearly one; both at the same moment | the first is closed first; one address works, the other press says `replaced` | 458 | `billing-one-page` |
+| S33, S34 | paid while the other is asked for; paid in the last minute and the event is late | no second page | 458 | `billing-one-page` |
+| S35 | the provider is down when closing | no new page, the earlier one works | 458 | `billing-one-page` |
 
 ## What is missing before real customers pay
 
@@ -213,7 +231,7 @@ The last column has the test files that exist. Where it is empty, or a browser p
 | who sells, and from which country | Stripe doesn't accept sellers everywhere |
 | Stripe or a merchant of record such as Paddle | with Stripe we are the seller and owe the sales taxes; Paddle sells in its own name and files them. One more adapter and a public page of ours, same module |
 | a public HTTPS address | the provider can't reach an app that answers only on one machine |
-| one purchase in test mode on that address | the first time an event comes from Stripe, with Stripe's own signature |
+| one purchase in test mode on the hosted testing address (production refuses a test key) | the first time an event comes from Stripe, with Stripe's own signature |
 | prices, currency, trial, start date | placeholders today |
 | tax registrations | depend on the country |
 | a refund policy | refunds are made by hand in the provider's dashboard |

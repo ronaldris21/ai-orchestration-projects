@@ -182,6 +182,7 @@ describe("what the tables hold", () => {
       billing_checkouts: "id workspace_id provider price_key seats trial_days external_id created_at expires_at",
       billing_events: "provider event_id type subscription_id occurred_at received_at due_at attempts finished_at outcome",
       billing_fake_records: "id kind data created_at",
+      billing_open_checkouts: "workspace_id checkout_id",
       billing_subscriptions:
         "provider external_id workspace_id customer_id price_key status seats unit_amount_minor currency interval trial_end period_end cancel_at ended_at past_due_since synced_seq synced_at created_at seats_retry_at",
     });

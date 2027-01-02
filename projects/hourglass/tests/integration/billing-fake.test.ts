@@ -97,7 +97,7 @@ describe("buying at the test provider", () => {
     expect(row!.externalId).toBe(id);
     expect(await provider.checkout(id)).toEqual({
       id, reference: row!.id, priceId: "team_monthly", seats: 5, trialDays: 14, emailDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
-      expiresAt: row!.expiresAt, successUrl: `${ORIGIN}/settings/plan?from=checkout`, cancelUrl: `${ORIGIN}/settings/plan`, subscriptionId: null,
+      expiresAt: row!.expiresAt, successUrl: `${ORIGIN}/settings/plan?from=checkout`, cancelUrl: `${ORIGIN}/settings/plan`, closed: false, subscriptionId: null,
     });
     expect(JSON.stringify(await records("checkout"))).not.toContain(EMAIL);
     expect(delivered).toEqual([]);

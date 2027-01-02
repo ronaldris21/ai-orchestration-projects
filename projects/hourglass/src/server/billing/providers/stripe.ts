@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { STATUSES } from "@/lib/billing/types";
-import { type Provider, ProviderError, type ProviderSubscription } from "../provider";
+import { type ClosedCheckout, type Provider, ProviderError, type ProviderSubscription } from "../provider";
 import type { BillingSettings } from "../settings";
 import { stripeHttp, type StripeCall } from "./stripe-http";
 import { readStripeWebhook } from "./stripe-webhook";
@@ -38,6 +38,13 @@ const LIST = z.object({ object: z.literal("list"), has_more: z.boolean(), data: 
 const CHANGED_ITEM = z.object({ object: z.literal("subscription_item"), quantity: z.int(), price: z.object({ livemode: z.boolean() }) });
 const page = <T extends string>(object: T) => z.object({ object: z.literal(object), id, livemode: z.boolean(), url: z.url({ protocol: /^https$/ }).max(8192) });
 const CHECKOUT_PAGE = page("checkout.session");
+/** `complete`: finished, perhaps with the payment still being processed. */
+const CHECKOUT_STATE = z.object({
+  object: z.literal("checkout.session"),
+  livemode: z.boolean(),
+  status: z.enum(["open", "complete", "expired"]),
+  subscription: id.nullable(),
+});
 const PORTAL_PAGE = page("billing_portal.session");
 
 type Raw = z.infer<typeof SUBSCRIPTION>;
@@ -45,9 +52,12 @@ type Item = z.infer<typeof ITEM>;
 
 const date = (at: number | null) => (at === null ? null : new Date(at * 1000));
 
-/** Ids come from events and from our tables. One that doesn't look like an id never becomes a part of an address. */
+/**
+ * Ids come from events and from our tables. One that doesn't look like an id never becomes a part of an address. A
+ * checkout's also names its mode: `cs_test_…`.
+ */
 function path(folder: string, id: string): string {
-  if (!/^[a-z]+_[A-Za-z0-9]+$/.test(id)) throw new ProviderError("bad-id");
+  if (!/^[a-z]+_((test|live)_)?[A-Za-z0-9]+$/.test(id)) throw new ProviderError("bad-id");
   return `/v1/${folder}/${id}`;
 }
 
@@ -98,6 +108,18 @@ export function stripeProvider(s: Extract<BillingSettings, { provider: "stripe" 
   const toOurs = (raw: Raw) => translate(inMode(raw), ourItem(raw) ?? raw.items.data[0]);
   const read = (id: string) => call("GET", path("subscriptions", id), { answer: SUBSCRIPTION });
 
+  const CHECKOUTS = "checkout/sessions";
+
+  /** Only an open page can be expired. For any other Stripe gives an error, and the page itself says what became of it. */
+  async function expire(id: string): Promise<z.infer<typeof CHECKOUT_STATE>> {
+    try {
+      return inMode(found(await call("POST", `${path(CHECKOUTS, id)}/expire`, { answer: CHECKOUT_STATE })));
+    } catch (e) {
+      if (!(e instanceof ProviderError) || e.code !== "http-400") throw e;
+      return inMode(found(await call("GET", path(CHECKOUTS, id), { answer: CHECKOUT_STATE })));
+    }
+  }
+
   return {
     id: "stripe",
     sellerOfRecord: "us",
@@ -123,6 +145,12 @@ export function stripeProvider(s: Extract<BillingSettings, { provider: "stripe" 
       });
       const { id, url } = inMode(found(answer));
       return { checkoutId: id, url };
+    },
+
+    async closeCheckout(id): Promise<ClosedCheckout> {
+      const { status, subscription } = await expire(id);
+      if (status === "open") throw new ProviderError("http-400");
+      return status === "expired" ? { state: "closed" } : { state: "paid", subscriptionId: subscription };
     },
 
     async openPortal(i) {

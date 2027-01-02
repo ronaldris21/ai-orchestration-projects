@@ -19,6 +19,8 @@ export const APP_GRANTS: AppGrants = {
     time_entry_tombstones: ["SELECT", "INSERT", "DELETE"],
     // A history the app only adds to. Its rows go with their workspace, by a cascade that runs as the table's owner.
     workspace_currency_changes: ["SELECT", "INSERT"],
+    // Opened, then closed. Turning one into another would skip closing its page at the provider (CLK-458).
+    billing_open_checkouts: ["SELECT", "INSERT", "DELETE"],
   },
 };
 

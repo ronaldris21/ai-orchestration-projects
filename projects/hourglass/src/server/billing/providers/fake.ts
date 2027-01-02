@@ -4,7 +4,7 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import { z } from "zod";
 import { billingFakeRecords } from "@/db/schema/billing-fake";
 import { type Interval, type Price, STATUSES } from "@/lib/billing/types";
-import { type CheckoutInput, type Provider, ProviderError, type ProviderSubscription, type WebhookEvent } from "../provider";
+import { type CheckoutInput, type ClosedCheckout, type Provider, ProviderError, type ProviderSubscription, type WebhookEvent } from "../provider";
 import type { BillingDb } from "../store";
 
 // The test provider: no money moves. It keeps its own records, and tells the app what happened the way a real one
@@ -37,6 +37,7 @@ const CHECKOUT = z.object({
   expiresAt: instant,
   successUrl: address,
   cancelUrl: address,
+  closed: z.boolean().default(false),
 });
 const SUBSCRIPTION = z.object({
   reference: text,
@@ -132,6 +133,18 @@ async function insert(db: BillingDb, record: { id: string; kind: Kind; data: obj
   return rows.length > 0;
 }
 
+/**
+ * One checkout under its lock, so that it is either paid or closed when both come at once. Look for its subscription only
+ * with the lock held.
+ */
+async function withCheckout<T>(db: BillingDb, id: string, run: (tx: BillingDb, c: z.infer<typeof CHECKOUT>) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ data: t.data }).from(t).where(where("checkout", id)).for("update");
+    if (!row) throw new ProviderError("http-404");
+    return run(tx, parse(CHECKOUT, row.data));
+  });
+}
+
 /** Changes one subscription under its lock, so that two changes at once don't lose one. */
 async function rewrite(db: BillingDb, id: string, to: (s: FakeSubscription) => FakeSubscription): Promise<FakeSubscription> {
   return db.transaction(async (tx) => {
@@ -208,19 +221,36 @@ function records(o: FakeOptions) {
   }
 
   /** Paying again changes nothing, whether at once or later. */
-  async function purchase(bought: z.infer<typeof CHECKOUT>): Promise<void> {
-    const ids = idsOf(bought.reference);
-    if (await dataOf(o.db, "subscription", ids.subscription)) return;
-    const now = o.now();
+  async function purchase(checkoutId: string): Promise<void> {
+    const made = await withCheckout(o.db, checkoutId, async (tx, bought) => {
+      const { subscription } = idsOf(bought.reference);
+      if (await dataOf(tx, "subscription", subscription)) return null;
+      const now = o.now();
+      await insert(tx, { id: subscription, kind: "subscription", data: subscriptionOf(bought, now), createdAt: now });
+      return subscription;
+    });
+    if (made) await send("created", made);
+  }
+
+  /** What a payment makes of a checkout. Refused when its page has closed. */
+  function subscriptionOf(bought: z.infer<typeof CHECKOUT>, now: Date): Omit<FakeSubscription, "id"> {
     const price = priceAt(o.prices, bought.priceId);
-    if (bought.expiresAt <= now || !price) throw new ProviderError("http-400");
+    if (bought.closed || bought.expiresAt <= now || !price) throw new ProviderError("http-400");
     const trialEnd = bought.trialDays > 0 ? new Date(now.getTime() + bought.trialDays * DAY_MS) : null;
-    const data = {
-      reference: bought.reference, customerId: ids.customer, priceId: bought.priceId, seats: bought.seats,
+    return {
+      reference: bought.reference, customerId: idsOf(bought.reference).customer, priceId: bought.priceId, seats: bought.seats,
       status: trialEnd ? "trialing" : "active", unitAmountMinor: price.amountMinor, currency: price.currency, interval: price.interval,
       trialEnd, periodEnd: trialEnd ?? periodAfter(now, price.interval), cancelAt: null, endedAt: null, createdAt: now, returnUrl: null,
     };
-    if (await insert(o.db, { id: ids.subscription, kind: "subscription", data, createdAt: now })) await send("created", ids.subscription);
+  }
+
+  async function close(checkoutId: string): Promise<ClosedCheckout> {
+    return withCheckout(o.db, checkoutId, async (tx, c) => {
+      const { subscription } = idsOf(c.reference);
+      if (await dataOf(tx, "subscription", subscription)) return { state: "paid", subscriptionId: subscription };
+      await tx.update(t).set({ data: { ...c, closed: true } }).where(where("checkout", checkoutId));
+      return { state: "closed" };
+    });
   }
 
   async function change(id: string, step: (s: FakeSubscription, now: Date) => Partial<FakeSubscription> | null): Promise<void> {
@@ -234,11 +264,11 @@ function records(o: FakeOptions) {
     await send(next.status === "canceled" ? "deleted" : "updated", id);
   }
 
-  return { subscription, purchase, change };
+  return { subscription, purchase, close, change };
 }
 
 export function fakeProvider(o: FakeOptions): FakeProvider {
-  const { subscription, purchase, change } = records(o);
+  const { subscription, purchase, close, change } = records(o);
   const priceOf = (key: string) => priceAt(o.prices, key);
   const pageAt = (path: string) => new URL(`/billing-test/${path}`, o.origin).href;
 
@@ -260,6 +290,8 @@ export function fakeProvider(o: FakeOptions): FakeProvider {
       }
       return { checkoutId: id, url: pageAt(`checkout/${id}`) };
     },
+
+    closeCheckout: close,
 
     async openPortal({ customerId, subscriptionId, returnUrl }) {
       await rewrite(o.db, subscriptionId, (s) => {
@@ -296,8 +328,8 @@ export function fakeProvider(o: FakeOptions): FakeProvider {
     readWebhook: (body, headers, now) => readEvent(body, headers, now, o.secret),
 
     async act(id, step) {
-      const bought = step === "pay" ? await checkoutOf(o.db, id) : null;
-      return bought ? purchase(bought) : change(id, STEPS[step]);
+      const isCheckout = step === "pay" && (await dataOf(o.db, "checkout", id)) !== undefined;
+      return isCheckout ? purchase(id) : change(id, STEPS[step]);
     },
 
     async checkout(id) {
