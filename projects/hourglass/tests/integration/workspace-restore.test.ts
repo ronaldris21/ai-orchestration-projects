@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { restoreWorkspaceAction } = await import("@/app/(app)/actions");
-const { acceptInvite, previewInvite } = await import("@/server/members");
+const { acceptInvite, previewInvite } = await import("@/server/invites");
 const { deleteWorkspace, listDeletedWorkspaces, restoreWorkspace } = await import("@/server/workspace-deletion");
 const { purgeOneWorkspace } = await import("@/server/workspace-purge");
 const { createWorkspace, listMemberships } = await import("@/server/workspaces");
