@@ -1,12 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState } from "react";
 import { logOut } from "@/app/(auth)/actions";
 import { createWorkspaceAction } from "@/app/(app)/actions";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { FormError, Input, Label } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
 
 export function CreateWorkspaceForm() {
   const [state, action, pending] = useActionState(createWorkspaceAction, undefined);
@@ -29,9 +27,6 @@ export function CreateWorkspaceForm() {
           Log out
         </Button>
       </form>
-      <Link href="/account/delete" className={cn(buttonVariants({ variant: "destructive" }))}>
-        Delete my account
-      </Link>
     </div>
   );
 }
