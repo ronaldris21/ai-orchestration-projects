@@ -17,7 +17,8 @@ export type RefProblem = { field: "projectId" | "tagIds"; message: string };
 
 const PROJECT_NOT_FOUND: RefProblem = { field: "projectId", message: "Project not found." };
 const TAG_NOT_FOUND: RefProblem = { field: "tagIds", message: "Tag not found." };
-const PROJECT_FK = "time_entries_project_id_projects_id_fk";
+/** A project that is gone breaks both keys, and Postgres names the one it checks first (CLK-135). */
+const PROJECT_FKS = new Set(["time_entries_project_id_projects_id_fk", "time_entries_project_fk"]);
 const TAG_FK = "time_entry_tags_tag_fk";
 
 /** The project in `workspaceId`; an archived one is accepted only when it is `keepId`, the one the entry already has. */
@@ -121,7 +122,7 @@ export function refViolation(err: unknown): RefProblem | null {
   for (let e: unknown = err, depth = 0; e && typeof e === "object" && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
     const pg = e as { code?: string; constraint_name?: string };
     if (pg.code !== PG_FOREIGN_KEY_VIOLATION) continue;
-    if (pg.constraint_name === PROJECT_FK) return PROJECT_NOT_FOUND;
+    if (PROJECT_FKS.has(pg.constraint_name ?? "")) return PROJECT_NOT_FOUND;
     if (pg.constraint_name === TAG_FK) return TAG_NOT_FOUND;
   }
   return null;
