@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
 import { DeletedWorkspaces } from "@/components/workspaces/deleted-workspaces";
 import { PASSWORD_CHANGED_COOKIE } from "@/lib/password-changed";
+import { cn } from "@/lib/utils";
 import { getContext } from "@/server/context";
 import { signIn } from "@/server/sign-in-methods";
 import { listDeletedWorkspaces } from "@/server/workspace-deletion";
@@ -25,6 +28,15 @@ export default async function ProfilePage() {
       <OtherDevicesForm />
       <DownloadEntries workspace={workspace} />
       <DeletedWorkspaces workspaces={await listDeletedWorkspaces({ user })} />
+      <section aria-labelledby="delete-account" className="flex flex-col items-start gap-4 rounded-lg border bg-background p-6">
+        <h2 id="delete-account" className="text-lg font-semibold">
+          Delete your account
+        </h2>
+        <p className="text-sm text-muted-foreground">The next page shows what is deleted and what stays, before anything happens.</p>
+        <Link href="/account/delete" className={cn(buttonVariants({ variant: "destructive", size: "lg" }), "border-input bg-card")}>
+          Delete my account
+        </Link>
+      </section>
     </div>
   );
 }

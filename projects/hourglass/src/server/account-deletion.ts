@@ -43,10 +43,21 @@ export async function planAccountDeletion(ex: Executor, userId: string): Promise
   };
 }
 
-/** "session-ended": the session or the password changed meanwhile. "busy": something else held the same rows; try again. */
+/** What the page of the signed-in person lists before they decide. */
+export const myDeletionPlan = (s: Session): Promise<DeletionPlan> => planAccountDeletion(getDb(), s.user.id);
+
+/** What the page named before the press: whose account, and the ids of the workspaces that go. Only compared, never used to choose what is deleted. */
+export type Listed = { account: string; goes: string[] };
+
+const unlisted = (plan: DeletionPlan, listed: Listed): boolean => plan.goes.some((w) => !listed.goes.includes(w.id));
+
+/**
+ * "page-outdated": the page named another account, or not every workspace that would go. "session-ended": the session
+ * or the password changed meanwhile. "busy": something else held the same rows; try again.
+ */
 export type DeleteAccountResult =
   | { ok: true }
-  | { ok: false; code: "wrong-password" | "session-ended" | "busy" | "not-available" }
+  | { ok: false; code: "page-outdated" | "wrong-password" | "session-ended" | "busy" | "not-available" }
   | { ok: false; code: "owns-shared"; workspaces: OwnedWorkspace[] }
   | { ok: false; retryAfter: number };
 
@@ -59,7 +70,7 @@ class Refused extends Error {
 /** A membership came in after the locks were taken. */
 class StartOver extends Error {}
 
-type Proof = { userId: string; sessionId: string; accountId: string; verifiedHash: string };
+type Proof = { userId: string; sessionId: string; accountId: string; verifiedHash: string; listed: Listed };
 
 const LOCK_TIMEOUT = "5s";
 const MAX_TRIES = 3;
@@ -121,8 +132,10 @@ async function deleteIn(tx: Tx, proof: Proof): Promise<void> {
   await tx.execute(sql`select set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`);
   const locked = await lockAround(tx, me);
   const { email } = await lockPerson(tx, me, locked.memberships);
-  const { blocking, goes } = await planAccountDeletion(tx, me);
+  const plan = await planAccountDeletion(tx, me);
+  const { blocking, goes } = plan;
   if (blocking.length > 0) throw new Refused({ ok: false, code: "owns-shared", workspaces: blocking });
+  if (unlisted(plan, proof.listed)) throw new Refused({ ok: false, code: "page-outdated" });
   await deleteCredentials(tx, proof, email);
   // A minute ahead: the purge never meets a workspace whose deletion is not committed yet.
   await tx.update(workspaces).set({ purgeAt: sql`now() + interval '1 minute'` }).where(inArray(workspaces.id, goes.map((w) => w.id)));
@@ -160,11 +173,13 @@ async function checkPassword(password: string, headers: Headers): Promise<Checke
 
 /**
  * Deletes the caller's own account for good, after checking their password again in the login limiter's budget.
- * Anything but `ok: true` changed nothing. There is no parameter for whose account: it is the session's.
+ * Anything but `ok: true` changed nothing. Whose account it is comes from the session; `listed` can only refuse.
  */
-export async function deleteMyAccount(s: Session, password: string, deps: PasswordChangeDeps): Promise<DeleteAccountResult> {
+export async function deleteMyAccount(s: Session, password: string, listed: Listed, deps: PasswordChangeDeps): Promise<DeleteAccountResult> {
   // Nothing else proves who is asking yet: CLK-468 part c.
   if (!signIn().password.on) return { ok: false, code: "not-available" };
+  // Before the password: two accounts can share one (another tab may have signed in). Asked again under the locks.
+  if (listed.account !== s.user.id || unlisted(await myDeletionPlan(s), listed)) return { ok: false, code: "page-outdated" };
   // Never anybody's password, so it is not hashed and the limiter doesn't count it.
   if (password.length === 0 || password.length > PASSWORD_MAX) return { ok: false, code: "wrong-password" };
   let checked: Checked = { outcome: "wrong" };
@@ -174,13 +189,13 @@ export async function deleteMyAccount(s: Session, password: string, deps: Passwo
   };
   const verdict = await (deps.guard ?? checkLogin).run(deps.ip, s.user.email, attempt, deps.now);
   if ("retryAfter" in verdict) return { ok: false, retryAfter: verdict.retryAfter };
-  return finish(s, checked);
+  return finish(s, checked, listed);
 }
 
-async function finish(s: Session, checked: Checked): Promise<DeleteAccountResult> {
+async function finish(s: Session, checked: Checked, listed: Listed): Promise<DeleteAccountResult> {
   if (checked.outcome === "wrong") return { ok: false, code: "wrong-password" };
   if (checked.outcome === "ended") return { ok: false, code: "session-ended" };
-  const result = await deletePerson({ userId: s.user.id, sessionId: s.sessionId, accountId: checked.accountId, verifiedHash: checked.verifiedHash });
+  const result = await deletePerson({ userId: s.user.id, sessionId: s.sessionId, accountId: checked.accountId, verifiedHash: checked.verifiedHash, listed });
   if (result.ok) {
     const app = { version: process.env.APP_VERSION ?? "unknown", env: process.env.APP_ENV ?? "unknown" };
     process.stderr.write(`${accountDeletedLine({ userId: s.user.id, now: new Date(), app })}\n`);

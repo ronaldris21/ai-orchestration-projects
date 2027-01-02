@@ -1,17 +1,18 @@
 "use server";
 
 import { isAPIError } from "better-auth/api";
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { HOME_HREF } from "@/config/home";
 import { isValidEmail, parseLoginInput, PASSWORD_MAX } from "@/lib/login-input";
 import { METHOD_OFF } from "@/lib/sign-in";
 import { tooMany } from "@/lib/too-many-attempts";
 import { getAuth } from "@/server/auth";
-import { credentialStamp, discardSession, revokeIfCredentialChanged, sessionCookieName } from "@/server/credential-stamp";
+import { credentialStamp, discardSession, revokeIfCredentialChanged } from "@/server/credential-stamp";
 import { openLastWorkspace } from "@/server/last-workspace";
 import { checkLogin, checkSignup } from "@/server/rate-limit";
 import { clientIp, field, isTimeZone, nameField, safeNext } from "@/server/request";
+import { clearSessionCookie } from "@/server/session-cookie";
 import { signIn } from "@/server/sign-in-methods";
 import { invitedEmailFor, registerAccount } from "@/server/signup";
 
@@ -85,11 +86,6 @@ async function credentialsAccepted(email: string, password: string): Promise<boo
   if (revoked) await clearSessionCookie();
   else await openLastWorkspace(token, userId);
   return !revoked;
-}
-
-async function clearSessionCookie(): Promise<void> {
-  const name = await sessionCookieName();
-  (await cookies()).delete({ name, path: "/", secure: name.startsWith("__Secure-") });
 }
 
 export async function logOut(): Promise<void> {

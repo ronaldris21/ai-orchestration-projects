@@ -31,6 +31,7 @@ const sql = postgres(inject("databaseUrl"), { max: 4, onnotice: () => {} });
 const db = drizzle(sql, { schema });
 
 const account = await import("@/app/(app)/actions");
+const person = await import("@/app/account/actions");
 const auth = await import("@/app/(auth)/actions");
 const clients = await import("@/app/(app)/clients/actions");
 const projects = await import("@/app/(app)/projects/actions");
@@ -305,6 +306,15 @@ describe("team, workspace, profile and auth actions", () => {
       { answers: ["nothing"] },
     );
     await expectNoServerError((g) => account.changePasswordAction(undefined, form({ currentPassword: g, newPassword: "short", confirmPassword: "short" })));
+    const page = { account: ids.user };
+    // These requests carry no session cookie, so whatever could be a password is answered with the login page.
+    await expectNoServerError(
+      (g) => person.deleteAccountAction(undefined, form({ ...page, password: g })).catch((e: Error) => (e.message === "redirect /login?next=%2Faccount%2Fdelete" ? undefined : Promise.reject(e))),
+      { answers: ["invalid", "nothing"] },
+    );
+    for (const listed of ["account", "goes"]) {
+      await expectNoServerError((g) => person.deleteAccountAction(undefined, form({ ...page, password: "", [listed]: g })), { answers: ["invalid"] });
+    }
   });
 
   it("sign up and log in", async () => {

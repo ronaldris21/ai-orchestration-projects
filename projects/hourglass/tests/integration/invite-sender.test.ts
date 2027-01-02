@@ -10,7 +10,8 @@ import { untilBlockedBy, whileHeld } from "./helpers/barrier";
 const url = inject("databaseUrl");
 process.env.DATABASE_URL = url;
 
-const { acceptInvite, changeRole, createInvite, keepInvite, listInvites, previewInvite, removeMember, revokeInvite } = await import("@/server/members");
+const { acceptInvite, createInvite, keepInvite, listInvites, previewInvite, revokeInvite } = await import("@/server/invites");
+const { changeRole, removeMember } = await import("@/server/members");
 const { invitedEmailFor } = await import("@/server/signup");
 const { getDb } = await import("@/db/client");
 

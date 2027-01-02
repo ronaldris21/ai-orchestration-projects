@@ -4,7 +4,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "@/db/schema";
 import { DEFAULT_PREFERENCES } from "@/lib/format";
-import { deleteMyAccount } from "@/server/account-deletion";
+import { getDb } from "@/db/client";
+import { deleteMyAccount, type Listed, planAccountDeletion } from "@/server/account-deletion";
 import { getAuth } from "@/server/auth";
 import type { Context, Session } from "@/server/context";
 import { createLoginGuard } from "@/server/rate-limit";
@@ -51,9 +52,15 @@ export async function signIn({ email }: Person): Promise<Device> {
   return { headers, session: { user: { id: got.user.id, name: got.user.name, email: got.user.email, timezone: "UTC", prefs: DEFAULT_PREFERENCES }, sessionId: got.session.id, activeWorkspaceId: null } };
 }
 
-/** A guard of its own for each call, so that no test delays another. */
-export const deleteAccount = (d: Device, password = PASSWORD, deps: Partial<Parameters<typeof deleteMyAccount>[2]> = {}) =>
-  deleteMyAccount(d.session, password, { headers: d.headers, ip: null, guard: createLoginGuard(), ...deps });
+/** What the page lists for this person now, as its form sends it. */
+export const listedFor = async ({ session }: Device): Promise<Listed> => ({
+  account: session.user.id,
+  goes: (await planAccountDeletion(getDb(), session.user.id)).goes.map((w) => w.id),
+});
+
+/** Opens the page and presses the button, or presses it on a page opened before (`listed`). A guard of its own for each call, so that no test delays another. */
+export const deleteAccount = async (d: Device, password = PASSWORD, { listed, ...deps }: Partial<Parameters<typeof deleteMyAccount>[3]> & { listed?: Listed } = {}) =>
+  deleteMyAccount(d.session, password, listed ?? (await listedFor(d)), { headers: d.headers, ip: null, guard: createLoginGuard(), ...deps });
 
 export const contextOf = (p: Person, workspaceId: string, role: Context["role"]): Context => ({
   user: { id: p.id, name: p.name, email: p.email, timezone: "UTC", prefs: DEFAULT_PREFERENCES },

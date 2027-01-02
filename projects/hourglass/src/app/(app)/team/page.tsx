@@ -5,7 +5,8 @@ import type { MemberRow } from "@/components/team/types";
 import { initials } from "@/lib/initials";
 import { teamTab } from "@/lib/team-list";
 import { getContext, type Context } from "@/server/context";
-import type { Member, PendingInvite } from "@/server/members";
+import type { PendingInvite } from "@/server/invites";
+import type { Member } from "@/server/members";
 import { canManageTeam, MEMBER_CHANGE_MESSAGES, memberActionsFor } from "@/server/roles";
 import { getTeam } from "@/server/team";
 

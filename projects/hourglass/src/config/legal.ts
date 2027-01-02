@@ -42,31 +42,32 @@ const operator = (legal: Legal) => [`Run by: ${set(legal.operator)}`, `Contact a
 // What is kept, and what for.
 const KEPT: LegalRow[] = [
   {
-    // src/db/schema/auth.ts (user); the time zone at sign-up: src/app/(auth)/signup/signup-form.tsx.
+    // src/db/schema/auth.ts (user); the time zone at sign-up: src/app/(auth)/signup/signup-form.tsx. What a deletion
+    // leaves of the row, and the name it gives: emptied() in src/server/account-deletion.ts.
     what: "Your name, email address, time zone and display settings",
     why: "To run your account. The time zone starts as the one your browser reports when you sign up.",
-    kept: "As long as your account exists. You can't delete your account in the app yet.",
+    kept: "Until you delete your account. Then only a random id, its dates and placeholder values stay, under the name “Deleted person” and the id's first four characters, so that a team's reports still add up.",
   },
   {
     // src/db/schema/auth.ts (account.password), hashed by better-auth: src/server/auth.ts.
     what: "Your password",
     why: "To log you in. Only a hash of it is stored, never the password itself.",
-    kept: "As long as your account exists. A new password replaces the old hash.",
+    kept: "Until you delete your account. A new password replaces the old hash.",
   },
   {
     // src/db/schema/auth.ts (session); expiresIn: src/server/auth.ts; removal: src/server/sessions.ts and
-    // src/app/(auth)/actions.ts. Nothing sweeps a login that has run out.
+    // src/app/(auth)/actions.ts, and src/server/account-deletion.ts. Nothing sweeps a login that has run out.
     what: "For each login: when it happened, and the network (IP) address and browser your connection reports",
     why: "To keep you logged in, and to end logins",
-    kept: "Removed when you log out, change your password or log out your other devices. A login stops working after 30 days without use, but its record is not removed on a schedule.",
+    kept: "Removed when you log out, change your password, log out your other devices or delete your account. A login stops working after 30 days without use, but its record is not removed on a schedule.",
   },
   {
     // src/db/schema/time-entries.ts, clients-projects.ts, tags.ts, billable-rates.ts, currency-changes.ts.
     // Only archived: src/server/tags.ts, src/server/clients.ts, src/server/projects.ts. History: src/server/rates.ts.
-    // A deleted workspace: src/server/workspace-deletion.ts, src/server/workspace-purge.ts.
+    // Workspaces: src/server/workspace-deletion.ts, src/server/account-deletion.ts, src/server/workspace-purge.ts.
     what: "What you record: workspace names, time entries and their descriptions, projects, clients, tags, billing rates and currency",
     why: "This is the service",
-    kept: "Until someone deletes it. Tags, clients with projects, and projects with time on them can be archived but not deleted. A rate that is replaced or removed, and each change of currency, stays as history. The owner of a workspace can delete it. Nobody can open it then, and everything in it is removed 14 days later, unless the owner restores it before that.",
+    kept: "Until someone deletes it. Tags, clients with projects, and projects with time on them can be archived but not deleted. A rate that is replaced or removed, and each change of currency, stays as history. The owner of a workspace can delete it. Nobody can open it then, and everything in it is removed 14 days later, unless the owner restores it before that. Deleting your account deletes the workspaces that only you are in, without that wait, and one you deleted before can no longer be restored. In other people's workspaces your time entries and their descriptions stay.",
   },
   {
     // UNDO_TOAST_MS: src/components/tracker/entry-toasts.tsx; UNDO_WINDOW_SECONDS: src/server/time-entries.ts;
@@ -76,10 +77,10 @@ const KEPT: LegalRow[] = [
     kept: "The Undo button shows for 6 seconds. A copy is kept for 60 seconds, then removed from the database within 5 minutes while the app is running. Earlier backup copies still hold it.",
   },
   {
-    // INVITE_TTL_MS, revokeInvite and revokeInvitesFor: src/server/members.ts.
+    // INVITE_TTL_MS, revokeInvite and revokeInvitesFor: src/server/invites.ts. By address: src/server/account-deletion.ts.
     what: "Email addresses that are invited to a workspace",
     why: "To let that person join",
-    kept: "The link works for 7 days. Revoking a pending invite removes it. The records of accepted and expired invites stay.",
+    kept: "The link works for 7 days. Revoking a pending invite removes it. The records of accepted and expired invites stay until the invited person deletes their account or the workspace is deleted.",
   },
   {
     // src/db/schema/login-attempts.ts; the sweep runs only after a failed attempt: src/server/rate-limit.ts.
@@ -119,7 +120,7 @@ const SEEN_BY: string[] = [
   "Everyone in a workspace can see the names and email addresses of its members, and its projects, clients and tags.",
   // accessible(): src/server/time-entries.ts; src/server/reports.ts; src/server/rates.ts.
   "Owners and admins can see, change and delete the time every member records there, and set billing rates. A member sees only their own time.",
-  // previewInvite: src/server/members.ts.
+  // previewInvite: src/server/invites.ts.
   "Anyone who has an invite link can see the name of the workspace and the address the invite is for.",
   // src/db/schema/index.ts: no column is hidden from whoever holds the database.
   "Whoever runs the service can read the database and its backup copies.",
@@ -131,7 +132,7 @@ const IN_THE_BROWSER: LegalRow[] = [
   // CLK-400, rememberWorkspace: 400 days, five people, written on a switch, create or join; logout leaves it.
   {
     what: "Last-workspace cookie",
-    why: "Opens the workspace you used last when you log in again. It holds your user id and that workspace's id, for up to five people who use this browser. Logging out does not remove it.",
+    why: "Opens the workspace you used last when you log in again. It holds your user id and that workspace's id, for up to five people who use this browser. Logging out or deleting your account does not remove it.",
     kept: "400 days after it was last set",
   },
   // src/lib/password-changed.ts, set in src/app/(app)/actions.ts.
@@ -154,8 +155,8 @@ const CHOICES: string[] = [
   "In Profile you can change your name, time zone, display settings and password. You can't change your email address yet.",
   // src/server/export/my-entries-csv.ts; MAX_EXPORT_ENTRIES: src/lib/reports/csv.ts.
   "In Profile you can download the time entries you have stopped in the current workspace, as a CSV file of up to 50,000 entries. A very large history has to be downloaded in date ranges from Reports.",
-  // No such action under src/app/.
-  "You can't delete your account in the app yet.",
+  // src/app/account/delete/page.tsx; src/server/account-deletion.ts.
+  "In Profile you can also delete your account. The page shows first which workspaces are deleted with it and where your time entries stay. While other people are in a workspace you own, you can't.",
 ];
 
 export function privacySections(legal: Legal): LegalSection[] {
@@ -218,11 +219,12 @@ export function termsSections(legal: Legal): LegalSection[] {
     },
     {
       title: "How to stop",
-      // memberChangeDenied: src/server/roles.ts (a member can't remove themselves).
+      // memberChangeDenied: src/server/roles.ts (a member can't remove themselves). src/server/account-deletion.ts.
       paragraphs: [
         "You can stop using the service at any time.",
         "To leave a workspace, ask its owner or an admin to remove you. An admin can also leave from the Team page. The owner can't leave.",
-        "The time you recorded stays in the workspace. You can't delete your account in the app yet.",
+        "The time you recorded stays in the workspace.",
+        "You can delete your account from your profile. The workspaces that only you are in are deleted with it. While other people are in a workspace you own, you can't.",
       ],
     },
   ];

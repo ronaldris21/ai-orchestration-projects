@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
+import { buttonVariants } from "@/components/ui/button";
 import { DeletedWorkspaces } from "@/components/workspaces/deleted-workspaces";
 import { HOME_HREF } from "@/config/home";
 import { displayPrefs } from "@/lib/format";
 import { FormatProvider } from "@/lib/format/provider";
+import { cn } from "@/lib/utils";
 import { getOptionalContext, getSession } from "@/server/context";
 import { listDeletedWorkspaces } from "@/server/workspace-deletion";
 import { CreateWorkspaceForm } from "./create-workspace-form";
@@ -27,6 +30,9 @@ export default async function WelcomePage() {
           <DeletedWorkspaces workspaces={await listDeletedWorkspaces(session)} />
         </FormatProvider>
       </div>
+      <Link href="/account/delete" className={cn(buttonVariants({ variant: "destructive" }), "border-input bg-card")}>
+        Delete my account
+      </Link>
     </div>
   );
 }

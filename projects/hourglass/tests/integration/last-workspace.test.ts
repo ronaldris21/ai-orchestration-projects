@@ -40,7 +40,7 @@ let registerAccount: typeof import("@/server/signup").registerAccount;
 let getAuth: typeof import("@/server/auth").getAuth;
 let account: typeof import("@/server/account");
 let workspaces: typeof import("@/server/workspaces");
-let members: typeof import("@/server/members");
+let invites: typeof import("@/server/invites");
 let logIn: typeof import("@/app/(auth)/actions").logIn;
 
 beforeAll(async () => {
@@ -52,7 +52,7 @@ beforeAll(async () => {
   ({ getAuth } = await import("@/server/auth"));
   account = await import("@/server/account");
   workspaces = await import("@/server/workspaces");
-  members = await import("@/server/members");
+  invites = await import("@/server/invites");
   ({ logIn } = await import("@/app/(auth)/actions"));
 });
 
@@ -149,8 +149,8 @@ describe("logging in again opens the workspace last used", () => {
   it("after joining it by invite", async () => {
     const ann = await person();
     const owner = await person();
-    const sender = { user: { id: owner.id }, workspace: { id: owner.first }, role: "owner" } as Parameters<typeof members.createInvite>[1];
-    const invite = await members.createInvite(db, sender, ann.email, "member");
+    const sender = { user: { id: owner.id }, workspace: { id: owner.first }, role: "owner" } as Parameters<typeof invites.createInvite>[1];
+    const invite = await invites.createInvite(db, sender, ann.email, "member");
     if (!invite.ok) throw new Error(invite.error);
     expect((await account.acceptInviteForSession(await session(ann), invite.value.token)).ok).toBe(true);
 

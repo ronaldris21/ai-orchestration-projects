@@ -214,7 +214,7 @@ describe("somebody else's change at the same moment", () => {
     expect(await person()).toMatchObject({ name: zelda.name, email: zelda.email, deletedAt: null });
   });
 
-  it("a workspace the person creates meanwhile is found, and goes as well", async () => {
+  it("a workspace the person creates meanwhile is found: nothing is deleted until the page has listed it", async () => {
     const device = await signIn(zelda);
     const late = crypto.randomUUID();
     const deleted = await whileHeld(
@@ -226,8 +226,13 @@ describe("somebody else's change at the same moment", () => {
       },
       () => deleteAccount(device),
     );
-    expect(deleted).toEqual({ ok: true });
-    expect((await db.select().from(workspaces).where(eq(workspaces.id, late)))[0]!.purgeAt).not.toBeNull();
+    const lateCo = async () => (await db.select().from(workspaces).where(eq(workspaces.id, late)))[0]!;
+    expect(deleted).toEqual({ ok: false, code: "page-outdated" });
+    expect(await person()).toMatchObject({ name: zelda.name, email: zelda.email, deletedAt: null });
+    expect([(await lateCo()).purgeAt, (await memberships()).length]).toEqual([null, 2]);
+
+    expect(await deleteAccount(device)).toEqual({ ok: true });
+    expect((await lateCo()).purgeAt).not.toBeNull();
     expect(await memberships()).toEqual([]);
   });
 

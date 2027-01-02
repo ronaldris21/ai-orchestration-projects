@@ -1,8 +1,9 @@
 // The app's database role: what it may do on each table, the SQL that makes a database match, and the check that it does.
 //
 // `hourglass_app` has the grants on every served database but cannot log in yet: the app still connects as the owner until
-// CLK-104. CI and preview servers log in as a role of their own run, `<database>_app`, with the same grants.
-import { randomBytes } from "node:crypto";
+// CLK-104 part b. Every app on a throwaway database (CI, previews, the deploy's regression, the new image on its rehearsal
+// copy, prove:error-log) logs in as a role of its own run, `<database>_app`, with the same grants.
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import postgres from "postgres";
 import { registerSecret } from "./env";
 
@@ -16,13 +17,16 @@ export const APP_GRANTS: AppGrants = {
   narrowed: {
     // Written once, then deleted by undo or by the purge (CLK-128, CLK-144).
     time_entry_tombstones: ["SELECT", "INSERT", "DELETE"],
+    // A history the app only adds to. Its rows go with their workspace, by a cascade that runs as the table's owner.
+    workspace_currency_changes: ["SELECT", "INSERT"],
   },
 };
 
 /** Fixed advisory-lock key ("hrglsgra" as ASCII). Every grant run on a database takes it. */
 export const APP_GRANT_LOCK_KEY = "7526191642779808353"; // bigint
 
-export const RUN_ROLE_NAME = /^(ci|preview)_\d{13}_[0-9a-f]{6}_app$/;
+/** The login of one throwaway database. A sweep drops a role by this name alone, so nothing else may be named like it. */
+export const RUN_ROLE_NAME = /^(ci|preview|rehearsal_[0-9a-f]{12})_\d{13}_[0-9a-f]{6}_app$/;
 export const runRoleOf = (dbName: string): string => `${dbName}_app`;
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -60,7 +64,7 @@ export function appGrantStatements(role: string, owner: string, db: string, gran
   ];
 }
 
-/** Creates `role` if it is missing and turns off any attribute it should not have. It never touches LOGIN: CLK-104 owns that. */
+/** Creates `role` if it is missing and turns off any attribute it should not have. It never touches LOGIN. */
 async function ensureRole(tx: postgres.TransactionSql, role: string): Promise<void> {
   const read = () => tx<Record<Attribute, boolean>[]>`select rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls from pg_roles where rolname = ${role}`;
   let [found] = await read();
@@ -162,15 +166,27 @@ export async function convergeAppRole(sql: postgres.Sql, role: string = APP_ROLE
   if (problems.length) throw new AppRoleError(problems);
 }
 
-/** A login role for one throwaway database, dropped with it. Its random password lives in this process and the server only. */
+/**
+ * What Postgres stores for an ASCII `password` (SCRAM-SHA-256, RFC 5803). CREATE ROLE gets this and not the password, because
+ * the text of a statement that fails goes to the server's log and into the error.
+ */
+function scramVerifier(password: string): string {
+  const salt = randomBytes(16);
+  const salted = pbkdf2Sync(password, salt, 4096, 32, "sha256");
+  const key = (name: string) => createHmac("sha256", salted).update(name).digest();
+  const stored = createHash("sha256").update(key("Client Key")).digest("base64");
+  return `SCRAM-SHA-256$4096:${salt.toString("base64")}$${stored}:${key("Server Key").toString("base64")}`;
+}
+
+/** A login role for one migrated throwaway database, dropped with it. Only this process and the app it starts know its random password. */
 export async function createRunRole(ownerUrl: string, dbName: string): Promise<{ role: string; url: string }> {
   const role = runRoleOf(dbName);
-  if (!RUN_ROLE_NAME.test(role)) throw new Error(`refusing a run role for ${dbName}: only ci_* and preview_* throwaway databases get one`);
+  if (!RUN_ROLE_NAME.test(role)) throw new Error(`refusing a run role for ${dbName}: only ci_* and preview_* throwaway databases and rehearsal copies get one`);
   const password = randomBytes(32).toString("hex");
   registerSecret(password);
   const sql = postgres(ownerUrl, { max: 1, onnotice: () => {} });
   try {
-    await sql.unsafe(`CREATE ROLE ${ident(role)} LOGIN ${ALL_OFF} PASSWORD '${password}'`);
+    await sql.unsafe(`CREATE ROLE ${ident(role)} LOGIN ${ALL_OFF} PASSWORD '${scramVerifier(password)}'`);
     await convergeAppRole(sql, role);
   } finally {
     await sql.end();
@@ -181,9 +197,8 @@ export async function createRunRole(ownerUrl: string, dbName: string): Promise<{
   return { role, url: url.toString() };
 }
 
-/** Why the server at `serverUrl` is not using the database as `role`, or null. Its health check opens the connection this looks for. */
-export async function serverRoleProblem(ownerUrl: string, serverUrl: string, role: string): Promise<string | null> {
-  await fetch(`${serverUrl}/api/health`, { signal: AbortSignal.timeout(10_000) });
+/** Why the app servers on this database are not connected as `role`, or null. An idle app closes its connections after 30 s, so ask right after a request. */
+export async function appLoginProblem(ownerUrl: string, role: string): Promise<string | null> {
   const sql = postgres(ownerUrl, { max: 1, onnotice: () => {} });
   try {
     const rows = await sql<{ usename: string }[]>`
@@ -195,4 +210,10 @@ export async function serverRoleProblem(ownerUrl: string, serverUrl: string, rol
   } finally {
     await sql.end();
   }
+}
+
+/** `appLoginProblem` for the server at `serverUrl`. Its health check opens the connection this looks for. */
+export async function serverRoleProblem(ownerUrl: string, serverUrl: string, role: string): Promise<string | null> {
+  await fetch(`${serverUrl}/api/health`, { signal: AbortSignal.timeout(10_000) });
+  return appLoginProblem(ownerUrl, role);
 }

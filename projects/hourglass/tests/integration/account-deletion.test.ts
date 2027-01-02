@@ -1,6 +1,6 @@
 // CLK-447: deleting an account empties the person and leaves the team's hours. Every table is read whole before and
 // after, so a row of anybody else that changes, or a trace of the person that stays, fails here. Races: the other file.
-import { asc, eq, sql as dsql, sum } from "drizzle-orm";
+import { and, asc, eq, sql as dsql, sum } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import * as schema from "@/db/schema";
 import type { ReportFilterState } from "@/lib/reports/filters";
@@ -8,7 +8,7 @@ import type { Context } from "@/server/context";
 import { emailKeys, queueEmail } from "@/server/email";
 import { createLoginGuard } from "@/server/rate-limit";
 import { purgeOneWorkspace } from "@/server/workspace-purge";
-import { type AccountDb, changes, contextOf, deleteAccount, type Device, holding, openAccountDb, PASSWORD, type Person, secondsAgo, signIn, signUp, snapshot } from "./helpers/account-db";
+import { type AccountDb, changes, contextOf, deleteAccount, type Device, holding, listedFor, openAccountDb, PASSWORD, type Person, secondsAgo, signIn, signUp, snapshot } from "./helpers/account-db";
 
 const current = vi.hoisted(() => ({ ctx: null as Context | null }));
 vi.mock("@/server/context", () => ({ getContext: async () => current.ctx }));
@@ -16,7 +16,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: as
 
 const { planAccountDeletion } = await import("@/server/account-deletion");
 const { createWorkspace, listMemberships } = await import("@/server/workspaces");
-const { previewInvite } = await import("@/server/members");
+const { previewInvite } = await import("@/server/invites");
 const { entryAmountMinor } = await import("@/server/entry-amounts");
 const { getDetailedExport, getDetailedReport, getSummaryReport } = await import("@/server/reports");
 const { getAuth } = await import("@/server/auth");
@@ -332,6 +332,58 @@ describe("the workspaces", () => {
   });
 });
 
+describe("a page that is out of date", () => {
+  const OUTDATED = { ok: false, code: "page-outdated" };
+  /** A guard that says whether the password was judged at all. */
+  function watched() {
+    const guard = createLoginGuard();
+    return { guard, run: vi.spyOn(guard, "run") };
+  }
+
+  it("opened for another account with the same password deletes neither of the two", async () => {
+    const { zelda } = await world();
+    const page = await listedFor(await signIn(zelda));
+    const second = await signUp(own, "Zelda Second");
+    await createWorkspace(db, second.id, "Second Co");
+    const device = await signIn(second);
+    const before = await snapshot(sql);
+    const { guard, run } = watched();
+    expect(await deleteAccount(device, PASSWORD, { listed: page, guard })).toEqual(OUTDATED);
+    // The account alone tells them apart when the page had no list.
+    const empty = { account: zelda.id, goes: [] };
+    await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, second.id));
+    expect(await deleteAccount(device, PASSWORD, { listed: empty, guard })).toEqual(OUTDATED);
+    expect(run).not.toHaveBeenCalled();
+    expect(Object.keys(changes(before, await snapshot(sql)))).toEqual(["workspace_members"]);
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("does not delete a workspace it never listed, and says so before the password is judged", async () => {
+    const { zelda, team, olga } = await world();
+    const device = await signIn(zelda);
+    const page = await listedFor(device);
+    await createWorkspace(db, zelda.id, "Made Meanwhile");
+    const before = await snapshot(sql);
+    const { guard, run } = watched();
+    for (const password of [PASSWORD, "not her password"]) expect(await deleteAccount(device, password, { listed: page, guard })).toEqual(OUTDATED);
+    expect(run).not.toHaveBeenCalled();
+    expect(changes(before, await snapshot(sql))).toEqual({});
+
+    // One that was listed as staying and is now hers alone would go as well.
+    const fresh = await listedFor(device);
+    await db.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, team), eq(workspaceMembers.userId, olga.id)));
+    await db.update(workspaceMembers).set({ role: "owner" }).where(and(eq(workspaceMembers.workspaceId, team), eq(workspaceMembers.userId, zelda.id)));
+    expect(await deleteAccount(device, PASSWORD, { listed: fresh })).toEqual(OUTDATED);
+  });
+
+  it("still works when a workspace it listed is not theirs any more", async () => {
+    const { zelda } = await world();
+    const device = await signIn(zelda);
+    const { account: me, goes } = await listedFor(device);
+    expect(await deleteAccount(device, PASSWORD, { listed: { account: me, goes: [...goes, crypto.randomUUID()] } })).toEqual({ ok: true });
+  });
+});
+
 describe("the timer and the invites", () => {
   it("a running timer is stopped now and kept", async () => {
     const { zelda, team } = await world();
@@ -367,7 +419,7 @@ describe("the timer and the invites", () => {
     expect(diff!.came).toEqual([]);
     expect(await previewInvite(db, sent.token)).toBeNull();
     expect(await previewInvite(db, others.token)).not.toBeNull();
-    const { keepInvite } = await import("@/server/members");
+    const { keepInvite } = await import("@/server/invites");
     expect((await keepInvite(db, contextOf(olga, team, "owner"), sent.id)).ok).toBe(true);
     expect(await previewInvite(db, sent.token)).not.toBeNull();
   });

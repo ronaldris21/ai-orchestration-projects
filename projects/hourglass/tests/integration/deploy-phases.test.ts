@@ -10,10 +10,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { probeAppRole } from "../../scripts/lib/app-role";
+import { probeAppRole, serverRoleProblem } from "../../scripts/lib/app-role";
 import { registerCleanup } from "../../scripts/lib/cleanup";
-import { type ThrowawayDb, createMigratedThrowawayDb, createThrowawayDb } from "../../scripts/lib/db";
-import { envUrl, testingDbUrl, testingDbUrlInNetwork, withSql } from "../../scripts/lib/deploy/database";
+import { type MigratedThrowawayDb, createMigratedThrowawayDb, createThrowawayDb } from "../../scripts/lib/db";
+import { envUrl, inNetworkUrl, testingDbUrl, withSql } from "../../scripts/lib/deploy/database";
 import { type AppTarget, NETWORK, assertStandalone, runningImage, shaOfImage, swapApp, waitHealthy } from "../../scripts/lib/deploy/docker";
 import { lastLines } from "../../scripts/lib/cd/exec";
 import { type Lock, acquireLock } from "../../scripts/lib/lock";
@@ -38,7 +38,7 @@ it.runIf([...images].some((tag) => tag !== head12))("an image of an earlier comm
 type Run = { child: ChildProcess; out: () => string; exit: Promise<number | null> };
 
 describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-ci stand-in, never app-test/app-prod)", () => {
-  let db: ThrowawayDb;
+  let db: MigratedThrowawayDb;
   let dir: string;
   let app: AppTarget & { kind: "standalone" };
   let unregister = () => {};
@@ -68,7 +68,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
       port,
       url: `http://127.0.0.1:${port}`,
       env: "ci-standin",
-      databaseUrlInNetwork: testingDbUrlInNetwork(db.name),
+      databaseUrlInNetwork: inNetworkUrl(db.appUrl), // the run's restricted login, as the served apps will have (CLK-104)
       authSecret: randomBytes(32).toString("hex"),
     };
     // Guard: the stand-in can never be a shared environment.
@@ -79,6 +79,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
     unregister = registerCleanup(removeContainer);
     await swapApp(app, prev, "  stand-in: ");
     await waitHealthy(app.url, prev, 60_000);
+    expect(await serverRoleProblem(db.url, app.url, db.appRole)).toBeNull();
   }, 1_700_000);
 
   afterAll(async () => {
@@ -91,10 +92,12 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
   });
 
   function spawnDeploy(mode: "testing" | "production" | "full" | "rollback", env: Record<string, string>, dbName = db.name) {
+    // The login belongs to `db`. Another database here starts empty, and a login gets its grants from a migrated schema.
+    const login = dbName === db.name ? { HOURGLASS_STANDIN_DATABASE_URL: app.databaseUrlInNetwork } : {};
     const child = spawn(
       process.execPath,
       ["--import", "tsx", join(process.cwd(), "tests/integration/fixtures/standin-deploy.ts"), dbName, join(dir, "backups"), join(dir, "deploys.tsv"), app.name, String(app.port), mode, lockName],
-      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret, ...env } },
+      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOURGLASS_CI_AUTH_SECRET: app.authSecret, ...login, ...env } },
     );
     let out = "";
     child.stdout?.on("data", (c: Buffer) => (out += c.toString()));
@@ -412,7 +415,11 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
       const code = await run.exit;
       console.log(run.out());
       expect(code).toBe(0);
-      const lines = readFileSync(log, "utf8").trim().split("\n");
+      expect(run.out()).toMatch(new RegExp(`new image hourglass:${head12} healthy on the copy, connected as rehearsal_${head12}_\\d{13}_[0-9a-f]{6}_app\\b`));
+      expect(await serverRoleProblem(db.url, app.url, db.appRole), "the deployed app uses the login it was given").toBeNull();
+      const recorded = readFileSync(log, "utf8");
+      expect(run.out() + recorded, "no password in the output or in a docker argument").not.toContain(new URL(db.appUrl).password);
+      const lines = recorded.trim().split("\n");
       expect(lines.length).toBeGreaterThan(5);
       const argvs = lines.map((l) => l.split(" "));
       expect(argvs.filter((a) => namesProd(a.filter((t) => t !== NETWORK))).map((a) => a.join(" "))).toEqual([]); // the stand-in joins the compose network to reach db-test
@@ -432,6 +439,7 @@ describe.skipIf(!ready)("deploy stopped or failing at each phase (throwaway app-
       expect(code, `private lock ${lockName} was held (a leak)`).not.toBe(75);
       await expectOnPrevious(code, run.out(), "\tfailed\t");
       expect(run.out()).toContain(`${mode === "testing" ? "test" : "prod"} failed`);
+      if (mode === "testing") expect(run.out()).toMatch(/✔ regression .* \+ (ci_\d{13}_[0-9a-f]{6}) .*app connected as \1_app$/m);
       expect(run.out()).toContain(`swapped ${app.name} back to hourglass:${prev}`);
     }, 600_000);
   }

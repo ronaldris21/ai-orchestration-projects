@@ -9,7 +9,7 @@ import { DEFAULT_PREFERENCES } from "@/lib/format";
 import { acceptInviteForSession, getMyWorkspaces, switchActiveWorkspace } from "@/server/account";
 import { findMyTimer } from "@/server/my-timer";
 import type { Session } from "@/server/context";
-import { previewInvite } from "@/server/members";
+import { previewInvite } from "@/server/invites";
 import { createWorkspace, resolveMembership } from "@/server/workspaces";
 
 // Switching and joining also write the cookie that remembers the workspace (CLK-400). Only the session counts here.

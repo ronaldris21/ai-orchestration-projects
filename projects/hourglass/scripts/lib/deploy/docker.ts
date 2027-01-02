@@ -424,9 +424,10 @@ export async function sweepRegressionContainers(deps: Lister = {}): Promise<numb
 
 /**
  * Boots the new image against a database on the compose network (the rehearsal copy) and returns its health body.
+ * `whileUp` runs right after the healthy answer, before the container goes; if it throws, so does this.
  * The container is throwaway: unique name, labelled with its rehearsal database for sweeping, removed on exit.
  */
-export async function bootCheck(sha: string, rehearsalDb: string, databaseUrlInNetwork: string, timeoutMs = 60_000): Promise<Health> {
+export async function bootCheck(sha: string, rehearsalDb: string, databaseUrlInNetwork: string, whileUp: () => Promise<void>, timeoutMs = 60_000): Promise<Health> {
   const name = `hourglass-rehearsal-${tagOf(sha)}-${randomBytes(3).toString("hex")}`;
   await must(
     "docker",
@@ -448,7 +449,10 @@ export async function bootCheck(sha: string, rehearsalDb: string, databaseUrlInN
       const r = await run("docker", ["exec", name, "node", "-e", probe]);
       last = r.out.trim() || r.err.trim();
       const m = /^(\d+) (.*)$/s.exec(last);
-      if (m?.[1] === "200") return JSON.parse(m[2]!) as Health;
+      if (m?.[1] === "200") {
+        await whileUp();
+        return JSON.parse(m[2]!) as Health;
+      }
       throwIfStopped();
       await new Promise((res) => setTimeout(res, 1000));
     }

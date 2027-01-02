@@ -19,6 +19,7 @@ const NO_WORKSPACE: Record<string, string> = {
   "src/app/(app)/actions.ts:clearPasswordChangedFlash": "deletes only the caller's own display cookie (CLK-165)",
   "src/app/(app)/actions.ts:logOutOtherDevicesAction": "the person's own sessions",
   "src/app/(app)/tracker/actions.ts:findMyTimerAction": "reads only the caller's own timer, to say where it runs after a refused Stop",
+  "src/app/account/actions.ts:deleteAccountAction": "the person's own account, and it must work without any workspace",
   "src/app/(auth)/actions.ts:signUp": "there is no session yet",
   "src/app/(auth)/actions.ts:logIn": "there is no session yet",
   "src/app/(auth)/actions.ts:logOut": "ending the session must work from any tab",
