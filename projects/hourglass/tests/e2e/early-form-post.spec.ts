@@ -307,6 +307,8 @@ const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('
 
 /** The hidden fields that name a server action in the form as the server rendered it, which anyone can copy. */
 async function actionFields(form: Locator) {
+  // The page's content can arrive after the page's own "loaded" event, and reading the fields waits for nothing.
+  await expect(form).toBeVisible();
   const fields = await form.locator('input[type="hidden"]').evaluateAll((inputs) => (inputs as HTMLInputElement[]).map((i) => [i.name, i.value] as const));
   expect(fields.some(([name]) => name.startsWith("$ACTION"))).toBe(true);
   return fields;
