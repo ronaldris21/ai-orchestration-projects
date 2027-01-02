@@ -770,7 +770,7 @@ or when the worker finished no round in the last 120 s (also in the first second
   next time still ahead and is not late. Put right what the `code` says and deploy. Messages that have not expired then go out by themselves.
 - `waiting=` with `off`: email was turned off while messages waited. With a transport: the provider is slow and more comes in than goes out.
 - `email=late` without `waiting=`: the worker can't reach the database (`email_tick` lines), or has stopped. If it stays, restart the app.
-- `email_limited`: an address passed 5 messages an hour or 10 a day, or a kind passed 200 an hour. Nothing was queued.
+- `email_limited`: an address passed 5 messages an hour or 10 a day (`reset-password` and `password-changed` are each counted by themselves), or a kind passed 200 an hour. Nothing was queued.
 
 **A new `BETTER_AUTH_SECRET`** makes every waiting message `unreadable`: it fails at once and can't be sent again. Nobody gets what was asked for
 in the minutes before the change. Two apps with different secrets on one database do the same to each other, so only one of them may have a transport.

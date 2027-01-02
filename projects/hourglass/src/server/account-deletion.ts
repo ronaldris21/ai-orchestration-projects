@@ -13,6 +13,7 @@ import { PASSWORD_MAX } from "@/lib/login-input";
 import { getAuth } from "./auth";
 import type { CheckedPassword } from "./auth-password";
 import type { Session } from "./context";
+import { dropWaitingMail } from "./mailer";
 import { checkLogin } from "./rate-limit";
 import type { PasswordChangeDeps } from "./sessions";
 import { signIn } from "./sign-in-methods";
@@ -137,6 +138,7 @@ async function deleteIn(tx: Tx, proof: Proof): Promise<void> {
   if (blocking.length > 0) throw new Refused({ ok: false, code: "owns-shared", workspaces: blocking });
   if (unlisted(plan, proof.listed)) throw new Refused({ ok: false, code: "page-outdated" });
   await deleteCredentials(tx, proof, email);
+  await dropWaitingMail(tx, email);
   // A minute ahead: the purge never meets a workspace whose deletion is not committed yet.
   await tx.update(workspaces).set({ purgeAt: sql`now() + interval '1 minute'` }).where(inArray(workspaces.id, goes.map((w) => w.id)));
   const invites = { ids: locked.invites.map((i) => i.id), workspaces: locked.invites.map((i) => i.workspaceId) };

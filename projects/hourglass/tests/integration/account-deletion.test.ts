@@ -109,7 +109,7 @@ async function world() {
   await db.insert(timeEntryTombstones).values({ entryId: crypto.randomUUID(), workspaceId: team, userId: zelda.id, createdBy: zelda.id, deletedBy: zelda.id, description: "undo me", startedAt: START, endedAt: at(1), billable: false, createdAt: START, expiresAt: soon() });
   const message = { kind: "reset-password", to: zelda.email, content: { subject: "For Zelda Quillfeather", text: zelda.email, html: zelda.email }, expiresAt: soon() };
   const limits = { perRecipientHour: 5, perRecipientDay: 5, perKindHour: 5 };
-  expect(await queueEmail(db, message, { keys: emailKeys("integration-test-secret-0123456789"), limits, on: true })).toMatchObject({ ok: true });
+  expect(await queueEmail(db, message, { keys: emailKeys(process.env.BETTER_AUTH_SECRET!), limits, on: true })).toMatchObject({ ok: true });
   await db.insert(billingCheckouts).values({ workspaceId: solo, provider: "stripe", priceKey: "pro-month", seats: 1, trialDays: 14, expiresAt: soon() });
   await db.insert(billingSubscriptions).values({ provider: "stripe", externalId: "sub_solo", workspaceId: solo, customerId: "cus_solo", status: "active", seats: 1, syncedSeq: BigInt(1), syncedAt: START, createdAt: START });
   await db.insert(billingEvents).values({ provider: "stripe", eventId: "evt_solo", type: "subscription.updated", subscriptionId: "sub_solo", receivedAt: START, dueAt: START });
@@ -157,11 +157,12 @@ describe("the account and the person", () => {
 
     const after = await snapshot(sql);
     const diff = changes(before, after);
-    expect(Object.keys(diff).sort()).toEqual(["account", "session", "user", "verification", "workspace_members", "workspaces"]);
+    expect(Object.keys(diff).sort()).toEqual(["account", "email_outbox", "session", "user", "verification", "workspace_members", "workspaces"]);
     for (const table of ["account", "session"]) {
       expect(diff[table]).toMatchObject({ gone: [{ user_id: zelda.id }, { user_id: zelda.id }], came: [] });
       expect(holding({ [table]: after[table]! }, zelda.id)).toEqual([]);
     }
+    expect(diff.email_outbox).toMatchObject({ gone: [{ state: "pending" }], came: [] });
     expect(diff.verification!.came).toEqual([]);
     expect(diff.verification!.gone.map((v) => [v.identifier === zelda.email, v.value === zelda.id]).sort()).toEqual([[false, true], [true, false]]);
     expect(diff.workspace_members!.came).toEqual([]);
