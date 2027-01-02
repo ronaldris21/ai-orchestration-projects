@@ -15,6 +15,7 @@ const EXEMPT: Record<string, string> = {
   login_attempts: "platform login counter keyed by an email digest; exists before any workspace, holds no customer data",
   billing_subscriptions: "outlives its workspace until the provider has stopped charging: workspace_id becomes null",
   billing_events: "arrives before we know whose it is; holds ids and times only",
+  billing_fake_records: "the test provider's own records; always empty in production",
   email_outbox: "messages waiting to be sent, encrypted and keyed by an HMAC of the address; one can exist before any workspace",
 };
 

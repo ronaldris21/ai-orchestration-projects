@@ -39,6 +39,21 @@ A page can't do it, because it can't send a cookie while it renders: it would mo
 
 Accepted: a login that is in use has no greatest age. It ends by logging out, by "Log out other devices" or by a password change. If the answer to a renewal is lost on its way, the browser keeps the old end until the next renewal a day later.
 
+## Sign-in methods (CLK-468)
+
+Rule: what a product offers is code, `src/config/sign-in.ts`, reviewed and tested like the rest. The environment holds only keys, so no setting can open a method nobody tested. A method that is off is refused by the server, whatever page or request asks for it.
+
+| threat | control | test |
+|---|---|---|
+| A method that is off is called directly | Three locks. Our own actions ask `signIn()` first. better-auth is configured without the method. And `src/server/auth-routes.ts` says for every better-auth endpoint which method it needs, and refuses it before its input is read: switching better-auth's password off closes only its sign-in and sign-up, not the endpoints that check, change, set or reset one | `tests/integration/sign-in-methods.test.ts`: each endpoint and action, with every table compared before and after |
+| An update or a plugin brings an endpoint nobody thought about | One that is not in the list is refused | `tests/unit/auth-routes.test.ts` |
+| A setting is forgotten and everybody is locked out | The app doesn't start when no method works | `tests/unit/sign-in-methods.test.ts`, `src/instrumentation.test.ts` |
+| Half a configuration looks healthy | The app doesn't start. The message names settings, never a value | the same |
+| A switch makes an unproven address count as proven | Nothing writes `email_verified` from a switch | `tests/integration/sign-in-methods.test.ts` "a flag never makes" |
+| The public health answer helps a stranger | It says `on`, `off` or `not configured` for each part. The names of settings are in the log and in `pnpm pipeline status` only | `tests/e2e/health.spec.ts` |
+
+Accepted: switching a method off doesn't end the sessions it opened; they can still be used, and log out, as before. While the password is off, an account can't be deleted either, because nothing else proves who is asking (part c of CLK-468).
+
 ## Role changes and member removal (CLK-190)
 
 Rule (`memberChangeDenied` in `src/server/roles.ts`, one function for the server and the Team page): only the owner changes or removes admins. Admins change and remove members, and may step down or leave themselves. Nobody changes or removes the owner, and nobody grants ownership.
@@ -108,11 +123,13 @@ Rule: a change to rates, the currency or the workspace name is judged by the rol
 | rates, currency, name | A role change starts after the role was read | It waits for the lock, so the settings change counts as made first | `settings-role.test.ts` "a demotion waits for a change that was already allowed" |
 | rates, currency, name | A role the caller holds in another workspace counts here | The membership row is filtered by the workspace | `settings-role.test.ts` "a role held in another workspace does not count" |
 | a person's rate | It crosses a role change on the same two people and they deadlock | Both membership rows are locked in one statement ordered by `user_id` | `settings-role.test.ts` "in user_id order" (both directions) |
+| a scope's rates | A member calls the actions that read or change them, for their own rate too | The read is null for a member and the change is judged by the locked role; both answers hold no amount and no currency | `tests/integration/rates.test.ts` "answers a member with no amount and no currency" |
+| a scope's rates | A missing or malformed scope is taken for the workspace, whose rate is everybody's | The three actions in `src/app/(app)/settings/actions.ts` parse it with `rateScopeInput`, which takes only an explicit null for the workspace | `rates.test.ts` "never takes it for the workspace" |
 | any change | A new function trusts the role read at the start of the request | It fails the unit check unless listed with its reason | `tests/unit/current-role.test.ts` |
 
 ## Billing (CLK-456)
 
-Rule: the payment provider is the record. We keep a copy, changed only by what its API answers to us. Nobody loses anything without the provider's word, and no table, log line or error holds a card, an address, a name or an event's content. `src/server/billing/` is the module; `src/server/plan.ts` is the only way to it. No provider is connected yet.
+Rule: the payment provider is the record. We keep a copy, changed only by what its API answers to us. Nobody loses anything without the provider's word, and no table, log line or error holds a card, an address, a name or an event's content. `src/server/billing/` is the module; `src/server/plan.ts` is the only way to it, apart from the webhook route and the health answer. No environment has a provider yet.
 
 | area | threat | control | test |
 |---|---|---|---|
@@ -123,6 +140,17 @@ Rule: the payment provider is the record. We keep a copy, changed only by what i
 | copy | A late answer undoes a newer one | Each question to the provider takes a number first, and an answer is saved only over a lower one | `billing-store.test.ts` "an older ticket arrives last"; "two at once" |
 | copy | A subscription is moved to another workspace | `workspace_id` is never updated | `billing-store.test.ts` "the same subscription with another workspace" |
 | copy | A workspace is deleted, and nobody knows that a card is still charged | The subscription stays, without a workspace | `billing-store.test.ts` "outlives its workspace"; `workspace-purge.test.ts` "is removed with everything in it" |
+| event | Somebody invents an event | The signature is checked over the raw bytes before anything is parsed or stored: 400, no query | `tests/integration/billing-stripe.test.ts` "400, no row and no work for"; `billing-webhook-route.test.ts` "without a query" |
+| event | A real event is repeated, late, or out of order | Its id is the primary key, its content is never used, and the provider is asked what is true now | `billing-inbox.test.ts` "S6", "S7", "S8" |
+| event | A flood of unsigned or huge posts | At most 256 KB are read, one HMAC, no query, one log line a minute. Next itself holds up to 10 MB of a body first and writes a warning of its own for each larger one, as for every address behind the proxy | `billing-inbox.test.ts` "1,000 of them"; `billing-webhook-route.test.ts` "the size of a body" |
+| event | A buyer names another workspace | The reference is the random id of a purchase we stored. Anything else is assigned to nobody, logged and counted, and a subscription we have never moves | `billing-inbox.test.ts` "S23" |
+| event | A wrong key, a 404 or an outage ends plans | No answer and "it doesn't exist" leave the copy as it is | `billing-inbox.test.ts` "an active copy stays"; `billing-stripe.test.ts` "a wrong key ends nobody's plan" |
+| event | Two processes handle one event, or one stops in the middle | `skip locked`, a lease of 2 minutes, and a settle that counts only for the last claim | `billing-inbox.test.ts` "S9" |
+| event | Somebody who recorded a real event that came to nothing sends it again and again | Each repeat of such an event costs one question to the provider and one line in the log. The signature counts for 5 minutes, and an event is asked about by one process at a time. An applied event costs nothing | `billing-inbox.test.ts` "a resend starts again", "S6" |
+| event | A handler that stalled settles an event that was sent again meanwhile | A claim settles only while its own lease is on the event | `billing-inbox.test.ts` "one that wakes up after its event was sent again" |
+| event | The address is called under another host name | The proxy's host check still applies; only the session check lets it through | `tests/unit/billing-webhook-proxy.test.ts` |
+| log | An amount, an address, a key or the provider's words get into a line | Each field has to be a number, an id or a word of ours | `src/lib/error-log.test.ts` "billingLine"; `billing-inbox.test.ts` and `billing-stripe.test.ts` "S27" |
+| health | The public health answer tells strangers about the business | For billing it says only `ok`, true or false. The provider, the counts and the ages are in the log, which only an operator reads | `billing-webhook-route.test.ts` "says only that billing is all right" |
 | tables | Personal data gets into them | There is no column for it | `billing-store.test.ts` "is exactly this" |
 | settings | The test provider gives plans away in production | An allow-list of environments; an unknown one is refused, and the server doesn't start (`src/instrumentation.test.ts`). Compose gives app-prod no billing setting | `src/server/plan.test.ts` "refuses the test provider"; `tests/unit/compose-billing.test.ts` |
 | settings | A test key in production, or a live key elsewhere | The key's prefix is compared with the environment | `src/server/billing/settings.test.ts` "fits only where live is" |
@@ -150,20 +178,33 @@ Rule: an event counts only when Stripe signed its exact bytes with our secret in
 
 ## Deleting a workspace (CLK-444)
 
-Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Only the deletion of its owner's account sets the date yet (below).
+Rule: a workspace with a `purge_at` is deleted. It is hidden from everyone at once (`liveWorkspace` in `src/server/workspaces.ts`), and once the date has passed the app removes its rows and then the workspace (`src/server/workspace-purge.ts`). Without a date, or with one that is still ahead, nothing is removed. Two things set the date: the owner in Settings, 14 days ahead (`src/server/workspace-deletion.ts`, CLK-445), and the deletion of its owner's account, a minute ahead (below). In Settings, `src/server/workspace-contents.ts` ends the running timers.
 
 | area | threat | control | test (`tests/integration/workspace-purge.test.ts` unless named) |
 |---|---|---|---|
+| delete | An admin, a member or a former owner sends the request by hand | The role must be `owner`, read from the locked membership row after the workspace's row is locked | `tests/integration/workspace-deletion.test.ts` "a refusal changes nothing" |
+| delete | The owner is replaced while the request waits | The same: the role is read after both locks | the same file, "an owner who is replaced while the request waits" |
+| delete | A page left open on another workspace deletes the wrong one | `getContext()` compares the page's workspace; the request also names it and the server compares it again | the same file, "a page of another workspace"; `tests/e2e/delete-workspace.spec.ts` |
+| delete | One wrong click takes a team's records | The name has to be typed, the server compares it too, and nothing is removed for 14 days. The members get no email yet | the same file, "a wrong name" |
+| delete | A change of its name, rates or currency waits behind the deletion and is saved on the deleted workspace | `changeSettings` takes only a live workspace, checked once its row is locked | the same file, "a change of its settings that waits behind the deletion" |
+| delete | It is sent twice | The second finds no live workspace, and the date stays | the same file, "asks twice" |
+| delete | Somebody learns how much a workspace holds | The counts are read through the caller's own membership as owner | the same file, "is told to nobody else" |
+| delete | It crosses the deletion of the owner's or a member's account | Both lock the workspace's row first, then memberships, then timers. Whichever comes first counts, and a workspace that is already deleted keeps its date, also when its owner's account goes: then nobody can restore it | `tests/integration/workspace-account-deletion.test.ts` |
+| restore | Someone restores a workspace that isn't theirs, or learns its name | Only its owner, by the person of the session: the list is read through their membership, and a restore reads the role from the locked membership row. Every refusal is the same sentence (`restoreWorkspace`, CLK-446) | `tests/integration/workspace-restore.test.ts` "a refusal says the same to everyone"; "the role that counts" |
+| restore | A workspace that has lost rows comes back | A restore needs the date ahead, the purge needs it passed, and both hold the workspace's row lock. The restore reads the clock in a statement after the lock, because Postgres does not check a condition again after a wait for a lock alone | the same file, "while the purge runs" |
+| restore | The owner deletes the account after the workspace | The date stands and nobody can restore it: only the owner could delete it, so nobody is given their rights. Both lock the workspace, then the membership, so one of them wins; after a restore the account deletion is refused, because the person owns a shared workspace | the same file, "an owner who then deletes their account" |
+| restore | Old invites work again | Intended: a pending invite comes back with the workspace, and still ends on its own day | the same file, "makes a pending invite work again" |
 | purge | It removes another workspace's rows | Every `DELETE` names the workspace, in the statement and in its subquery. The id comes only from a row whose date has passed | "leaves the other workspace as it was": digests of every table before and after |
 | purge | A workspace with no date, or a later one, is purged | Every batch reads the date again under the workspace's row lock, and every `DELETE` carries it too | "no date"; "a date in the future"; "a date … between two batches" |
 | access | A member still gets in through the active workspace, the switcher or an invite | `liveWorkspace` in every query that turns a membership or an invite into access | `tests/integration/workspace-hidden.test.ts`, one case per reader |
 | purge | A new table keeps the data of a deleted workspace | `PURGE_ORDER` and `LEFT_TO_CASCADE` together name every table with a `workspace_id` | "every table with a workspace_id is purged or left to a cascade" |
 | purge | It holds locks for long, or two processes purge at once | Batches, a 500 ms `lock_timeout`, an advisory lock, 10 s per run | "gives up on a held row"; "leaves a workspace whose row someone holds"; "while another process purges" |
 | purge | One workspace that keeps failing keeps the others from being removed | It is logged and skipped, and the run goes on with the next due one; the next run tries it again | "goes on with the next due workspace when one fails" |
+| purge | It fails every time and nobody notices | Each run counts the workspaces more than 2 hours past their date: an `error` line, `/api/health`, and a notification from the deploy loop (`docs/operations.md`, "Workspace purge") | "alerts once about a workspace that is hours past its date"; `scripts/lib/cd/purge-watch.test.ts` |
 | access | After a rollback, an older version opens a workspace that is partly removed | Members and invites are the first rows to go | "loses its people and invites before anything else" |
-| log | A customer's text reaches the log | The line has the workspace's id, counts, the time and a sanitized error | `src/lib/error-log.test.ts` "workspacePurgeLine" |
+| log | A customer's text reaches the log | The line has the workspace's id, counts, the time and a sanitized error | `src/lib/error-log.test.ts` "workspacePurgeLine", "the other lines about a deleted workspace" |
 
-Accepted: after a rollback to a version that does not know the column, a hidden workspace whose removal has not started is visible again until the next deploy, and nothing is purged meanwhile.
+Accepted: after a rollback to a version that does not know the column, a hidden workspace whose removal has not started is visible again until the next deploy, and nothing is purged meanwhile. An email about a workspace that was queued before its deletion is still sent, with its name and perhaps a link that no longer works; nothing in the app queues one today (`docs/operations.md`, "Workspace purge").
 
 ## Deleting an account (CLK-447)
 

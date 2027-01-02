@@ -231,6 +231,11 @@ previews, other projects) and any of them could overwrite it. Production now has
   `GET`/`HEAD /api/health` passes under any `Host`: it is cookie-less and read-only, and container health checks and
   probes reach the app as `127.0.0.1:3000` or `<container>:3000`. A reverse proxy in front must pass the browser's `Host`
   (`proxy_set_header Host $http_host;`) and the app URL must stay the name.
+- **The server's own requests** (`src/lib/self-request.ts`). When a server action redirects, Next fetches the target page
+  from the address it listens on and sends it with the answer, so the browser keeps its document and the keyboard focus.
+  In a container that address is not the configured host, so the server recognises its own request and the host gate lets
+  it pass; the login check and the page's own checks still run. It needs no setting, and works within one process: with
+  several behind one port a redirect can load the page anew. `tests/e2e/self-request.spec.ts` runs the app that way in CI.
 - **Cookie names.** Each environment's session cookie is `hourglass-<APP_ENV>.session_token` (`sessionCookiePrefix` in
   `src/lib/app-origin.ts`, shared by the proxy and better-auth), so a login on dev or testing never replaces another
   environment's cookie.
@@ -518,12 +523,17 @@ deleted people and every workspace with its date; ids only, no names:
     SQL
 
 After it, and before `app-prod` starts: delete each saved person again whose `deleted_at` is null, and give a date again to
-each workspace that had one in the list or is missing from it. There is no script for it yet, so write the statements down
-and have them reviewed first. If the running database can't be read, the `account_deleted` and `workspace_purge` log lines
-are all there is, and they reach back only to the last release.
+each workspace that had one in the list or is missing from it. A workspace with a date in the backup and none in the list was
+restored since (CLK-446): take its date away, or the purge removes a workspace that people use. There is no script for it yet, so write the statements down
+and have them reviewed first. A missing workspace can also be one that the accident took: give it a date only
+when you know it was deleted. If the running database can't be read, the `account_deleted`, `workspace_deleted` and
+`workspace_purge` log lines are all there is, and they reach back only to the last release. A later `workspace_restored` line
+of the same id means that it stays.
 
 The dump carries the app role's grants, so on a server that has no `hourglass_app` add `--no-privileges`; the next deploy
-grants them again. Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
+grants them again.
+
+Then start `app-prod` and check `pnpm pipeline status`. A failed deploy prints this command with the right file.
 
 ## Logs
 
@@ -543,11 +553,16 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 {"level":"error","evt":"request_error","time":"<ISO>","digest":"<string|null>","method":"POST","route":"/(app)/clients","routeType":"action","renderSource":null,"userId":"<id|null>","workspaceId":"<id|null>","idsError":null,"error":{"name":"…","pgCode":"42P01","pgConstraint":null,"pgTable":null,"frames":["at …"]},"app":{"version":"<GIT_SHA>","env":"<APP_ENV>"}}
 {"level":"warn","evt":"console","time":"…","msg":"<redacted text|null>","error":{…}|null,"app":{…}}
 {"level":"error","evt":"uncaught","time":"…","error":{…},"app":{…}}
+{"level":"warn","evt":"sign_in_off","time":"…","part":"confirmEmail","missing":["EMAIL_TRANSPORT"],"app":{…}}
 {"level":"info","evt":"tombstone_purge","time":"…","deleted":0,"batches":1,"more":false,"skipped":null,"ms":4,"error":null,"app":{…}}
+{"level":"info","evt":"workspace_deleted","time":"…","workspaceId":"<id>","app":{…}}
+{"level":"info","evt":"workspace_restored","time":"…","workspaceId":"<id>","app":{…}}
 {"level":"info","evt":"workspace_purge","time":"…","workspaceId":"<id|null>","deleted":1204,"done":true,"ms":310,"error":null,"app":{…}}
+{"level":"error","evt":"workspace_purge_overdue","time":"…","overdue":1,"workspaceId":"<id>","app":{…}}
 {"level":"info","evt":"email_sent","time":"…","id":"<id|null>","kind":"reset-password","attempts":1,"code":null,"ms":182,"app":{…}}
 {"level":"error","evt":"email_tick","time":"…","error":{…},"app":{…}}
 {"level":"info","evt":"account_deleted","time":"…","userId":"<id>","app":{…}}
+{"level":"info","evt":"billing_synced","time":"…","provider":"stripe","eventId":"<id|null>","subscriptionId":"<id|null>","workspaceId":"<id|null>","status":"active","attempts":1,"code":null,"step":null,"count":null,"ms":210,"app":{…}}
 ```
 
 - `request_error`: one per server error, from `onRequestError` (`src/instrumentation.ts`). `idsError` is `timeout` or
@@ -557,17 +572,26 @@ Lines are at most 4 KiB. Nothing from the request (body, headers, cookies) is lo
 - `console`: everything libraries and Next print through `console.*`, redacted (first line, emails, URLs, tokens and
   secret environment values replaced). An error that has a `request_error` line is not repeated here.
 - `uncaught`: a crash. Node may still print its own raw trace before it exits (follow-up).
+- `sign_in_off` (CLK-468): at boot, one line for each part of signing in that the product has and this environment has no
+  settings for, with the names of the settings. See "Sign-in methods" below.
 - `tombstone_purge` (CLK-144): one line per tick of the scheduled purge of expired undo tombstones, counts only (`deleted`,
   `batches`, `more`, `skipped`, `ms`) plus a sanitized `error`. It is written at boot (one line per process), when a tick
   deleted rows or left more behind, and on every failure (`warn` for a lock timeout, `error` otherwise). Ticks that find
   nothing are silent. See "Tombstone purge" below.
 - `workspace_purge` (CLK-444): one line per run of the workspace purge that removed rows or failed (`warn` for a lock timeout,
   `error` otherwise): the workspace's id, `deleted`, `done`, `ms` and a sanitized `error`. See "Workspace purge" below.
+- `workspace_deleted` (CLK-445): the owner deleted a workspace. Its id and the time, not who or its name. Its data goes 14
+  days after this line. After a restore from a backup these lines say what to delete again (see "Restore").
+- `workspace_restored` (CLK-446): the owner restored it before its date. The id and the time, as above.
+- `workspace_purge_overdue` (CLK-445): **the alert**. `overdue` workspaces are still there more than 2 hours after their
+  date; `workspaceId` is the one that waits longest. Written when the count changes. See "Workspace purge" below.
 - `email_sent` (info), `email_retry` and `email_limited` (warn), `email_failed` (error) (CLK-452): one line per thing that happened
   to a message: its row id, kind, `attempts`, a `code` of ours and `ms`. Never an address, a link or a word of the message.
   `email_status`: the transport, `failedLastDay` and `waitingSeconds`, when they change and at least once an hour.
   `email_tick`: a round of the email worker failed as a whole, at most one line a minute. See "Email" below.
 - `account_deleted` (CLK-447): one line once a person's account is deleted, with their random id and nothing else about them.
+- `billing_*` (CLK-457): ids, counts and our own words. Never an amount, a customer, an address or the provider's text. See
+  "Events from the payment provider" below for what each one means.
 - `src/lib/error-log.ts` owns the format. `pnpm prove:error-log` forces errors on a rehearsal copy and checks them in
   `docker logs`; `tests/e2e/error-logging.spec.ts` does the same in CI. Neither ever forces an error on app-test or app-prod.
 
@@ -644,8 +668,9 @@ processes on one database take turns and a locked row is retried on the next tic
 ## Workspace purge (CLK-444)
 
 A workspace with a `purge_at` is deleted: nobody sees it from that moment, and once the date has passed the app removes its
-rows and then the workspace itself. **This can't be undone.** After it, only the backups hold the rows. So far only deleting
-an account sets the date, a minute ahead, for the workspaces that person owned alone.
+rows and then the workspace itself. **This can't be undone.** After it, only the backups hold the rows. The owner sets the
+date in Settings, "Delete workspace": 14 days ahead (`WORKSPACE_GRACE_DAYS` in `src/server/workspace-deletion.ts`, CLK-445).
+Deleting an account sets it too, a minute ahead, for the workspaces that person owned alone (CLK-447).
 
 - **Schedule**: `src/server/workspace-purge.ts` runs after the tombstone purge in the same 60 s tick and can't fail it. One
   workspace per tick, the longest due first, for at most 10 s (a batch that has started finishes). When one fails, the run
@@ -660,14 +685,25 @@ an account sets the date, a minute ahead, for the workspaces that person owned a
   because somebody is charged until the provider has stopped.
 - **Batches**: 500 rows (50 projects) in one short transaction each, with `lock_timeout` 500 ms and an advisory lock of its
   own. Every batch reads the date again, so a workspace whose date is taken away or put off keeps what is left from then on.
-- **To stop it** for one workspace, take its date away (`purge_at = null`) before the date passes. What was removed stays
+- **To stop it** for one workspace, its owner restores it on the profile, or on the page to create a workspace (CLK-446).
+  Without an owner (the account was deleted) nobody can, and it goes on its date. By hand: take its date away
+  (`purge_at = null`) before the date passes. What was removed stays
   removed, and its members are the first to go.
 - **If it fails**: the line is an `error` with the workspace's id, the SQLSTATE and the table or constraint, and the next tick
-  tries the same workspace again. Workspaces due after it are not held up.
+  tries the same workspace again. Workspaces due after it are not held up, unless the failure itself takes the whole 10 s,
+  such as a statement cut off at 15 s: then they wait too, and the alert counts them.
+- **The alert**: after every run the app counts the workspaces that are still there more than 2 hours after their date. It
+  looks at what is left, not at how a run ended, so a purge that is cut off or held up counts as well. Above zero it writes
+  `workspace_purge_overdue`, `GET /api/health` has the count in `workspacePurge.overdue` (`null` when not known; the HTTP
+  status never changes), and `pnpm pipeline status` prints `workspace-purge=OVERDUE <n>`. The `pnpm pipeline cd` loop reads
+  it from all three environments on each pass and notifies the team once per environment. Without that loop nobody is
+  notified. To fix it, read the `workspace_purge` lines of that id: the SQLSTATE and the constraint name what is in the way.
 - **After a rollback** to a version that does not know `purge_at`, a hidden workspace is visible again until the next deploy,
   and nothing is purged. One whose removal had started stays out of reach: its members are gone.
-- **Not covered**: nothing alerts on a purge that keeps failing yet (owed by CLK-445), and a future row-level-security
-  policy (CLK-105) must let the purge work on the workspace it removes.
+- **Queued email**: a message about a workspace that was queued before its deletion is still sent, at most 24 hours later.
+  Nothing in the app queues one today. It gives no access, because its invite link no longer works. The first feature that
+  emails about a workspace decides whether to drop such messages: that needs the workspace's id on the message.
+- **Not covered**: a future row-level-security policy (CLK-105) must let the purge work on the workspace it removes.
 
 ## Email (CLK-452)
 
@@ -739,6 +775,33 @@ or when the worker finished no round in the last 120 s (also in the first second
 **A new `BETTER_AUTH_SECRET`** makes every waiting message `unreadable`: it fails at once and can't be sent again. Nobody gets what was asked for
 in the minutes before the change. Two apps with different secrets on one database do the same to each other, so only one of them may have a transport.
 
+## Sign-in methods (CLK-468)
+
+`src/config/sign-in.ts` says how people sign in to this product: password, Google, link by email, and whether a new account has to
+confirm its address. It is code, so a change is a PR and a deploy. Hourglass has the password, and the confirmation where email
+can be sent. Google (CLK-469), the link (CLK-470) and the confirmation itself (CLK-88) are not built yet: the first two can't be
+switched on, and nothing asks for the third.
+
+| part | settings in `.env.<env>` |
+|---|---|
+| password | none |
+| Google | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` |
+| link by email, confirming an address | email: `EMAIL_TRANSPORT` and what it needs ("Email" above) |
+
+| the product has it, and the environment has | then |
+|---|---|
+| all its settings | it is on |
+| none of them | it is off there. The log has a `sign_in_off` line from the start, `/api/health` says `not configured`, and `pnpm pipeline status` names the settings under the app's line |
+| half of them | the app doesn't start: `refusing to start:` and the names, never a value |
+| no method at all that works | the app doesn't start, the same way |
+
+`/api/health` has `signIn: { password, google, emailLink, confirmEmail }`, each `on`, `off` (the product doesn't have it) or
+`not configured`. An image that predates the field has none, and `pipeline status` then says nothing about it.
+
+**Before you switch a method off**, count who would have no way in. Sessions stay, so people notice only at their next login. For the password:
+`select count(*) from "user" u where deleted_at is null and not exists (select 1 from account a where a.user_id = u.id and a.provider_id <> 'credential')`.
+With the link by email on, those people can still use it.
+
 ## Bidi control cleanup (CLK-155)
 
 The input boundary strips bidirectional embedding, override and isolate controls (U+202A-U+202E, U+2066-U+2069) from
@@ -755,13 +818,40 @@ Off everywhere today: no environment sets `BILLING_PROVIDER`, so every workspace
 
 | setting | value |
 |---|---|
-| `BILLING_PROVIDER` | empty (off), `fake` or `stripe`. `fake` is the test provider, allowed only where `APP_ENV` is development, testing, e2e or preview. `stripe` is refused until CLK-462 |
+| `BILLING_PROVIDER` | empty (off), `fake` or `stripe`. `fake` is the test provider, allowed only where `APP_ENV` is development, testing, e2e or preview. Until CLK-458 builds it, it only moves the date below: nobody can pay, no job runs and the webhook address answers 404. `stripe`: see "Turning Stripe on" |
 | `BILLING_FAKE_STARTS_AT` | with `fake`: an instant like `2031-01-31T00:00:00Z`. Workspaces created from then on have to choose a plan. Empty: nobody has to |
 | `STRIPE_SECRET_KEY` | a live key in production, a test key anywhere else |
 | `STRIPE_WEBHOOK_SECRET` | the signing secret of the webhook address |
 | `STRIPE_PRICES` | `team_monthly=<id>,team_yearly=<id>`: every price in `src/config/billing.ts` once. Older ids of a price follow after `\|`; the first is the one we sell |
 
 A missing, wrong or forbidden setting stops the boot with `refusing to start:` and the setting's name, never its value. The deploy's health check then keeps the version that runs. The deploy rehearsal works on a copy of production's data, so it gets no billing setting and refuses one.
+
+### Events from the payment provider (CLK-457)
+
+`POST /api/billing/webhook/<provider>` checks the signature, stores the event's id in `billing_events` and answers. Right after that, and every 30 s in a job of the app process, we ask the provider about the subscription the event names, and only that answer changes our copy. So events may come late, twice or in any order, and deleting one or sending it again is safe.
+
+| answer | why |
+|---|---|
+| 200 | stored, or we had it already |
+| 400 | the signature is missing, wrong or more than 5 minutes old, or the event is of the other mode: a test event in production, a live one anywhere else |
+| 404 | billing is off, or another provider is configured |
+| 413 | more than 256 KB |
+| 500 | the database failed, or a signed event has a shape we don't know. The provider sends it again, for days |
+
+| log line | level | what to do |
+|---|---|---|
+| `billing_synced` | info | nothing |
+| `billing_retry` | warn | nothing yet: it is tried again after 1, 5, 15 and 60 minutes, then every 3 hours. `code` says why: `http-401` or `http-403` is the key, `timeout`, `network` and `http-5xx` are the provider, `sqlstate-…` is our database |
+| `billing_gave_up` | error | ten tries failed. Fix what `code` says, then send the event again from the provider's dashboard |
+| `billing_unknown_subscription` | error | **somebody may have paid and has no plan.** `not-found`: the provider doesn't know it, so look at the key and the account first; nobody's plan was changed. `no-reference` or `unknown-reference`: it wasn't bought through our page, or its workspace is gone. Look the subscription up at the provider. Once the cause is fixed, send the event again |
+| `billing_unknown_price` | error | a price is missing in `STRIPE_PRICES`. The customer has the best plan until it is added |
+| `billing_unsigned` | warn | at most one a minute, with the `count` since the last one. Many of them: the signing secret is wrong, the events are of the other mode (test or live), or somebody is guessing |
+| `billing_failed` | error | `step` is `receive` (answered 500), `after`, `start`, or the job `inbox` or `numbers`. A job runs again at its next turn |
+| `billing_attention` | error | **a person has to look.** `gaveUpLastDay` and `unassignedLastDay` count the events of the last day that ended as `billing_gave_up` and `billing_unknown_subscription`; `oldestDueSeconds` is how late the oldest waiting event is, and over 15 minutes is too late. Without numbers and with a `code`, they couldn't be read. The lines before it have the ids. Written once when things turn wrong, then at most once an hour while they stay wrong. The alert to a person (CLK-56) listens to this name, so keep it |
+
+`GET /api/health` is public, so for billing it says only whether it is all right: `"billing":{"ok":true}`, no provider, count or date. `ok` is true with billing off. It is false for the reasons of `billing_attention`, when the jobs didn't start, and when nobody has counted for 10 minutes. The first count is a minute after the start; until then it is true. It never changes the HTTP status, so trouble in billing fails no deploy and no health check. `pnpm pipeline status` shows it as `billing=ok` or `billing=attention`, and for attention also the command that prints the last `billing_attention` line of that container. The detail is only in the log.
+
+An event that came to nothing is opened again when the provider repeats its id, so send it again only **after** its error line. While its last try is still running, a repeat changes nothing. Neither does a repeat of an applied event.
 
 ## Rate limits (CLK-83)
 

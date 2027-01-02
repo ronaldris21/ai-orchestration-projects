@@ -11,6 +11,7 @@ const root = join(import.meta.dirname, "../..");
 /** What may be done from a page that shows another workspace than the session's, and why. */
 const NO_WORKSPACE: Record<string, string> = {
   "src/app/(app)/actions.ts:switchWorkspace": "how a person gets to the workspace they want, from any tab",
+  "src/app/(app)/actions.ts:restoreWorkspaceAction": "a deleted workspace is nobody's current one: the row names it, and its owner's membership is checked under lock",
   "src/app/(app)/actions.ts:createWorkspaceAction": "makes a new workspace: it writes in none that exists",
   "src/app/(app)/actions.ts:acceptInviteAction": "joins the workspace the invite names: its token says which, not the page",
   "src/app/(app)/actions.ts:updateProfile": "the person's own name, time zone and formats, in no workspace",
@@ -23,6 +24,7 @@ const NO_WORKSPACE: Record<string, string> = {
   "src/app/(auth)/actions.ts:logOut": "ending the session must work from any tab",
   "src/app/(app)/profile/export/route.ts:HEAD": "only refuses",
   "src/app/(app)/reports/export/route.ts:HEAD": "only refuses",
+  "src/app/api/billing/webhook/[provider]/route.ts:POST": "called by the payment provider, which has no session; whose subscription it is comes from our own table",
   "src/app/api/csp-report/route.ts:POST": "browsers report by themselves; it stores nothing",
   "src/app/api/health/route.ts:GET": "no session and no workspace",
   "src/app/api/mailbox/route.ts:GET": "the test mailbox: messages belong to an address, and it is a 404 in production",

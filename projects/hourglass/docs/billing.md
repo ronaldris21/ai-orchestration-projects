@@ -9,12 +9,12 @@ not even in test mode. Prices and plans in the code are placeholders.
 | ticket | part | state |
 |---|---|---|
 | CLK-456 | rules, tables, the interface every provider fits | built |
-| CLK-457 | receive signed events, bring our copy up to date | the inbox and the sync are in review, the public address is being built |
-| CLK-458 | a local test provider with its own payment page and portal | planned |
+| CLK-457 | receive signed events, bring our copy up to date | built |
+| CLK-458 | a local test provider with its own payment page and portal | being built: the provider and starting a purchase; no page yet |
 | CLK-459 | the "Plan" page for the owner of a workspace | planned |
 | CLK-460 | a plan's limit on people | planned |
 | CLK-461 | read-only when a plan has ended and the team is over the limit | planned |
-| CLK-462 | the Stripe adapter | built, not connected to the app yet |
+| CLK-462 | the Stripe adapter | built, and connected for events; it is used only where the provider is configured |
 | CLK-463 | paid seats follow the team | planned |
 | CLK-464 | the daily check against the provider | planned |
 | CLK-465 | a deleted workspace stops paying | planned |
@@ -126,7 +126,8 @@ The provider doesn't promise an order. Before asking, we take a number from a se
 is higher than the one already stored. An answer that arrives late is dropped. No transaction is open during the request.
 
 When the provider doesn't answer: tries after 1, 5, 15 and 60 minutes, then every 3 hours, ten tries in about 16 hours. Then
-an error line and a number in `/api/health`. The daily check repairs what is left. When we don't answer, Stripe sends a live
+an error line with the ids, and `billing_attention`, the one event name that a person is told by. `/api/health` is public and
+says only whether billing is all right. The daily check repairs what is left. When we don't answer, Stripe sends a live
 event again for up to three days.
 
 ## When something fails
@@ -164,6 +165,10 @@ does either must end or refund those subscriptions in the provider's dashboard.
 | `src/lib/billing/plan.test.ts` | the rules: which plan a copy gives, grace, customers from before the date |
 | `tests/integration/billing-store.test.ts` | the tables, and that an older answer never replaces a newer one |
 | `tests/integration/billing-inbox.test.ts` | events against a real Postgres: twice, out of order, two processes, provider down |
+| `tests/integration/billing-webhook-route.test.ts` | the public address and `/api/health`: what they answer, and that an unsigned request makes no query |
+| `tests/integration/billing-stripe.test.ts` | the same address with Stripe's signature, from the event to the plan, with made-up answers |
+| `tests/integration/billing-checkout.test.ts` | starting a purchase and opening the portal: two presses, a failing provider, only a safe address |
+| `tests/integration/billing-fake.test.ts` | the test provider: every step, and our copy after each |
 | `src/server/billing/providers/stripe*.test.ts` | the exact requests we would send, the answers, the signature |
 | `src/server/billing/boundary.test.ts` | no other part of the app reads the provider or its tables |
 
@@ -178,14 +183,14 @@ The last column has the test files that exist. Where it is empty, or a browser p
 |---|---|---|---|---|
 | S1 | Free, subscribe, payment page, back, Team in trial | the plan came from the event | 459 | |
 | S2 | `?from=checkout` typed by hand | still Free | 459 | |
-| S3, S4 | a good signature; forged, changed, 301 s old, wrong scheme | stored once; 400 and no row | 457, 462 | `billing-inbox`, `stripe-webhook` |
+| S3, S4 | a good signature; forged, changed, 301 s old, wrong scheme | stored once; 400 and no row | 457, 462 | `billing-inbox`, `billing-stripe`, `stripe-webhook` |
 | S5 | two secrets valid at once | accepted | 462 | `stripe-webhook` |
 | S6 | the same event twice | one row, one request | 457, 462 | `billing-inbox` |
 | S7, S8 | three events in all six orders; an old answer last | the latest state | 456, 457 | `billing-inbox`, `billing-store` |
 | S9 | two processes, 20 events | each settled once | 457 | `billing-inbox` |
-| S10 | two presses on Subscribe | one subscription | 458 | |
-| S11 | the second of two requests fails, the first succeeds | the reference still resolves | 458 | |
-| S12 | subscribe with a live subscription | refused | 458, 459 | |
+| S10 | two presses on Subscribe | one subscription | 458 | `billing-checkout`, `billing-fake` |
+| S11 | the second of two requests fails, the first succeeds | the reference still resolves | 458 | `billing-checkout` |
+| S12 | subscribe with a live subscription | refused | 458, 459 | `billing-checkout`, `billing-fake` |
 | S13, S14 | provider down at checkout; while handling events | a sentence; growing waits, then a visible error | 457, 459 | `billing-inbox` (S14) |
 | S15, S16 | a failed payment until day 22; recovery, and a second failure | lapsed; a fresh 21 days | 456, 459 | `plan`, `billing-store` |
 | S17 | cancel, resume, cancel, end | the plan until its date, all data after it | 459 | |
@@ -196,7 +201,7 @@ The last column has the test files that exist. Where it is empty, or a browser p
 | S24 | member, admin, other workspace, signed out | refused | 458, 459 | |
 | S25 | two people take the last place | one joins | 460 | |
 | S26 | a customer from before the date | no limit, nothing to pay | 456, 459, 460 | `plan`, `billing-store` |
-| S27 | marked values in every key, secret and error | in no log line or answer | 457, 462 | `billing-inbox`, `stripe` |
+| S27 | marked values in every key, secret and error | in no log line or answer | 457, 462 | `billing-inbox`, `billing-stripe`, `stripe` |
 | S28 | the test provider or a test key in production, a live key elsewhere | the boot stops and names the setting | 456, 462 | `settings`, `stripe`, `stripe-webhook` |
 | S29 | Stripe's test mode, by hand | the same copy as with the local provider | 478 | |
 | S30 | the plan ended and the team is over the limit | every change is refused and writes nothing; reading, exporting, deleting and stopping a timer work | 461 | |

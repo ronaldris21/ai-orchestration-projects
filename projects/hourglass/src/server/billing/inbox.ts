@@ -78,14 +78,15 @@ async function claimNext(d: BillingDeps): Promise<Claimed | undefined> {
 }
 
 /**
- * False when somebody else took the event after this claim: then it changes nothing. The number of the try isn't enough
- * to know that, because an event that is sent again starts at 0.
+ * False when somebody else took the event after this claim: then it changes nothing. The lease alone says so: an event is
+ * claimed only once its date has passed, and then gets one 2 minutes ahead, so every later claim has a later lease.
+ * `attempts` can't say it, because an event that is sent again starts at 0.
  */
 async function settle(d: BillingDeps, e: Claimed, set: PgUpdateSetSource<typeof t>): Promise<boolean> {
   const rows = await d.db
     .update(t)
     .set(set)
-    .where(and(eq(t.provider, d.provider.id), eq(t.eventId, e.eventId), isNull(t.finishedAt), eq(t.attempts, e.attempts), eq(t.dueAt, sql`${e.lease}::timestamptz`)))
+    .where(and(eq(t.provider, d.provider.id), eq(t.eventId, e.eventId), isNull(t.finishedAt), eq(t.dueAt, sql`${e.lease}::timestamptz`)))
     .returning({ eventId: t.eventId });
   return rows.length > 0;
 }
@@ -117,4 +118,20 @@ export async function handleDue(d: BillingDeps, { max }: { max: number }): Promi
     await handle(d, claimed);
   }
   return max;
+}
+
+export type InboxNumbers = { oldestDueSeconds: number | null; gaveUpLastDay: number; unassignedLastDay: number };
+
+/** One query: how late the oldest waiting event is, and what came to nothing since yesterday. */
+export async function inboxNumbers(d: BillingDeps): Promise<InboxNumbers> {
+  const lately = (outcome: "gave_up" | "unknown_subscription") => sql<number>`(count(*) filter (where ${t.outcome} = ${outcome} and ${t.finishedAt} > now() - interval '1 day'))::int`;
+  const [row] = await d.db
+    .select({
+      oldestDueSeconds: sql<number | null>`floor(extract(epoch from now() - min(${t.dueAt}) filter (where ${t.finishedAt} is null and ${t.dueAt} <= now())))::int`,
+      gaveUpLastDay: lately("gave_up"),
+      unassignedLastDay: lately("unknown_subscription"),
+    })
+    .from(t)
+    .where(eq(t.provider, d.provider.id));
+  return row ?? { oldestDueSeconds: null, gaveUpLastDay: 0, unassignedLastDay: 0 };
 }

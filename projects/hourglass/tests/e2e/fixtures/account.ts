@@ -1,13 +1,12 @@
-// Shared e2e accounts (CLK-42). Sign-ups are rate limited, so instead of signing up in every test, each Playwright worker
-// signs up one account and every test in that worker reuses its session (storageState). Isolation comes from a fresh
-// workspace per test: the fixture creates it in the throwaway database and makes it the session's active workspace,
-// so each test starts from an empty workspace it owns.
+// Shared e2e accounts (CLK-42). Each Playwright worker makes one account and every test in that worker reuses its session
+// (storageState). Isolation comes from a fresh workspace per test: the fixture creates it in the throwaway database and
+// makes it the session's active workspace, so each test starts from an empty workspace it owns.
 //
-// Use `test` from here for anything that only needs "a signed-in owner". Keep `signUp()` for tests about signing up
-// and for second users (invited members), and log out only from your own account, never this one.
+// Use `test` from here for anything that only needs "a signed-in owner". A second user (an invited member) is
+// `signInNewPerson()`; `signUp()` is only for tests about signing up. Log out only from your own account, never this one.
 import type { BrowserContextOptions } from "@playwright/test";
 import postgres from "postgres";
-import { signUp, uniqueEmail } from "../helpers";
+import { signInNewPerson, uniqueEmail } from "../helpers";
 import { test as base, withCspCollector } from "./csp";
 
 export { expect } from "@playwright/test";
@@ -46,17 +45,16 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 
   account: [
     async ({ browser, db }, provide, info) => {
-      const { email, name, storageState } = await withCspCollector(browser, [], async () => {
+      const { userId, email, name, storageState } = await withCspCollector(browser, [], async () => {
         const page = await browser.newPage({ baseURL: info.project.use.baseURL });
-        const signedUp = await signUp(page, { name: ACCOUNT_NAME, workspace: "E2E Home" });
+        // Not a sign-up: a failed test ends its worker, and each new one would spend another of the run's sign-ups.
+        const person = await signInNewPerson(page, db, { name: ACCOUNT_NAME, workspace: "E2E Home" });
         // Cookies only: no localStorage, so every test still starts as a fresh browser (e.g. no stored theme).
         const { cookies } = await page.context().storageState();
         await page.context().close();
-        return { ...signedUp, storageState: { cookies, origins: [] } };
+        return { ...person, storageState: { cookies, origins: [] } };
       });
-      const [user] = await db<{ id: string }[]>`select id from "user" where email = ${email}`;
-      if (!user) throw new Error(`signed up ${email} but found no user row`);
-      await provide({ userId: user.id, email, name, storageState });
+      await provide({ userId, email, name, storageState });
     },
     { scope: "worker" },
   ],
@@ -82,8 +80,8 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   },
 
   /**
-   * Puts another person into this test's workspace without a sign-up. They have no password and can't log in: use it
-   * when the test only looks at them from the owner's side. A member who logs in still needs signUp() and an invite.
+   * Puts another person into this test's workspace. They have no password and can't log in: use it when the test only
+   * looks at them from the owner's side. A member who logs in is signInNewPerson() and a membership or an invite.
    */
   addMember: async ({ db, workspace }, provide) => {
     await provide(async (name, role = "member") => {

@@ -1,7 +1,7 @@
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
 import { seedRows } from "./fixtures/list-rows";
-import { PASSWORD, uniqueEmail } from "./helpers";
+import { signInNewPerson } from "./helpers";
 
 test("an admin creates a project for a new client inline, edits its color, archives it and finds it under Archived", async ({ page }) => {
   await page.goto("/projects");
@@ -64,7 +64,7 @@ test("an admin creates a project for a new client inline, edits its color, archi
   await expect(row).toBeVisible();
 });
 
-test("a member sees projects read-only, with no Create button", async ({ page, browser }) => {
+test("a member sees projects read-only, with no Create button", async ({ page, browser, db, workspace }) => {
   await page.goto("/projects");
   // An empty workspace offers one Create, in the empty state, and nothing to search. The empty state is waited for
   // first: the loading skeleton has no search field either.
@@ -77,22 +77,11 @@ test("a member sees projects read-only, with no Create button", async ({ page, b
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog).toBeHidden();
 
-  const memberEmail = uniqueEmail("mia");
-  await page.goto("/team");
-  await page.getByRole("button", { name: "Invite", exact: true }).click();
-  await page.getByLabel("Add new member").fill(memberEmail);
-  await page.getByRole("button", { name: "Create invite" }).click();
-  const link = (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
-
   const memberContext = await browser.newContext(SIGNED_OUT);
   const member = await memberContext.newPage();
-  await member.goto(link);
-  await member.getByRole("link", { name: "Create an account to join" }).click();
-  await member.getByLabel("Your name").fill("Mia Member");
-  await member.getByLabel("Password").fill(PASSWORD);
-  await member.getByRole("button", { name: "Create account" }).click();
-  await member.getByRole("button", { name: "Accept invite" }).click();
-  await expect(member).toHaveURL(/\/tracker$/);
+  const { userId } = await signInNewPerson(member, db, { name: "Mia Member" });
+  await db`insert into workspace_members (workspace_id, user_id, role) values (${workspace.id}, ${userId}, 'member')`;
+  await db`update session set active_workspace_id = ${workspace.id} where user_id = ${userId}`;
 
   await member.goto("/projects");
   await expect(member.getByTestId("project-row")).toContainText("Internal");

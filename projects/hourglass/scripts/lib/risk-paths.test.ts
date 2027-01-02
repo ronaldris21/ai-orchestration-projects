@@ -11,7 +11,6 @@ const PENDING: Record<string, string> = {
   ".github/": "CLK-251",
   "ai-setup/bin/ai-merge": "CLK-241",
   "ai-setup/bin/ai-ci-record": "CLK-244",
-  "src/app/api/billing/": "CLK-457",
 };
 
 /** Beside a listed file, and not listed: a normal review and CI catch an average mistake here. A folder ends in `/`. */
@@ -70,6 +69,7 @@ const HARMLESS: Record<string, string[]> = {
     "src/components/",
     "src/config/",
     "src/app/(auth)/layout.tsx",
+    "src/app/(auth)/not-set-up.tsx",
     "src/app/(auth)/login/",
     "src/app/(auth)/signup/",
     "src/app/(app)/error.tsx",
@@ -114,6 +114,7 @@ const HARMLESS: Record<string, string[]> = {
   ],
   "Words, pictures and links of the public pages and the menu": ["src/config/landing.ts", "src/config/legal.ts", "src/config/navigation.tsx"],
   "A retention number; the DELETE that uses it is in tombstone-purge.ts, which is listed": ["src/lib/tombstone-retention.ts"],
+  "Names of settings and a sentence; what decides on them, src/server/sign-in-methods.ts, is listed": ["src/lib/sign-in.ts"],
   "Connection limits: a mistake is a slow or refused query, not lost data": ["src/db/client.ts"],
   "Development data and seeded logins; what keeps them off other databases is listed": [
     "src/db/seed/",
@@ -159,6 +160,7 @@ const HARMLESS: Record<string, string[]> = {
     "scripts/lib/preview.ts",
     "scripts/lib/quality.ts",
     "scripts/lib/server.ts",
+    "scripts/lib/signup-budget.ts",
     "scripts/lib/test-changed.ts",
     "scripts/lib/test-pools.ts",
     "scripts/lib/visual.ts",
@@ -175,6 +177,7 @@ const HARMLESS: Record<string, string[]> = {
     "scripts/lib/csp-soak.ts",
     "scripts/lib/health-status.ts",
     "scripts/lib/row-digest.ts",
+    "scripts/lib/sign-in-status.ts",
   ],
   "Shared readers of settings, each with its callers' tests": ["scripts/lib/app-urls.ts", "scripts/lib/env.ts"],
   "Says which pids are alive or ours, for locks and previews: it has its own tests, and lock.ts and db.ts are listed": [
@@ -189,6 +192,9 @@ const HARMLESS: Record<string, string[]> = {
   ],
   "Keeps `cd` waiting after it loses its lock: it has its own tests, and lock.ts, which decides who holds it, is listed": [
     "scripts/lib/cd/retake.ts",
+  ],
+  "Reads each environment's health and notifies; it changes nothing and can't stop a deploy pass, which its tests cover": [
+    "scripts/lib/cd/purge-watch.ts",
   ],
   "Arguments, output and session handling around hg; what it may write to is decided and enforced in files that are listed": [
     "scripts/hg.ts",

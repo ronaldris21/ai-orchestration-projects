@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { summaryPresets } from "@/lib/reports/ranges";
 import { createFormatter } from "./formatter";
-import { DATE_FORMATS, DEFAULT_PREFERENCES, DURATION_FORMATS, TIME_FORMATS, type DisplayPrefs } from "./preferences";
+import { DURATION_FORMATS } from "@/config/preferences";
+import { DATE_FORMATS, DEFAULT_PREFERENCES, TIME_FORMATS, type DisplayPrefs } from "./preferences";
 
 const NY = "America/New_York";
 const d = (iso: string) => new Date(iso);

@@ -137,7 +137,8 @@ test("Delete removes the running timer and Undo brings it back still running", a
 test("a timer stopped somewhere else: Stop says so and the dialog shows the finished entry", async ({ page, db, workspace }) => {
   const id = await seedRunning(db, workspace, "Elsewhere", ago(2));
   const box = await openRunning(page);
-  await db`update time_entries set ended_at = ${ago(1)}, duration_seconds = 3600 where id = ${id}`;
+  // From its own start: `ago` rounds to the minute, and a second call can fall in the next one.
+  await db`update time_entries set ended_at = started_at + interval '1 hour', duration_seconds = 3600 where id = ${id}`;
   await box.getByRole("button", { name: "Stop timer" }).click();
   await expect(page.getByText("This timer was already stopped, maybe in another tab.")).toBeVisible();
   await expect(box.getByTitle("Edit start, end and date")).toBeVisible();
