@@ -128,7 +128,7 @@ describe("a product without the password", () => {
     const change = { currentPassword: PASSWORD, newPassword: NEXT, confirmPassword: NEXT };
     expect(await unchanged(() => changeMyPassword(device.session, change, { headers: device.headers, ip: null }))).toEqual({ ok: false, error: "not-available" });
     const { deleteMyAccount } = await import("@/server/account-deletion");
-    expect(await unchanged(() => deleteMyAccount(device.session, PASSWORD, { headers: device.headers, ip: null }))).toEqual({ ok: false, code: "not-available" });
+    expect(await unchanged(() => deleteMyAccount(device.session, PASSWORD, { account: device.session.user.id, goes: [] }, { headers: device.headers, ip: null }))).toEqual({ ok: false, code: "not-available" });
     expect(counted).not.toHaveBeenCalled();
   });
 

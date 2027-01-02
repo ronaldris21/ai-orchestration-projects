@@ -11,7 +11,7 @@ import { CSP_HEADER, cspMode, newNonce, scriptCsp } from "@/lib/csp";
 import { decideHost } from "@/lib/host-gate";
 import { isSelfRequest, markForSelf, SELF_HEADER } from "@/lib/self-request";
 
-const PUBLIC = [/^\/$/, /^\/login$/, /^\/signup$/, /^\/(privacy|terms)$/, /^\/invite\/[^/]+$/, /^\/api\/health$/, /^\/api\/mailbox$/, /^\/api\/billing\/webhook\/[a-z]+$/];
+const PUBLIC = [/^\/$/, /^\/login$/, /^\/signup$/, /^\/(privacy|terms)$/, /^\/invite\/[^/]+$/, /^\/account\/deleted$/, /^\/api\/health$/, /^\/api\/mailbox$/, /^\/api\/billing\/webhook\/[a-z]+$/];
 
 function withNonce(request: NextRequest): NextResponse {
   const nonce = newNonce();
