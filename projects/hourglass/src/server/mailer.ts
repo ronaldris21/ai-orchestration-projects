@@ -3,6 +3,7 @@ import { getDb } from "@/db/client";
 import { appBaseUrl } from "@/lib/app-origin";
 import { type AppInfo, emailLine, emailStatusLine, emailTickLine } from "@/lib/error-log";
 import {
+  dropWaiting,
   type EmailContent,
   type EmailDb,
   emailKeys,
@@ -26,7 +27,8 @@ export type MailInput = { kind: EmailKind; to: string; content: EmailContent; ex
 
 /** Where the mailbox may be on. Anybody can read it, so anywhere else, an unknown environment included, it is refused. */
 const MAILBOX_ENVS = ["development", "testing", "e2e", "preview"];
-const LIMITS: EmailLimits = { perRecipientHour: 5, perRecipientDay: 10, perKindHour: 200 };
+/** The two that are counted alone give an account back: no other message to the address may use up their count. */
+const LIMITS: EmailLimits = { perRecipientHour: 5, perRecipientDay: 10, perKindHour: 200, countedAlone: ["reset-password", "password-changed"] satisfies EmailKind[] };
 /** A worker that can't reach the database fails every 2 s. */
 const FAILED_TICK_EVERY_MS = 60_000;
 /** The worker runs every 2 s and counts once a minute: a message or a round that is later than this is late. */
@@ -66,6 +68,13 @@ export function mailer(): {
       return result;
     },
   };
+}
+
+/** For an account that is deleted. Works with email off too: a message can wait from before. */
+export async function dropWaitingMail(tx: EmailDb, address: string): Promise<void> {
+  const secret = process.env.BETTER_AUTH_SECRET ?? "";
+  // Without the secret no message was ever queued.
+  if (secret !== "") await dropWaiting(tx, address, emailKeys(secret));
 }
 
 /** How long the longest-due message has waited, or 0 while the worker keeps up. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type AttemptCeiling, type CeilingRow, CONSUMER_DOMAINS, ceilingVerdict, createLimiter, createLoginGuard, createSignupGuard, type LoginOutcome, MAX_ENTRIES, SIGNUP_LIMITS, type Verdict } from "./rate-limit";
+import { type AttemptCeiling, type CeilingRow, CONSUMER_DOMAINS, ceilingVerdict, createLimiter, createLinkGuard, createLoginGuard, createSignupGuard, type LoginOutcome, MAX_ENTRIES, SIGNUP_LIMITS, type Verdict } from "./rate-limit";
 
 describe("createLimiter", () => {
   it("allows max attempts per window, then blocks until the window ends", () => {
@@ -605,5 +605,35 @@ describe("createSignupGuard", () => {
     expect(SIGNUP_LIMITS.standard).toMatchObject({ perEmail: { max: 5 }, perDomain: { max: 20 }, global: { max: 250 } });
     expect(CONSUMER_DOMAINS.size).toBeGreaterThan(0);
     for (const domain of CONSUMER_DOMAINS) expect(domain).toMatch(/^[a-z0-9.-]+$/);
+  });
+});
+
+describe("createLinkGuard", () => {
+  const WINDOW = 15 * 60_000;
+  const t0 = 1_000_000;
+
+  it("allows 5 links per address per 15 minutes, in any spelling, and each purpose its own", () => {
+    const check = createLinkGuard();
+    for (let i = 0; i < 5; i++) expect(check("reset", i % 2 ? " A@Flood.TEST " : "a@flood.test", null, t0)).toEqual(OK);
+    const refused = check("reset", "a@flood.test", null, t0 + 1000);
+    expect(refused).toEqual({ ok: false, retryAfter: 899 });
+    expect(check("confirm", "a@flood.test", null, t0)).toEqual(OK);
+    expect(check("reset", "b@flood.test", null, t0)).toEqual(OK);
+    expect(check("reset", "a@flood.test", null, t0 + WINDOW)).toEqual(OK);
+  });
+
+  it("allows 20 per known IP, and counts nothing together while the IP is unknown", () => {
+    const check = createLinkGuard();
+    for (let i = 0; i < 20; i++) expect(check("reset", `u${i}@a.test`, "192.0.2.1", t0)).toEqual(OK);
+    expect(check("reset", "u20@a.test", "192.0.2.1", t0)).toMatchObject({ ok: false });
+    expect(check("reset", "u20@a.test", "192.0.2.2", t0)).toEqual(OK);
+    for (let i = 0; i < 25; i++) expect(check("reset", `v${i}@a.test`, null, t0)).toEqual(OK);
+  });
+
+  it("a request refused for its IP uses nothing of the address", () => {
+    const check = createLinkGuard({ perEmail: { max: 1, windowMs: WINDOW }, perIp: { max: 1, windowMs: WINDOW } });
+    expect(check("reset", "a@a.test", "192.0.2.1", t0)).toEqual(OK);
+    expect(check("reset", "b@a.test", "192.0.2.1", t0).ok).toBe(false);
+    expect(check("reset", "b@a.test", "192.0.2.2", t0)).toEqual(OK);
   });
 });

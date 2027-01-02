@@ -8,11 +8,14 @@ import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, sensitiveSessionMiddleware } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { account, session, user } from "@/db/schema";
 import { PASSWORD_MAX } from "@/lib/login-input";
+import { passwordChangedEmail } from "./account-emails";
+import { endLinks, LINK_TOKEN_LENGTH, readLink, spendLink } from "./links";
+import { mailer } from "./mailer";
 
 export const NEW_PASSWORD_MIN = 8;
 
@@ -42,6 +45,8 @@ async function replacePasswordRow(r: Replacement): Promise<typeof session.$infer
       const ended = await tx.delete(session).where(eq(session.userId, r.userId)).returning();
       const own = ended.find((s) => s.id === r.sessionId);
       if (!own) throw new Superseded();
+      // A link that somebody else asked for must not outlive the change.
+      await endLinks(tx, r.userId);
       const now = new Date();
       const [created] = await tx
         .insert(session)
@@ -83,6 +88,48 @@ const replacePassword = createAuthEndpoint.serverOnly(
   },
 );
 
+const NOTICE_LIFE_MS = 24 * 60 * 60 * 1000;
+
+type Forgotten = { userId: string; token: string; newHash: string };
+
+/**
+ * Spends the link and applies the change, or returns false with nothing written. The user row lock comes first, as in
+ * `replacePasswordRow` and for the same reason: a login in progress ends up without a session.
+ */
+function replaceForgottenRow({ userId, token, newHash }: Forgotten): Promise<boolean> {
+  return getDb().transaction(
+    async (tx) => {
+      const [person] = await tx.select({ email: user.email }).from(user).where(and(eq(user.id, userId), isNull(user.deletedAt))).for("update");
+      if (!person || !(await spendLink(tx, "reset-password", token, userId))) return false;
+      const updated = await tx
+        .update(account)
+        .set({ password: newHash })
+        .where(and(eq(account.userId, userId), eq(account.providerId, "credential")))
+        .returning({ id: account.id });
+      if (updated.length === 0) throw new Error("this account has no password to replace");
+      await tx.delete(session).where(eq(session.userId, userId));
+      await endLinks(tx, userId);
+      // The link went to that inbox, so whoever used it reads it.
+      await tx.update(user).set({ emailVerified: true }).where(eq(user.id, userId));
+      await mailer().queue(tx, { kind: "password-changed", to: person.email, content: passwordChangedEmail(), expiresAt: new Date(Date.now() + NOTICE_LIFE_MS) });
+      return true;
+    },
+    { isolationLevel: "read committed" },
+  );
+}
+
+/** For somebody who is not signed in: the link says whose password it is. A token that is not a working link never costs a hash. */
+const replaceForgottenPassword = createAuthEndpoint.serverOnly(
+  { method: "POST", body: z.object({ token: z.string().max(LINK_TOKEN_LENGTH), newPassword: z.string().min(NEW_PASSWORD_MIN).max(PASSWORD_MAX) }) },
+  async (ctx): Promise<{ outcome: "changed" | "link-gone" }> => {
+    const { token, newPassword } = ctx.body;
+    const link = await readLink(getDb(), "reset-password", token);
+    if (!link) return { outcome: "link-gone" };
+    const newHash = await ctx.context.password.hash(newPassword);
+    return { outcome: (await replaceForgottenRow({ userId: link.userId, token, newHash })) ? "changed" : "link-gone" };
+  },
+);
+
 /** `verifiedHash`: what was stored when it was checked. An action that relies on the check makes sure it still is, in its own transaction. */
 export type CheckedPassword = { outcome: "ok"; accountId: string; verifiedHash: string } | { outcome: "wrong" };
 
@@ -98,5 +145,5 @@ const checkPassword = createAuthEndpoint.serverOnly(
   },
 );
 
-/** Server-only endpoints: `api.replacePassword({ body, headers })` and `api.checkPassword({ body, headers })`. */
-export const passwordChange = () => ({ id: "hourglass-password-change", endpoints: { replacePassword, checkPassword } }) satisfies BetterAuthPlugin;
+/** Server-only endpoints: `api.replacePassword({ body, headers })`, `api.checkPassword({ body, headers })` and `api.replaceForgottenPassword({ body })`. */
+export const passwordChange = () => ({ id: "hourglass-password-change", endpoints: { replacePassword, checkPassword, replaceForgottenPassword } }) satisfies BetterAuthPlugin;

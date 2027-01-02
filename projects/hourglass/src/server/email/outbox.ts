@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, lte, notInArray, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { emailOutbox } from "@/db/schema/email-outbox";
 import type { Email } from "./message";
@@ -13,7 +13,13 @@ export type EmailDb = Pick<PgDatabase<PgQueryResultHKT>, "select" | "insert" | "
 
 export type QueueInput = { kind: string; to: string; content: Omit<Email, "to">; expiresAt: Date };
 export type QueueResult = { ok: true; id: string } | { ok: false; reason: "off" | "limited" };
-export type EmailLimits = { perRecipientHour: number; perRecipientDay: number; perKindHour: number };
+export type EmailLimits = {
+  perRecipientHour: number;
+  perRecipientDay: number;
+  perKindHour: number;
+  /** Each of these kinds has the two counts per recipient to itself, so that no other message can use them up. */
+  countedAlone?: readonly string[];
+};
 
 /** A provider remembers an idempotency key for 24 hours, so within that a retry can't send twice. */
 const MAX_LIFE_MS = 24 * 60 * 60 * 1000;
@@ -43,10 +49,12 @@ function mistake({ kind, to, content, expiresAt }: QueueInput): string | null {
 }
 
 async function overLimit(tx: EmailDb, recipientKey: string, kind: string, limits: EmailLimits): Promise<boolean> {
+  const alone = limits.countedAlone ?? [];
+  const together = alone.includes(kind) ? eq(emailOutbox.kind, kind) : notInArray(emailOutbox.kind, [...alone]);
   const [recipient] = await tx
     .select({ hour: sql<number>`count(*) filter (where ${emailOutbox.createdAt} > ${ago("1 hour")})::int`, day: sql<number>`count(*)::int` })
     .from(emailOutbox)
-    .where(and(eq(emailOutbox.recipientKey, recipientKey), gt(emailOutbox.createdAt, ago("1 day"))));
+    .where(and(eq(emailOutbox.recipientKey, recipientKey), gt(emailOutbox.createdAt, ago("1 day")), together));
   if (!recipient || recipient.hour >= limits.perRecipientHour || recipient.day >= limits.perRecipientDay) return true;
   // Not locked: requests in flight can pass this one by a few.
   const [sameKind] = await tx
@@ -80,6 +88,11 @@ export type Attempt = { id: string; kind: string; attempts: number };
 const ATTEMPT = { id: emailOutbox.id, kind: emailOutbox.kind, attempts: emailOutbox.attempts };
 const waiting = eq(emailOutbox.state, "pending");
 const settled = (state: "sent" | "failed") => ({ state, sealed: null, settledAt: sql`now()` });
+
+/** Deletes what still waits for an address, in the caller's transaction. A message that is being sent right now can still arrive. */
+export async function dropWaiting(tx: EmailDb, to: string, keys: EmailKeys): Promise<void> {
+  await tx.delete(emailOutbox).where(and(eq(emailOutbox.recipientKey, keys.recipientKey(to)), waiting));
+}
 
 /**
  * Gives up on every waiting message that is past its date. One that is being sent is left to the process that sends it,

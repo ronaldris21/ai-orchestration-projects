@@ -19,6 +19,7 @@ export const ROUTE_NEEDS: Readonly<Record<string, SignInPart | "any">> = {
   setPassword: "password",
   replacePassword: "password",
   checkPassword: "password",
+  replaceForgottenPassword: "password",
   "/sign-in/social": "google",
   "/callback/:id": "google",
   "/link-social": "google",

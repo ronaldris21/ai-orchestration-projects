@@ -44,6 +44,9 @@ const HARMLESS: Record<string, string[]> = {
   "The text of the last-workspace cookie: what opens from it is checked against membership by src/server/last-workspace.ts, which is listed": [
     "src/lib/last-workspace.ts",
   ],
+  "Words of the messages about an account; the link in them, and who gets one, come from password-reset.ts and links.ts, which are listed": [
+    "src/server/account-emails.ts",
+  ],
   "Holds the login limiter's counts: it has its own tests, and the limits are in rate-limit.ts, which is listed": [
     "src/server/expiring-store.ts",
   ],

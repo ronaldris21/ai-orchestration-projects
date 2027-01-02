@@ -4,7 +4,7 @@ import "server-only";
 export { httpSender } from "./http-sender";
 export { type MailboxMessage, mailboxSender, readMailbox } from "./mailbox";
 export { type Email, type EmailContent, renderEmail } from "./message";
-export { type EmailDb, type EmailLimits, type QueueInput, type QueueResult, queueEmail } from "./outbox";
+export { dropWaiting, type EmailDb, type EmailLimits, type QueueInput, type QueueResult, queueEmail } from "./outbox";
 export { type EmailKeys, emailKeys } from "./seal";
 export type { Sender, SendResult } from "./sender";
 export { type EmailSettings, readEmailSettings } from "./settings";

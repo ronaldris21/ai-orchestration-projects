@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
 import * as schema from "@/db/schema";
-import { type EmailLimits, emailKeys, type QueueInput, queueEmail } from "@/server/email";
+import { dropWaiting, type EmailLimits, emailKeys, type QueueInput, queueEmail } from "@/server/email";
 import { untilBlockedBy } from "./helpers/barrier";
 
 const { emailOutbox } = schema;
@@ -128,5 +128,30 @@ describe("limits", () => {
     for (let i = 0; i < 3; i++) expect(await queue({ to: `${i}-${to}` }, { limits: three })).toMatchObject({ ok: true });
     expect(await queue({ to: `4-${to}` }, { limits: three })).toEqual(limited);
     expect(await queue({ to: `4-${to}`, kind: `${kind}-b` }, { limits: three })).toMatchObject({ ok: true });
+  });
+
+  it("counts a kind that is counted alone by itself, and leaves it out of the others' count", async () => {
+    const alone = { ...limits, countedAlone: [`${kind}-own`] };
+    const fill = async (k: string) => {
+      for (let i = 0; i < 5; i++) expect(await queue({ kind: k }, { limits: alone })).toMatchObject({ ok: true });
+      expect(await queue({ kind: k }, { limits: alone })).toEqual(limited);
+    };
+    await fill(kind);
+    expect(await queue({ kind: `${kind}-b` }, { limits: alone })).toEqual(limited);
+    await fill(`${kind}-own`);
+    await age("2 hours");
+    expect(await queue({}, { limits: alone })).toMatchObject({ ok: true });
+  });
+});
+
+describe("dropWaiting", () => {
+  it("deletes what waits for an address, in any case, and no settled message or other address", async () => {
+    await queue();
+    await sql`update email_outbox set state = 'sent', sealed = null, settled_at = now() where kind = ${kind}`;
+    await queue();
+    await queue({ to: `other-${to}` });
+    await dropWaiting(db, to.toUpperCase(), keys);
+    const left = await rows();
+    expect(left.map((r) => [r.state, r.recipientKey === keys.recipientKey(to)]).sort()).toEqual([["pending", false], ["sent", true]]);
   });
 });

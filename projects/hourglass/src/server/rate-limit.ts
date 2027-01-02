@@ -266,6 +266,14 @@ export function createLoginGuard({
 
 export type LoginGuard = ReturnType<typeof createLoginGuard>;
 
+/** Records the attempt in every tier, or in none when one of them refuses it. */
+function hitAll(tiers: readonly [Limiter, string][], now: number): Verdict {
+  const wait = Math.max(...tiers.map(([limiter, key]) => limiter.retryAfter(key, now)));
+  if (wait > 0) return { ok: false, retryAfter: wait };
+  for (const [limiter, key] of tiers) limiter.hit(key, now);
+  return OK;
+}
+
 export type SignupLimits = Readonly<{ perEmail: Rate; perDomain: Rate; global: Rate }>;
 
 /** Shared-mailbox providers: one domain key there would let one client lock out every new user of the provider. Exact, lowercase host match. */
@@ -308,12 +316,26 @@ export function createSignupGuard(limits: SignupLimits = SIGNUP_LIMITS.standard)
     const domain = normal.slice(normal.lastIndexOf("@") + 1);
     const tiers: [Limiter, string][] = [[perEmail, digest("signup-email", normal)], [global, "global"]];
     if (!CONSUMER_DOMAINS.has(domain) && !invited) tiers.push([perDomain, digest("signup-domain", domain)]);
-    const wait = Math.max(...tiers.map(([limiter, key]) => limiter.retryAfter(key, now)));
-    if (wait > 0) return { ok: false, retryAfter: wait };
-    for (const [limiter, key] of tiers) limiter.hit(key, now);
-    return OK;
+    return hitAll(tiers, now);
+  };
+}
+
+const LINK_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * Requests for a link by email: per address, and per IP once a trusted proxy names one. Each purpose has its own budget.
+ * Callers ask before they look the address up, so a refusal says nothing about it. `email` must already pass isValidEmail.
+ */
+export function createLinkGuard(limits: { perEmail: Rate; perIp: Rate } = { perEmail: { max: 5, windowMs: LINK_WINDOW_MS }, perIp: { max: 20, windowMs: LINK_WINDOW_MS } }) {
+  const perEmail = createLimiter(limits.perEmail);
+  const perIp = createLimiter(limits.perIp);
+  return (purpose: string, email: string, ip: string | null, now = Date.now()): Verdict => {
+    const tiers: [Limiter, string][] = [[perEmail, digest("link-email", purpose, email.trim().toLowerCase())]];
+    if (ip !== null) tiers.push([perIp, digest("link-ip", purpose, ip)]);
+    return hitAll(tiers, now);
   };
 }
 
 export const checkLogin = createLoginGuard();
+export const checkLinkRequest = createLinkGuard();
 export const checkSignup = createSignupGuard(SIGNUP_LIMITS[rateLimitProfile(process.env)]);
