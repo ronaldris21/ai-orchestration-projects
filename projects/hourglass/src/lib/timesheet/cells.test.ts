@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createFormatter, DEFAULT_PREFERENCES, DURATION_FORMATS } from "@/lib/format";
+import { DURATION_FORMATS } from "@/config/preferences";
+import { createFormatter, DEFAULT_PREFERENCES } from "@/lib/format";
 import type { DurationFormat } from "@/lib/time";
 import { cellText, moveCell, placeStart, planCellEdit, type CellEntry } from "./cells";
 

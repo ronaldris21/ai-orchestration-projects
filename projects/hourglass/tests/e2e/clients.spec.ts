@@ -2,13 +2,7 @@ import type { Locator, Page, Route } from "@playwright/test";
 import type postgres from "postgres";
 import { expect, SIGNED_OUT, test, type Workspace } from "./fixtures/account";
 import { seedRows } from "./fixtures/list-rows";
-import { PASSWORD as ACCOUNT_PASSWORD, submitted } from "./helpers";
-
-const PASSWORD = "e2e-password-123";
-
-function unique(label: string) {
-  return `${label}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-}
+import { PASSWORD as ACCOUNT_PASSWORD, signInNewPerson, submitted } from "./helpers";
 
 async function seedClient(db: postgres.Sql, workspace: Workspace, name: string, projects = 0): Promise<string> {
   const [client] = await db<{ id: string }[]>`insert into clients (workspace_id, name) values (${workspace.id}, ${name}) returning id`;
@@ -783,33 +777,18 @@ test.describe("Clients page", () => {
     await expect(page.getByLabel("Client name", { exact: true })).toHaveValue("Acme Ltd");
   });
 
-  test("a member sees the list read-only, with no add, rename or archive controls", async ({ page, browser }) => {
+  test("a member sees the list read-only, with no add, rename or archive controls", async ({ page, browser, db, workspace }) => {
     await page.goto("/tracker");
     await page.goto("/clients");
     await page.getByLabel("New client name").fill("Visible Client");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.getByTestId("client-row")).toHaveCount(1);
 
-    // Invite a member through the Team page and accept from a fresh browser context.
-    const memberEmail = `${unique("member")}@example.test`;
-    await page.goto("/team");
-    await page.getByRole("button", { name: "Invite", exact: true }).click();
-    await page.getByLabel("Add new member").fill(memberEmail);
-    await page.getByLabel("Role", { exact: true }).selectOption("member");
-    await page.getByRole("button", { name: "Create invite" }).click();
-    const link = (await page.getByTestId("invite-link").textContent())?.trim();
-    expect(link).toMatch(/\/invite\//);
-    const token = link!.split("/invite/")[1]!;
-
     const memberContext = await browser.newContext(SIGNED_OUT);
     const member = await memberContext.newPage();
-    await member.goto(`/signup?invite=${encodeURIComponent(token)}`);
-    await member.getByLabel("Your name").fill("Max Member");
-    await member.getByLabel("Password", { exact: true }).fill(PASSWORD);
-    await member.getByRole("button", { name: "Create account" }).click();
-    await expect(member).toHaveURL(/\/invite\//);
-    await member.getByRole("button", { name: "Accept invite" }).click();
-    await expect(member).not.toHaveURL(/\/invite\//);
+    const { userId } = await signInNewPerson(member, db, { name: "Max Member" });
+    await db`insert into workspace_members (workspace_id, user_id, role) values (${workspace.id}, ${userId}, 'member')`;
+    await db`update session set active_workspace_id = ${workspace.id} where user_id = ${userId}`;
 
     await member.goto("/clients");
     await expect(member.getByTestId("client-row")).toContainText("Visible Client");

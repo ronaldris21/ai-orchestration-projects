@@ -37,11 +37,15 @@ function Blocked({ rows }: { rows: OwnedWorkspace[] }) {
   return (
     <Workspaces id="blocked" title="First, sort out the workspaces you share" rows={rows.map((w) => ({ ...w, note: howMany(w.others) }))}>
       <p>
-        You own {rows.length === 1 ? "this workspace" : "these workspaces"}, so your account can’t be deleted yet. Switch to the workspace, open{" "}
+        You own {rows.length === 1 ? "this workspace" : "these workspaces"}, so your account can’t be deleted yet. Switch to the workspace, then delete it in{" "}
+        <Link href="/settings" className={LINK}>
+          Settings
+        </Link>
+        , or remove the other people in{" "}
         <Link href="/team" className={LINK}>
           Team
         </Link>{" "}
-        and remove the other people. The workspace is then deleted with your account, and so is the time everybody recorded in it.
+        and it is deleted with your account. Either way, the time everybody recorded in it is deleted too.
       </p>
     </Workspaces>
   );

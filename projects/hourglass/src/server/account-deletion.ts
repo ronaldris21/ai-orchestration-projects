@@ -15,6 +15,7 @@ import type { CheckedPassword } from "./auth-password";
 import type { Session } from "./context";
 import { checkLogin } from "./rate-limit";
 import type { PasswordChangeDeps } from "./sessions";
+import { signIn } from "./sign-in-methods";
 import { liveWorkspace } from "./workspaces";
 
 /** `others`: how many people besides the owner. */
@@ -56,7 +57,7 @@ const unlisted = (plan: DeletionPlan, listed: Listed): boolean => plan.goes.some
  */
 export type DeleteAccountResult =
   | { ok: true }
-  | { ok: false; code: "page-outdated" | "wrong-password" | "session-ended" | "busy" }
+  | { ok: false; code: "page-outdated" | "wrong-password" | "session-ended" | "busy" | "not-available" }
   | { ok: false; code: "owns-shared"; workspaces: OwnedWorkspace[] }
   | { ok: false; retryAfter: number };
 
@@ -175,6 +176,8 @@ async function checkPassword(password: string, headers: Headers): Promise<Checke
  * Anything but `ok: true` changed nothing. Whose account it is comes from the session; `listed` can only refuse.
  */
 export async function deleteMyAccount(s: Session, password: string, listed: Listed, deps: PasswordChangeDeps): Promise<DeleteAccountResult> {
+  // Nothing else proves who is asking yet: CLK-468 part c.
+  if (!signIn().password.on) return { ok: false, code: "not-available" };
   // Before the password: two accounts can share one (another tab may have signed in). Asked again under the locks.
   if (listed.account !== s.user.id || unlisted(await myDeletionPlan(s), listed)) return { ok: false, code: "page-outdated" };
   // Never anybody's password, so it is not hashed and the limiter doesn't count it.

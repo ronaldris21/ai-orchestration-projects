@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } fro
 import { timeEntries } from "@/db/schema";
 import { DEFAULT_PREFERENCES } from "@/lib/format/preferences";
 import type { Context } from "@/server/context";
+import { whileHeld } from "./helpers/barrier";
 
 const url = inject("databaseUrl");
 process.env.DATABASE_URL = url;
@@ -244,6 +245,23 @@ describe("who changed it, and when", () => {
     const rows = await history();
     expect(rows).toHaveLength(1);
     expect(rows[0]!.to_currency).toBe(await stored());
+  });
+});
+
+// CLK-471: `changeSettings` hands no currency on; src/server/rates.ts reads it in the same transaction, after the lock.
+describe("the currency is read under the workspace's lock", () => {
+  const move = (tx: postgres.TransactionSql) => tx`update workspaces set currency = 'EUR' where id = ${workspaceId}`;
+
+  it("a rate that waited for a currency change is refused, not saved in the old currency", async () => {
+    const answer = await whileHeld(sql, move, () => setRate(as("owner"), null, { rate: "60", from: "2026-01-01", currency: "USD" }));
+    expect(answer).toEqual({ ok: false, code: "conflict", error: "The currency changed. Reload and check the rate.", field: undefined });
+    expect(await rates()).toEqual([]);
+  });
+
+  it("a currency change that waited for another one is judged against the new currency", async () => {
+    const answer = await whileHeld(sql, move, () => setCurrency(as("admin"), { from: "USD", to: "JPY", confirmed: true }));
+    expect(answer).toEqual({ ok: false, code: "conflict", error: "The currency was already changed to EUR. Reload the page.", field: undefined });
+    expect([await stored(), await history()]).toEqual(["EUR", []]);
   });
 });
 

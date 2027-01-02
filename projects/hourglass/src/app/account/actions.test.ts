@@ -49,6 +49,7 @@ describe("deleteAccountAction", () => {
   it.each<[string, DeleteAccountResult, string]>([
     ["a wrong password", { ok: false, code: "wrong-password" }, "That password is not correct."],
     ["rows that something else held", { ok: false, code: "busy" }, "Something else was changing your account. Try again."],
+    ["a product without passwords", { ok: false, code: "not-available" }, "An account can't be deleted here yet."],
     ["too many tries", { ok: false, retryAfter: 30 }, "Too many failed attempts. Try again in 30 seconds."],
   ])("says why for %s, and stays on the page", async (_what, answer, text) => {
     expect(await press(answer)).toBe(text);

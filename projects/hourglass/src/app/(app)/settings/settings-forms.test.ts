@@ -5,14 +5,14 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renameWorkspaceAction } from "@/app/(app)/actions";
-import { removeDefaultRateAction, setCurrencyAction, setDefaultRateAction } from "./actions";
+import { RateEditor } from "@/components/rates/rate-editor";
+import { removeRateAction, setCurrencyAction, setRateAction } from "./actions";
 import { CurrencyForm } from "./currency-form";
-import { DefaultRate } from "./default-rate";
 import { WorkspaceNameForm } from "./workspace-name-form";
 
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh }) }));
-vi.mock("./actions", () => ({ setDefaultRateAction: vi.fn(), removeDefaultRateAction: vi.fn(), setCurrencyAction: vi.fn() }));
+vi.mock("./actions", () => ({ setRateAction: vi.fn(), removeRateAction: vi.fn(), setCurrencyAction: vi.fn() }));
 vi.mock("@/app/(app)/actions", () => ({ renameWorkspaceAction: vi.fn() }));
 
 const refusal = () => Object.assign(new Error("hidden"), { digest: "WORKSPACE_CHANGED" });
@@ -20,7 +20,8 @@ const said = (what: string) =>
   `Couldn't ${what}, nothing was saved: this page shows Acme, but you are now in another workspace. If you switched in another tab, switch back there and try again. Otherwise reload the page.`;
 
 const rates = [{ id: 7, value: "40.00", amount: "40.00 USD per hour", date: "2026-01-01", label: "40.00 USD per hour, from Jan 1, 2026" }];
-const rateForm = () => createElement(DefaultRate, { currency: "USD", today: "2026-03-09", hasRates: true, rates, kept: [] });
+const view = { currency: "USD", today: "2026-03-09", hasRates: true, rates, kept: [] };
+const rateForm = () => createElement(RateEditor, { scope: null, view });
 const currencyForm = () => createElement(CurrencyForm, { currency: "USD", options: ["USD", "EUR"].map((code) => ({ code, label: code })) });
 const nameForm = () => createElement(WorkspaceNameForm, { name: "Acme", canEdit: true });
 
@@ -30,8 +31,8 @@ const press = (name: string) => act(async () => fireEvent.click(screen.getByRole
 const alerts = () => screen.getAllByRole("alert").map((node) => node.textContent);
 
 beforeEach(() => {
-  vi.mocked(setDefaultRateAction).mockReset().mockRejectedValue(refusal());
-  vi.mocked(removeDefaultRateAction).mockReset().mockRejectedValue(refusal());
+  vi.mocked(setRateAction).mockReset().mockRejectedValue(refusal());
+  vi.mocked(removeRateAction).mockReset().mockRejectedValue(refusal());
   vi.mocked(setCurrencyAction).mockReset().mockRejectedValue(refusal());
   vi.mocked(renameWorkspaceAction).mockReset().mockRejectedValue(refusal());
   refresh.mockReset();
@@ -69,14 +70,14 @@ describe("the rate form", () => {
   });
 
   it("shows the button busy, and the value in place, until the save is answered", async () => {
-    let answer!: (value: { ok: true }) => void;
-    vi.mocked(setDefaultRateAction).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    let answer!: (value: { ok: true; view: typeof view }) => void;
+    vi.mocked(setRateAction).mockReturnValue(new Promise((resolve) => (answer = resolve)));
     render(rateForm());
     type("Default hourly rate (USD)", "55");
     await press("Save rate");
     expect(screen.getByRole("button", { name: "Save rate" }).getAttribute("aria-busy")).toBe("true");
     expect(value("Default hourly rate (USD)")).toBe("55");
-    await act(async () => answer({ ok: true }));
+    await act(async () => answer({ ok: true, view }));
     expect(screen.getByRole("button", { name: "Save rate" }).hasAttribute("aria-busy")).toBe(false);
     expect(screen.getByRole("status").textContent).toBe("Rates updated.");
   });

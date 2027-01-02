@@ -1,15 +1,11 @@
 import { formatInTimeZone } from "date-fns-tz";
+import { type ProductFormatter, productFormatter } from "@/config/preferences";
 import { addDays, localDate, startOfWeekDate, type WeekStart } from "@/lib/dates";
-import { formatDuration } from "@/lib/time";
 import { type DisplayPrefs, type Preferences, weekStartsOn } from "./preferences";
 
-export type Formatter = {
+export type Formatter = ProductFormatter & {
   readonly timeZone: string;
   readonly weekStartsOn: WeekStart;
-  /** In the user's duration format. */
-  duration(seconds: number): string;
-  /** Always `h:mm:ss`: the running timer, the tab title and the values of duration inputs, which must parse back. */
-  durationExact(seconds: number): string;
   time(instant: Date): string;
   wallClock(clock: string, bare?: boolean): string;
   timeRange(start: Date, end: Date): { text: string; extraDays: number };
@@ -34,7 +30,8 @@ const DATE_PATTERNS: Record<Preferences["dateFormat"], { short: string; long: st
   "YYYY-MM-DD": { short: "yyyy-MM-dd", long: "yyyy-MM-dd", axis: "MM-dd" },
 };
 
-export function createFormatter({ timeZone, weekStart, dateFormat, timeFormat, durationFormat }: DisplayPrefs): Formatter {
+export function createFormatter(prefs: DisplayPrefs): Formatter {
+  const { timeZone, weekStart, dateFormat, timeFormat } = prefs;
   const startsOn = weekStartsOn(weekStart);
   const clock = timeFormat === "24h" ? "HH:mm" : "h:mm a";
   const patterns = DATE_PATTERNS[dateFormat];
@@ -51,8 +48,6 @@ export function createFormatter({ timeZone, weekStart, dateFormat, timeFormat, d
   return {
     timeZone,
     weekStartsOn: startsOn,
-    duration: (seconds) => formatDuration(seconds, durationFormat),
-    durationExact: (seconds) => formatDuration(seconds, "full"),
     time,
     wallClock: (text, bare) => formatInTimeZone(new Date(`2000-01-01T${text}:00Z`), "UTC", bare && timeFormat !== "24h" ? "h:mm" : clock),
     timeRange(start, end) {
@@ -83,5 +78,6 @@ export function createFormatter({ timeZone, weekStart, dateFormat, timeFormat, d
       if (weekStartDate === addDays(thisWeek, -7)) return "Last week";
       return dateRange(weekStartDate, addDays(weekStartDate, 6), now);
     },
+    ...productFormatter(prefs),
   };
 }

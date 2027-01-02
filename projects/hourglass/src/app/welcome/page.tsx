@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
+import { HOME_HREF } from "@/config/home";
 import { getOptionalContext, getSession } from "@/server/context";
 import { CreateWorkspaceForm } from "./create-workspace-form";
 
@@ -9,7 +10,7 @@ export const metadata: Metadata = { title: "Create a workspace" };
 /** Where getContext() sends a signed-in user who belongs to no workspace (e.g. after being removed from one). */
 export default async function WelcomePage() {
   if (!(await getSession())) redirect("/login");
-  if (await getOptionalContext()) redirect("/tracker");
+  if (await getOptionalContext()) redirect(HOME_HREF);
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-muted/40 p-4">
       <Logo />

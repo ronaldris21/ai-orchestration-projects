@@ -18,6 +18,7 @@ const LOGIN = `/login?next=${encodeURIComponent(PAGE)}`;
 const REFUSALS = {
   "page-outdated": "Your account was not deleted: this page was out of date. Check the account and the workspaces it names now, then try again.",
   "wrong-password": "That password is not correct.",
+  "not-available": "An account can't be deleted here yet.",
   busy: "Something else was changing your account. Try again.",
   "owns-shared": "Your account was not deleted: other people work in a workspace you own.",
 };

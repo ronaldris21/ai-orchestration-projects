@@ -22,6 +22,8 @@ test.describe("in Nadia Studio", () => {
     await expect(invitee.getByRole("heading", { name: "Join Nadia Studio" })).toBeVisible();
     await expect(invitee.getByText("invited to join as an admin")).toBeVisible();
     await expect(invitee.getByRole("link", { name: "Create an account to join" })).toBeVisible();
+    // The address carries the invite: without it the new account gets a workspace of its own instead.
+    await expect(invitee.getByRole("link", { name: "Create an account to join" })).toHaveAttribute("href", `/signup?invite=${link.split("/invite/")[1]}`);
     await expect(invitee.getByRole("link", { name: "I already have an account" })).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
     await expect(invitee.getByRole("button", { name: "Accept invite" })).toHaveCount(0);
 

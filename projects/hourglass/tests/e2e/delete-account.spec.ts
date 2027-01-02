@@ -141,6 +141,7 @@ test("the owner of a shared workspace is told how to clear the way, and gets no 
   await addMember("Terry Teammate");
   await open(page);
   await expect(blocked(page).getByRole("listitem")).toHaveText([`${workspace.name}: 1 other person works there.`]);
+  await expect(blocked(page).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   await expect(blocked(page).getByRole("link", { name: "Team" })).toHaveAttribute("href", "/team");
   await expect(button(page)).toHaveCount(0);
 

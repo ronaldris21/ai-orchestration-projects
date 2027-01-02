@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { SIGNED_OUT, test as signedIn } from "./fixtures/account";
 import { expect, test } from "./fixtures/csp";
-import { PASSWORD, logIn, logOut, signUp, uniqueEmail } from "./helpers";
+import { PASSWORD, addPerson, logIn, logOut, signUp, uniqueEmail } from "./helpers";
 
 // Tests about signing up, logging out and the failed-login delay use their own accounts (or none). The rest borrow the worker's
 // shared account (fixtures/account.ts) and must not log it out.
@@ -76,11 +76,9 @@ test.describe("authentication", () => {
     await expect(error).toHaveText(DELAY);
   });
 
-  test("the delay ends once the stranger stops: the right password works after it", async ({ browser }) => {
-    test.setTimeout(12 * LOGIN_BACKSTOP_MS);
-    const owner = await browser.newContext(SIGNED_OUT);
-    const { email } = await signUp(await owner.newPage());
-    await owner.close();
+  signedIn("the delay ends once the stranger stops: the right password works after it", async ({ browser, db }) => {
+    signedIn.setTimeout(12 * LOGIN_BACKSTOP_MS);
+    const { email } = await addPerson(db);
 
     const context = await browser.newContext(SIGNED_OUT);
     const page = await context.newPage();
@@ -98,11 +96,9 @@ test.describe("authentication", () => {
     await context.close();
   });
 
-  test("logging in again and again never blocks a user who has the right password", async ({ browser }) => {
-    test.setTimeout(17 * LOGIN_BACKSTOP_MS);
-    const owner = await browser.newContext(SIGNED_OUT);
-    const { email } = await signUp(await owner.newPage());
-    await owner.close();
+  signedIn("logging in again and again never blocks a user who has the right password", async ({ browser, db }) => {
+    signedIn.setTimeout(17 * LOGIN_BACKSTOP_MS);
+    const { email } = await addPerson(db);
 
     const context = await browser.newContext(SIGNED_OUT);
     const page = await context.newPage();
@@ -116,9 +112,7 @@ test.describe("authentication", () => {
   });
 
   signedIn("a stored ceiling block refuses even the right password, with the same text for an unregistered email", async ({ browser, db }) => {
-    const owner = await browser.newContext(SIGNED_OUT);
-    const { email } = await signUp(await owner.newPage());
-    await owner.close();
+    const { email } = await addPerson(db);
     const stranger = uniqueEmail("never-registered");
     // Spelled out here on purpose: if the app's key formula drifts from this one, the test fails instead of passing.
     const accountKey = (e: string) => createHash("sha256").update(`acct\0${e}`).digest("base64url");

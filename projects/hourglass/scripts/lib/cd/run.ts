@@ -33,6 +33,7 @@ import {
   short,
   statusLine,
 } from "./plan";
+import { createPurgeWatch, readOverdue } from "./purge-watch";
 import { LOOP_TAG, ONCE_TAG, retrying, runCdLoop } from "./retake";
 import { prepareWorktree } from "./worktree";
 
@@ -214,6 +215,7 @@ export async function cdCommand(parsed: CdArgs): Promise<number> {
     );
   }
   const dir = cdPaths().runs;
+  const watchPurges = createPurgeWatch({ read: readOverdue, notify });
   const holder = await runCdLoop({
     tryAcquire: () => acquireLock("cd", { tag: LOOP_TAG }),
     selfName: lockSessionName("cd", LOOP_TAG),
@@ -221,7 +223,7 @@ export async function cdCommand(parsed: CdArgs): Promise<number> {
     log,
     intervalMs: INTERVAL_MS,
     startedMessage: `continuous deploy started (pid ${process.pid}); every ${INTERVAL_MS / 1000}s: ${PAIRS.filter((p) => !parsed.only || parsed.only.includes(p.env)).map((p) => `${p.branch} → ${p.env} :${p.port}`).join(", ")}`,
-    cycle: async (lock) => void (await runCycle(realDeps(lock), parsed)),
+    cycle: async (lock) => void (await runCycle(realDeps(lock), parsed).finally(watchPurges)),
     onHeld: () => writeLiveRun(dir, { pid: process.pid, host: HOST, startedAt: new Date().toISOString(), mode: "loop", targets }),
     onLost: () => clearLiveRun(dir, process.pid),
   });
