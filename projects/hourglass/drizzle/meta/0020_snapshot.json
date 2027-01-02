@@ -1,5 +1,5 @@
 {
-  "id": "f6b3075d-9dbf-4cf3-9780-ec1b9c13d54d",
+  "id": "643f93a8-06fc-40f3-b32e-2a1c1709d490",
   "prevId": "64a46af6-1248-4130-b5f9-39eef9fb37b9",
   "version": "7",
   "dialect": "postgresql",
@@ -1154,6 +1154,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "projects_workspace_id_id_key": {
+          "name": "projects_workspace_id_id_key",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": true,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -2245,66 +2266,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.billing_open_checkouts": {
-      "name": "billing_open_checkouts",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "checkout_id": {
-          "name": "checkout_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "billing_open_checkouts_workspace_id_workspaces_id_fk": {
-          "name": "billing_open_checkouts_workspace_id_workspaces_id_fk",
-          "tableFrom": "billing_open_checkouts",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "billing_open_checkouts_checkout_id_billing_checkouts_id_fk": {
-          "name": "billing_open_checkouts_checkout_id_billing_checkouts_id_fk",
-          "tableFrom": "billing_open_checkouts",
-          "tableTo": "billing_checkouts",
-          "columnsFrom": [
-            "checkout_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "billing_open_checkouts_checkout_id_unique": {
-          "name": "billing_open_checkouts_checkout_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "checkout_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.billing_subscriptions": {
       "name": "billing_subscriptions",
       "schema": "",
@@ -2701,15 +2662,6 @@
     }
   },
   "enums": {
-    "public.pref_date_format": {
-      "name": "pref_date_format",
-      "schema": "public",
-      "values": [
-        "MM/DD/YYYY",
-        "DD/MM/YYYY",
-        "YYYY-MM-DD"
-      ]
-    },
     "public.pref_duration_format": {
       "name": "pref_duration_format",
       "schema": "public",
@@ -2717,6 +2669,15 @@
         "full",
         "compact",
         "decimal"
+      ]
+    },
+    "public.pref_date_format": {
+      "name": "pref_date_format",
+      "schema": "public",
+      "values": [
+        "MM/DD/YYYY",
+        "DD/MM/YYYY",
+        "YYYY-MM-DD"
       ]
     },
     "public.pref_time_format": {
