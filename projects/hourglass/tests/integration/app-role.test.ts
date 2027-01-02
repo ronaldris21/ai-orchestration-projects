@@ -56,6 +56,7 @@ describe("the map on the migrated schema", () => {
     const held = Object.fromEntries(rows.map((r) => [r.t, r.held]));
     expect(held.time_entry_tombstones).toBe("DELETE,INSERT,SELECT");
     expect(held.workspace_currency_changes).toBe("INSERT,SELECT");
+    expect(held.billing_open_checkouts).toBe("DELETE,INSERT,SELECT");
     expect(held.login_attempts).toBe("DELETE,INSERT,SELECT,UPDATE");
     const other = Object.entries(held).filter(([t, h]) => !(t in APP_GRANTS.narrowed) && h !== "DELETE,INSERT,SELECT,UPDATE");
     expect(other, "a table that needs less than the default gets an entry in APP_GRANTS.narrowed").toEqual([]);

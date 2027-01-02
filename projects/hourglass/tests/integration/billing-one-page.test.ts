@@ -6,7 +6,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 import { beginCheckout, type BillingDeps, type BillingEvent, fakeProvider, type Provider, ProviderError, syncSubscription } from "@/server/billing";
-import { createMigratedThrowawayDb, type ThrowawayDb } from "../../scripts/lib/db";
+import { createMigratedThrowawayDb, type MigratedThrowawayDb } from "../../scripts/lib/db";
 import { untilBlockedBy } from "./helpers/barrier";
 
 const { billingCheckouts, billingOpenCheckouts, billingSubscriptions, workspaces } = schema;
@@ -18,13 +18,14 @@ const PRICES = [
   { key: "team_yearly", interval: "year", amountMinor: 5000, currency: "USD" },
 ] as const;
 
-let own: ThrowawayDb;
+let own: MigratedThrowawayDb;
 let sql: postgres.Sql;
 let db: ReturnType<typeof drizzle<typeof schema>>;
 let fake: ReturnType<typeof fakeProvider>;
 beforeAll(async () => {
   own = await createMigratedThrowawayDb("ci");
-  sql = postgres(own.url, { max: 8, onnotice: () => {}, connection: { lock_timeout: 5_000 } });
+  // As the role the app gets: a grant that is missing, or one too many, shows here.
+  sql = postgres(own.appUrl, { max: 8, onnotice: () => {}, connection: { lock_timeout: 5_000 } });
   db = drizzle(sql, { schema });
   // Every event is lost: what the app knows here, it asked for.
   fake = fakeProvider({ db, secret: "made-up-for-these-tests", origin: ORIGIN, now: () => clock, prices: PRICES, deliver: async () => {} });
@@ -41,7 +42,7 @@ let calls: string[];
 let start: Provider["startCheckout"];
 let close: Provider["closeCheckout"];
 /** What the provider says about a subscription instead of the truth: another status, or a failure. */
-let answerAs: "incomplete" | ProviderError | null;
+let answerAs: "incomplete" | "canceled" | ProviderError | null;
 beforeEach(() => {
   clock = new Date("2031-05-01T12:00:00Z");
   [log, calls, answerAs] = [[], [], null];
@@ -283,6 +284,18 @@ describe("a checkout that was paid", () => {
     expect(await openOf(ws)).toHaveLength(1);
   });
 
+  it("and its first payment never went through: the provider ends it, and the next press gets a page", async () => {
+    const ws = await makeWorkspace();
+    await pay(pageIn(await press(ws)));
+    answerAs = "incomplete";
+    expect(await press(ws, YEARLY)).toEqual({ ok: false, code: "confirming" });
+    answerAs = "canceled";
+    const second = pageIn(await press(ws, YEARLY));
+    expect(await copiesOf(ws)).toEqual([expect.objectContaining({ status: "canceled" })]);
+    expect(await openOf(ws)).toEqual([{ workspaceId: ws, checkoutId: (await rowsOf(ws))[1]!.id }]);
+    await pay(second);
+  });
+
   it("and the provider can't say more: confirming, no new page, and a line in the log", async () => {
     const ws = await makeWorkspace();
     await pay(pageIn(await press(ws)));
@@ -387,6 +400,14 @@ describe("the database keeps the rule, whatever the code does", () => {
     expect(await refusal(db.insert(billingOpenCheckouts).values({ workspaceId: await makeWorkspace(), checkoutId: a }))).toBe("23505");
     expect(await refusal(db.delete(billingCheckouts).where(eq(billingCheckouts.id, a)))).toBe("23503");
     expect(await refusal(db.delete(billingCheckouts).where(eq(billingCheckouts.id, b)))).toBe("done");
+  });
+
+  it("the app can't turn an open checkout into another", async () => {
+    const ws = await makeWorkspace();
+    const [a, b] = [await checkout(ws), await checkout(ws)];
+    await db.insert(billingOpenCheckouts).values({ workspaceId: ws, checkoutId: a });
+    expect(await refusal(db.update(billingOpenCheckouts).set({ checkoutId: b }).where(eq(billingOpenCheckouts.workspaceId, ws)))).toBe("42501");
+    expect(await openOf(ws)).toEqual([{ workspaceId: ws, checkoutId: a }]);
   });
 
   it("both rows go with their workspace", async () => {

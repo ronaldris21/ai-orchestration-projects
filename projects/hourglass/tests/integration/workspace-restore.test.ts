@@ -21,7 +21,7 @@ const { deleteWorkspace, listDeletedWorkspaces, restoreWorkspace } = await impor
 const { purgeOneWorkspace } = await import("@/server/workspace-purge");
 const { createWorkspace, listMemberships } = await import("@/server/workspaces");
 
-const { billableRates, clients, projects, session, tags, timeEntries, timeEntryTags, workspaceInvites, workspaceMembers, workspaces } = schema;
+const { billableRates, billingCheckouts, billingOpenCheckouts, billingSubscriptions, clients, projects, session, tags, timeEntries, timeEntryTags, workspaceInvites, workspaceMembers, workspaces } = schema;
 const NAME = "Doomed Co";
 const REFUSED = { ok: false, error: "This workspace can't be restored anymore." };
 const DAY = 24 * 60 * 60 * 1000;
@@ -114,6 +114,9 @@ describe("restoring", () => {
     const [running] = await db.insert(timeEntries).values({ ...entry, userId: people.admin.id, description: "running" }).returning();
     const token = crypto.randomUUID();
     await db.insert(workspaceInvites).values({ workspaceId: doomed, email: people.guest.email, token, invitedBy: people.owner.id, expiresAt: new Date(Date.now() + DAY) });
+    const [checkout] = await db.insert(billingCheckouts).values({ workspaceId: doomed, provider: "test", priceKey: "team_monthly", seats: 3, trialDays: 0, expiresAt: new Date(Date.now() + DAY) }).returning();
+    await db.insert(billingOpenCheckouts).values({ workspaceId: doomed, checkoutId: checkout!.id });
+    await db.insert(billingSubscriptions).values({ provider: "test", externalId: "sub_doomed", workspaceId: doomed, customerId: "cus_1", status: "active", seats: 3, syncedSeq: 1n, syncedAt: secondsAgo(60), createdAt: secondsAgo(60) });
     return { running: running!.id, token };
   }
 
@@ -143,6 +146,17 @@ describe("restoring", () => {
     expect(await acceptInvite(db, people.guest, token)).toMatchObject({ ok: false });
     await sql`update workspace_invites set expires_at = now() + interval '1 day' where token = ${token}`;
     expect(await acceptInvite(db, people.guest, token)).toMatchObject({ ok: true });
+  });
+
+  it("keeps its subscription and its open checkout, also once the purge has run", async () => {
+    await fill();
+    const paid = () => Promise.all([db.select().from(billingSubscriptions), db.select().from(billingCheckouts), db.select().from(billingOpenCheckouts)]);
+    const before = await paid();
+    expect(before.map((rows) => rows.map((r) => r.workspaceId))).toEqual([[doomed], [doomed], [doomed]]);
+    await remove();
+    expect(await restore()).toEqual({ ok: true });
+    expect(await purgeOneWorkspace(db)).toBeNull();
+    expect(await paid()).toEqual(before);
   });
 
   it("leaves one log line, with the workspace's id and no name", async () => {

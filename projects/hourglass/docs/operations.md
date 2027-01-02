@@ -146,7 +146,8 @@ option, an extra word, a repeat (only `--only` may repeat), a missing or bad val
 owner**; CLK-104 switches. `scripts/lib/app-role.ts` holds the map (`APP_GRANTS`), the grants and the check.
 
 - **What it may do**: SELECT, INSERT, UPDATE and DELETE on every table in `public`, except the tables in
-  `APP_GRANTS.narrowed` (`time_entry_tombstones`: no UPDATE; `workspace_currency_changes`: SELECT and INSERT only), and
+  `APP_GRANTS.narrowed` (`time_entry_tombstones`: no UPDATE; `workspace_currency_changes`: SELECT and INSERT only;
+  `billing_open_checkouts`: no UPDATE), and
   USAGE, SELECT on sequences. Never TRUNCATE, DDL, the `drizzle` schema, or anything on the server as a whole.
 - **A new table gets the default without an edit.** One that needs less (a log the app only writes) adds an entry to
   `APP_GRANTS.narrowed`. One that needs more is a design change, not an entry.
@@ -842,11 +843,11 @@ A missing, wrong or forbidden setting stops the boot with `refusing to start:` a
 |---|---|---|
 | `billing_synced` | info | nothing |
 | `billing_retry` | warn | nothing yet: it is tried again after 1, 5, 15 and 60 minutes, then every 3 hours. `code` says why: `http-401` or `http-403` is the key, `timeout`, `network` and `http-5xx` are the provider, `sqlstate-…` is our database |
-| `billing_gave_up` | error | ten tries failed. Fix what `code` says, then send the event again from the provider's dashboard |
+| `billing_gave_up` | error | ten tries failed. Fix what `code` says, then send the event again from the provider's dashboard. With `step` `close-checkout` there is no event: for a day the provider said that a workspace's payment page doesn't exist, so the workspace may buy again. Look at the key and the account, and for a payment on the old page |
 | `billing_unknown_subscription` | error | **somebody may have paid and has no plan.** `not-found`: the provider doesn't know it, so look at the key and the account first; nobody's plan was changed. `no-reference` or `unknown-reference`: it wasn't bought through our page, or its workspace is gone. Look the subscription up at the provider. Once the cause is fixed, send the event again |
 | `billing_unknown_price` | error | a price is missing in `STRIPE_PRICES`. The customer has the best plan until it is added |
 | `billing_unsigned` | warn | at most one a minute, with the `count` since the last one. Many of them: the signing secret is wrong, the events are of the other mode (test or live), or somebody is guessing |
-| `billing_failed` | error | `step` is `receive` (answered 500), `after`, `start`, or the job `inbox` or `numbers`. A job runs again at its next turn |
+| `billing_failed` | error | `step` is `receive` (answered 500), `after`, `start`, or the job `inbox` or `numbers`. A job runs again at its next turn. For one person who wanted to buy or to change something it is `checkout`, `close-checkout` or `portal`: they saw that it didn't work and can try again. While `close-checkout` fails, that workspace gets no new payment page |
 | `billing_attention` | error | **a person has to look.** `gaveUpLastDay` and `unassignedLastDay` count the events of the last day that ended as `billing_gave_up` and `billing_unknown_subscription`; `oldestDueSeconds` is how late the oldest waiting event is, and over 15 minutes is too late. Without numbers and with a `code`, they couldn't be read. The lines before it have the ids. Written once when things turn wrong, then at most once an hour while they stay wrong. The alert to a person (CLK-56) listens to this name, so keep it |
 
 `GET /api/health` is public, so for billing it says only whether it is all right: `"billing":{"ok":true}`, no provider, count or date. `ok` is true with billing off. It is false for the reasons of `billing_attention`, when the jobs didn't start, and when nobody has counted for 10 minutes. The first count is a minute after the start; until then it is true. It never changes the HTTP status, so trouble in billing fails no deploy and no health check. `pnpm pipeline status` shows it as `billing=ok` or `billing=attention`, and for attention also the command that prints the last `billing_attention` line of that container. The detail is only in the log.

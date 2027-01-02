@@ -21,7 +21,7 @@ const { entryAmountMinor } = await import("@/server/entry-amounts");
 const { getDetailedExport, getDetailedReport, getSummaryReport } = await import("@/server/reports");
 const { getAuth } = await import("@/server/auth");
 
-const { account, billableRates, billingCheckouts, billingEvents, billingSubscriptions, clients, projects, session, tags, timeEntries, timeEntryTags, timeEntryTombstones, user, verification, workspaceCurrencyChanges, workspaceInvites, workspaceMembers, workspaces } = schema;
+const { account, billableRates, billingCheckouts, billingEvents, billingOpenCheckouts, billingSubscriptions, clients, projects, session, tags, timeEntries, timeEntryTags, timeEntryTombstones, user, verification, workspaceCurrencyChanges, workspaceInvites, workspaceMembers, workspaces } = schema;
 
 let own: AccountDb;
 let sql: AccountDb["sql"];
@@ -110,7 +110,8 @@ async function world() {
   const message = { kind: "reset-password", to: zelda.email, content: { subject: "For Zelda Quillfeather", text: zelda.email, html: zelda.email }, expiresAt: soon() };
   const limits = { perRecipientHour: 5, perRecipientDay: 5, perKindHour: 5 };
   expect(await queueEmail(db, message, { keys: emailKeys("integration-test-secret-0123456789"), limits, on: true })).toMatchObject({ ok: true });
-  await db.insert(billingCheckouts).values({ workspaceId: solo, provider: "stripe", priceKey: "pro-month", seats: 1, trialDays: 14, expiresAt: soon() });
+  const [checkout] = await db.insert(billingCheckouts).values({ workspaceId: solo, provider: "stripe", priceKey: "pro-month", seats: 1, trialDays: 14, expiresAt: soon() }).returning();
+  await db.insert(billingOpenCheckouts).values({ workspaceId: solo, checkoutId: checkout!.id });
   await db.insert(billingSubscriptions).values({ provider: "stripe", externalId: "sub_solo", workspaceId: solo, customerId: "cus_solo", status: "active", seats: 1, syncedSeq: BigInt(1), syncedAt: START, createdAt: START });
   await db.insert(billingEvents).values({ provider: "stripe", eventId: "evt_solo", type: "subscription.updated", subscriptionId: "sub_solo", receivedAt: START, dueAt: START });
   return { zelda, olga, solo, team, project: project!, entries };
